@@ -81,25 +81,38 @@ namespace Haven
             if(open<.015f||Rain>.75f)return;
             Vector3 p=door-along*2.57f+outward*.79f;
             if(!sim.Geometry.Dry(p)||!sim.Geometry.Check(door,p)||!sim.Geometry.Check(p-along*.87f,p+along*.87f))return;
+            // An assigned shopkeeper may already be serving a customer.
+            // PlacePerson enforces one visible instance per citizen.
+            var till=p-outward*.57f;
+            if(open>.87f&&SpaceForPerson&&sim.Geometry.Dry(till)&&sim.Geometry.Check(door,till)&&
+               OnDuty(lot,out var vendor,out int slot))
+                PlacePerson(PersonAt(vendor,slot,lot,StreetActivity.Cashier,till,outward));
             var g=detail;
+            FurnitureFeet(p,Quaternion.LookRotation(outward),.65f,.47f);
             g.origin=p;g.yaw=Atan2(outward.x,outward.z)*Rad2Deg;
             var timber=C(0x855839);
             var fabric=C(lot%2==0?0xb33828:0x286d60);
             for(int j=-1;j<=1;j+=2)g.Box(.82f*j,1,0,.064f,2,.064f,timber);
             g.Box(0,.736f,0,1.79f,.11f,.72f,timber);
             float depth=.91f*open;
+            if(open>.52f){
+                cover?.Roof(p+outward*(depth*.5f-.32f)+Vector3.up*2,along,.935f,depth*.5f);
+                if(shelterCount<shelters.Length)shelters[shelterCount++]=p+outward*.56f;
+            }
             for(int stripe=0;stripe<9;stripe++){
                 float x=(stripe-4)*.208f;
                 var col=stripe%2==0?fabric:C(0xf6dfb6);
                 g.Box(x,2,depth*.5f-.32f,.21f,.057f,depth,col);
                 g.Box(x,1.94f,depth-.32f,.21f,.15f,.035f,col);
             }
+            Vector3 item=default;
+            bool lifting=open>.87f&&InspectProduce(lot,p,outward,out item);
             for(int crate=-1;crate<=1;crate++){
                 if(open<.33f+(crate+1)*.18f)continue;
                 float x=crate*.55f;
                 g.Box(x,.838f,0,.532f,.108f,.55f,C(0xa77748));
                 var fruit=C(crate<0?0x7e9b3a:crate>0?0xe99629:0xb53e23);
-                for(int k=0;k<9;k++)g.Cylinder(new Vector3(x+(k%3-1)*.146f,.889f,(k/3-1)*.148f),
+                for(int k=0;k<9;k++)g.Cylinder(lifting&&crate==0&&k==6?item:new Vector3(x+(k%3-1)*.146f,.889f,(k/3-1)*.148f),
                     .073f,.116f,fruit,6,.048f);
             }
         }

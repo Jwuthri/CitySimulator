@@ -32,6 +32,7 @@ namespace Haven
         void SeasonView(){
             if(InsideView||distance>330||RegionActive)return;
             bool below=panel==Panel.Metro&&utilitySection;
+            if(below&&ParisNetworks)return;
             if(traffic.Cutaway>=0&&!below)return;
             int cx=RoundToInt(focus.x/Size),cz=RoundToInt(focus.z/Size);
             int area=Index(cx,cz);

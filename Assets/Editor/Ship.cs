@@ -9,7 +9,19 @@ public static class Ship
 {
     public static void VerifyEconomy(){
         Bay.World=0;Bay.Delta=false;
+        CitySim.CheckHousingBook();
+        StabilityChecks.Run();
+        FinanceChecks.Run();
+        CitySim.CheckMoves();
+        ZoneTripChecks.Run();
+        TransferChecks.Run();
+        CommuteChecks.Run();
+        TrafficChecks.Run();
+        Mayor.CheckSaveTables();
+        MarketGroupChecks.Run();
+        LaborChecks.Run();
         BusinessChecks.Verify();
+        FirmChecks.Run();
         ZoneGrowthChecks.Run();
         EconomyChecks.Verify();
     }

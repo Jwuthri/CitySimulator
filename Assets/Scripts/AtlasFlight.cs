@@ -166,6 +166,10 @@ namespace Haven
             const int subway=0,train=RailNetwork.Modes;
             Debug.Log("Atlas QA starts");
             rate=0;yield return null;yield return null;
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-vendomeQA")>=0){
+                yield return VendomeFlight();
+                yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-searchQA")>=0){
                 dir=Path.GetDirectoryName(Application.consoleLogPath)+"/";
                 yield return LaunchRegion(6);

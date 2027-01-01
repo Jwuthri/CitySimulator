@@ -11,7 +11,7 @@ namespace Haven
     // A loaded city must live exactly the days of the one that kept running.
     public sealed partial class Mayor
     {
-        static void CheckSaveTables(){
+        public static void CheckSaveTables(){
             // Fill every public field, including future additions. A field
             // missing from the compact mapping must fail the legacy comparison.
             int sequence=0;
@@ -35,6 +35,9 @@ namespace Haven
             state.Bonds[0]=(SocialBond)Sample(typeof(SocialBond));
             state.Accounts[1].Arrears=321;
             var file=new Snapshot{state=state,city="New\nCity \"Citizens\":[]"};
+            file.tiles=new[]{new Tile{kind=Kind.Homes,level=2,people=3}};
+            state.Businesses=new[]{new Operations{Lot=17,Capital=9201,Kind=Kind.Shops}};
+            state.Properties=new[]{new PropertyRecord{Home=231,Price=45120,Rent=641}};
             var writer=new StringWriter();
             WriteSnapshot(writer,file,true);
             string json=writer.ToString();
@@ -42,6 +45,10 @@ namespace Haven
             if(JsonUtility.ToJson(ReadSnapshot(new StringReader(json)))!=expected||
                 JsonUtility.ToJson(JsonUtility.FromJson<Snapshot>(json))!=expected)
                 throw new InvalidDataException("Batched save differs from legacy JSON");
+            using var legacy=new MemoryStream();
+            LargeCitySave.WriteLegacy(legacy,file);
+            legacy.Position=0;
+            if(JsonUtility.ToJson(LargeCitySave.Read(legacy))!=expected)throw new InvalidDataException("Legacy compact save changed");
             using var packed=new MemoryStream();
             LargeCitySave.Write(packed,file);
             packed.Position=0;
@@ -50,6 +57,13 @@ namespace Haven
             packed.SetLength(packed.Length-1);packed.Position=0;
             try{LargeCitySave.Read(packed);throw new InvalidOperationException("Truncated city accepted");}
             catch(InvalidDataException){}
+            state.Citizens=new CitizenRecord[65537];
+            state.Citizens[65535].Id=92;state.Citizens[65536].Id=93;
+            packed.SetLength(0);packed.Position=0;
+            LargeCitySave.Write(packed,file);packed.Position=0;
+            var boundary=LargeCitySave.Read(packed).state.Citizens;
+            if(boundary.Length!=65537||boundary[65535].Id!=92||boundary[65536].Id!=93)
+                throw new InvalidDataException("Split save lost a resident at a range boundary");
             Debug.Log("Save table checks passed");
         }
         public static void VerifyReload(){

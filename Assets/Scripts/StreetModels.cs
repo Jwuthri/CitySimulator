@@ -121,6 +121,13 @@ namespace Haven
                     });
                     // x is outerwear length, y is front fastening type,
                     // z is knit density, w preserves the source glove finish.
+                    // Only apply woven checks and seams to compatible scans.
+                    material.SetFloat("_Stubble",index is 8 or 11 or 12 or 37 or 40 or 41 or 45 or 48 or 49 or 53 or 56 or 57 or 61 or 64 or 73 or 77 or 79 or 83?1:0);
+                    material.SetVector("_ClothFit",new Vector4(
+                        index is 11 or 38 or 40 or 45 or 48 or 56 or 72?1:0,
+                        index is 45 or 53?1:0,
+                        index is 12 or 13 or 41 or 42 or 49 or 51 or 54 or 56 or 57 or 58 or 67?1:0,
+                        index is 39 or 47 or 55 or 69 or 70 or 71 or 72 or 73 or 74 or 75?1:0));
                     material.SetVector("_Tailoring",new Vector4(
                         index is 39 or 47 or 55 or >=69 and <=75?1:0,
                         index is 37 or 50 or 53 or 65 or 69 or 73?1:
@@ -193,8 +200,9 @@ namespace Haven
         // a full 1,023-pose buffer on every draw and reflection.
         static readonly int actorMotion=Shader.PropertyToID("_ActorMotion");
         readonly MaterialPropertyBlock motionBlock=new MaterialPropertyBlock();
-        readonly MaterialPropertyBlock[] motionPools={new(),new(),new(),new()};
-        readonly Vector4[][] upload={new Vector4[8],new Vector4[32],new Vector4[128]};
+        readonly MaterialPropertyBlock[] motionPools={new(),new(),new(),new(),new(),new(),new(),new(),new()};
+        readonly Vector4[][] upload={new Vector4[8],new Vector4[32],new Vector4[128],null,
+            new Vector4[1],new Vector4[4],new Vector4[16],new Vector4[64],new Vector4[256]};
         internal float streetBudget=1;
         internal bool reflecting;
         internal long SubmittedVectors,SubmittedActors,AnimatedDraws;
@@ -207,6 +215,9 @@ namespace Haven
             motion.w+=(bits+1)*(1f/16384);
             return motion;
         }
+        // Preserve the integral mode and all twelve cast bits. Seven steps
+        // fit below the rounding midpoint even after the +32 portrait tag.
+        internal static float Maturity(int years)=>Mathf.Clamp((years-21)/9,0,6)*(1f/262144);
         internal static Vector4 Resident(int frame,int id)=>Dress(Stride(frame),id);
         internal static Vector4 Stride(int frame)=>frame<0?Vector4.zero:new Vector4((frame+.5f)/72,0,1,0);
 
@@ -243,10 +254,13 @@ namespace Haven
         // draws, so a later group can displace an earlier, more distant actor.
         readonly float[] focusDistance=new float[20];
         readonly int[] focusKey=new int[20];
+        // A batch has at most 1023 instances. Clear only the previous winners.
+        readonly uint[] focusBits=new uint[8*32];
         Vector4[][] focusStreams;
         internal int PortraitCount{get;private set;}
         internal int PortraitLimit{get;private set;}
         internal void RankPortraits(Vector3 eye,Matrix4x4[][] transforms,int[] counts,Vector4[][] streams){
+            for(int i=0;i<PortraitCount;i++)focusBits[focusKey[i]>>5]=0;
             focusStreams=streams;
             PortraitCount=0;
             PortraitLimit=Mathf.Clamp(Mathf.RoundToInt(4+16*streetBudget),12,20);
@@ -262,16 +276,18 @@ namespace Haven
                     while(at>0&&sq<focusDistance[at-1]){
                         focusDistance[at]=focusDistance[at-1];focusKey[at]=focusKey[at-1];at--;
                     }
-                    focusDistance[at]=sq;focusKey[at]=(style<<16)|j;
+                    focusDistance[at]=sq;focusKey[at]=(style<<10)|j;
                     if(PortraitCount<PortraitLimit)PortraitCount++;
                     if(PortraitCount==PortraitLimit)last=focusDistance[PortraitCount-1];
                 }
             }
+            for(int i=0;i<PortraitCount;i++){
+                int key=focusKey[i];
+                focusBits[key>>5]|=1u<<(key&31);
+            }
         }
         internal bool Featured(int style,int j){
-            int key=(style<<16)|j;
-            for(int k=0;k<PortraitCount;k++)if(focusKey[k]==key)return true;
-            return false;
+            return (focusBits[style*32+(j>>5)]&(1u<<(j&31)))!=0;
         }
         readonly bool[] portrait=new bool[1023];
         void Residents(RenderParams draw,int style,Matrix4x4[] transforms,int count,Vector4[] motion){
@@ -281,14 +297,18 @@ namespace Haven
             float factor=DistanceFactor;
             // Preserve identities and animation at every detail switch.
             // Reflected faces only occupy a few pixels in the 640 px mirror.
-            float reach=reflecting?7:Mathf.Lerp(13,32,streetBudget)*Mathf.Min(1,SceneDetail.Crowds);
+            // Skin detail fades out at 22 metres. The city's distance
+            // factor used to keep subdivided heads alive to 51 metres.
+            float reach=reflecting?7:Mathf.Lerp(16,26,streetBudget)*Mathf.Min(1,SceneDetail.Crowds);
+            float closeSq=reach*reach;
             for(int j=count-1;j>=0;j--){
                 float w=motion[j].w;
                 int code=Mathf.RoundToInt((w-Mathf.Round(w))*16384)-1;
                 var m=transforms[j];
-                float d=(new Vector3(m.m03,m.m13,m.m23)-eye).sqrMagnitude*factor;
+                float raw=(new Vector3(m.m03,m.m13,m.m23)-eye).sqrMagnitude;
+                float d=raw*factor;
                 int group=code<0||d>=94*94?0:code<4096?code%6:6+code-4096;
-                portrait[j]=d<reach*reach;
+                portrait[j]=raw<closeSq||focus&&Featured(style,j);
                 next[j]=first[group];first[group]=j;
             }
             for(int group=0;group<first.Length;group++){
@@ -346,9 +366,14 @@ namespace Haven
             if(count==0)return;
             if(SystemInfo.supportsInstancing){
                 int size=count<=8?0:count<=32?1:count<=128?2:3;
+                // Property blocks keep the length of the first vector array
+                // assigned. Separate pools avoid a 1023-vector upload for 129
+                // actors and retain every pose, including the final one.
+                if(!CityRendering.Reference)
+                    size=count==1?4:count<=4?5:count<=8?0:count<=16?6:count<=32?1:count<=64?7:count<=128?2:count<=256?8:3;
                 var block=motionPools[size];
                 var stream=state;
-                if(size<3){stream=upload[size];Array.Copy(state,stream,count);}
+                if(size!=3){stream=upload[size];Array.Copy(state,stream,count);}
                 block.SetVectorArray(actorMotion,stream);
                 SubmittedVectors+=stream.Length;SubmittedActors+=count;AnimatedDraws++;
                 model.Draw(draw,batch,count,close,block);

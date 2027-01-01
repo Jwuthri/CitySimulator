@@ -93,6 +93,28 @@ namespace Haven
             !t.district.historic&&t.style.Automatic&&t.style.fromPack==0&&t.style.Key==0&&
             !t.style.plain&&t.blockForm!=4;
 
+        // A tilt window is hinged at the sill. Fit its swept depth inside
+        // the existing bay-window setback, including on angled street edges.
+        void TiltWindow(Vector2 centre,Vector2 along,Vector2 outward,float bottom,float top,
+                        float half,Color32 trim,Color32 pane,int key){
+            var mesh=g;
+            float span=Min(.36f,half*.46f);
+            float height=top-bottom;
+            float rise=Max(0,height-.045f);
+            Vector3 Point(float x,float h,float depth)=>AtHeight(centre+along*x+outward*depth,bottom+h);
+            Vector3 a=Point(-span,.034f,.054f),b=Point(span,.034f,.054f);
+            float opening=Min(.32f,height*.14f)*(.65f+.17f*(key%3));
+            Vector3 c=Point(-span,rise,.054f+opening),d=Point(span,rise,.054f+opening);
+            // The reveal remains dark behind the moving plane of glass.
+            mesh.Quad(Point(-span,.02f,.036f),Point(-span,height,.036f),
+                Point(span,height,.036f),Point(span,.02f,.036f),Ink);
+            mesh.Quad(a,c,d,b,pane);
+            if(mesh.urbanSurfaces)mesh.Glazing(7+key%8/16f);
+            mesh.Beam(a,c,.044f,trim);mesh.Beam(b,d,.044f,trim);
+            mesh.Beam(c,d,.053f,trim);mesh.Beam(a,b,.051f,trim);
+            mesh.Beam(Vector3.Lerp(a,c,.76f),Vector3.Lerp(b,d,.76f),.032f,trim);
+        }
+
         void BowWindow(Vector2 centre,Vector2 along,Vector2 normal,float bottom,float top,
                        float half,Color32 trim,Color32 pane,int finish){
             float cut=Min(.31f,half*.4f);
@@ -145,7 +167,7 @@ namespace Haven
         }
 
         bool HasBalconyTable=>Bay.World!=1&&Pick(9112,3)==0;
-        void BalconyUse(BlockEnvelope s){
+        void BalconyUse(BlockEnvelope s,Tile t){
             var n=s.balconyNormal;var d=new Vector2(-n.y,n.x);
             var p=s.balcony+n*.34f;
             float angle=Atan2(-n.x,-n.y)*Rad2Deg,y=s.balconyHeight;
@@ -161,6 +183,7 @@ namespace Haven
                 for(int j=-1;j<=1;j+=2)
                     g.Box(AtHeight(chair+n*(j*.167f),y+.465f),V(.038f,.934f,.037f),Ink,angle);
             }
+            if(Transit.Adaptable(t))return;
             if(Pick(662,3)==0){
                 // Keep the laundry to the side of the usable handrail.
                 if(Bay.World!=1){

@@ -27,10 +27,33 @@ namespace Haven
             (panel==Panel.Layers||panel==Panel.None)&&!hideUI;
         const float ColumnRange=850;
         bool FieldLayer=>layer==Layer.Noise||layer==Layer.Pollution;
-        Texture2D fieldTexture;
+        Texture fieldTexture;
         Vector2[] fieldSum;
         Color32[] fieldTint;
         Mesh observationMesh;
+        // CPU keeps the real accepted drivers and picking endpoints. The
+        // vertex shader expands each record to the same seven arrow corners.
+        struct LaneArrow { internal Vector4 origin,heading,color; }
+        readonly List<LaneArrow> arrowData=new();
+        GraphicsBuffer laneBuffer;
+        Material laneInk;
+        Bounds arrowBounds;
+        bool StreamLanes=>!CityRendering.Reference&&SystemInfo.graphicsShaderLevel>=45&&SystemInfo.supportsComputeShaders;
+        void DrawLaneBuffer(){
+            if(!laneInk){
+                laneInk=new Material(guideInk);
+                laneInk.EnableKeyword("LANE_ARROWS");
+            }
+            if(laneBuffer==null||laneBuffer.count<arrowData.Count){
+                laneBuffer?.Dispose();
+                laneBuffer=new GraphicsBuffer(GraphicsBuffer.Target.Structured,NextPowerOfTwo(arrowData.Count),48);
+                laneInk.SetBuffer("_Arrows",laneBuffer);
+            }
+            laneBuffer.SetData(arrowData);
+            var draw=new RenderParams(laneInk){camera=cam,worldBounds=arrowBounds,
+                shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
+            Graphics.RenderPrimitives(draw,MeshTopology.Triangles,arrowData.Count*9);
+        }
         readonly Geo observationArt=new();
         struct Observation {
             public int id,value,capacity;
@@ -39,13 +62,25 @@ namespace Haven
         readonly List<Observation> observations=new();
         readonly HashSet<int> directionBins=new();
         int fieldCount;
+        // Same ordered samples produce exactly the same RGBA field.
+        // Retain the GPU texture through hide/show and layer refreshes.
+        readonly List<(int id,int value)> fieldSamples=new();
+        static readonly float[] exposureWeights=ExposureWeights();
+        static float[] ExposureWeights(){
+            var weights=new float[12];
+            for(int d=0;d<weights.Length;d++)weights[d]=(12-d)/(12f*(1+d));
+            return weights;
+        }
         bool columnsDirty;
         Vector3 lastColumnFocus;
         float lastColumnRange;
         int markedObservation=-1;
         void ClearObservations(){
-            if(fieldTexture)Destroy(fieldTexture);
+            fieldSamples.Clear();
+            ReleaseExposure();
             if(observationMesh)Destroy(observationMesh);
+            laneBuffer?.Dispose();laneBuffer=null;
+            if(laneInk)Destroy(laneInk);
             Shader.SetGlobalFloat("_FieldActive",0);
             Shader.SetGlobalFloat("_ColumnActive",0);
             observations.Clear();
@@ -53,12 +88,7 @@ namespace Haven
         void RebuildObservations(){
             markedObservation=-1;observations.Clear();columnsDirty=true;fieldCount=0;
             if(!LayerExtras||plainLayer[(int)layer]||housingLayer!=0||!FieldLayer)return;
-            if(!fieldTexture){
-                fieldTexture=new Texture2D(N,N,TextureFormat.RGBA32,false,true){
-                    name="Neighborhood exposure",filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
-                fieldSum=new Vector2[Count];fieldTint=new Color32[Count];
-            }
-            System.Array.Clear(fieldSum,0,Count);
+            bool changed=CityRendering.Reference||!fieldTexture||fieldTexture is RenderTexture target&&!target.IsCreated();
             // Interpolate around each primary address once, irrespective of
             // lot area. Empty neighborhoods without samples remain uncolored.
             for(int j=0;j<sim.BuildingCount;j++){
@@ -70,13 +100,39 @@ namespace Haven
                     if(!insights.TryGetValue(id,out var sample))continue;
                     value=sample.Mean;
                 }
+                var entry=(id,value);
+                if(fieldCount==fieldSamples.Count){changed=true;fieldSamples.Add(entry);}
+                else if(fieldSamples[fieldCount]!=entry){changed=true;fieldSamples[fieldCount]=entry;}
                 fieldCount++;
+            }
+            if(fieldSamples.Count>fieldCount){
+                changed=true;fieldSamples.RemoveRange(fieldCount,fieldSamples.Count-fieldCount);
+            }
+            if(changed){
+                bool gpu=GpuExposure();
+                if(!gpu||CityRendering.Measure){
+                    ComputeFieldColors();
+                    if(gpu)CheckExposure((RenderTexture)fieldTexture);
+                    else{
+                        if(!fieldTexture)fieldTexture=new Texture2D(N,N,TextureFormat.RGBA32,false,true){
+                            name="Neighborhood exposure",filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
+                        var texture=(Texture2D)fieldTexture;
+                        texture.SetPixelData(fieldTint,0);texture.Apply(false);
+                    }
+                }
+            }
+            Shader.SetGlobalTexture("_NeighborhoodField",fieldTexture);
+        }
+        void ComputeFieldColors(){
+            fieldSum??=new Vector2[Count];fieldTint??=new Color32[Count];
+            System.Array.Clear(fieldSum,0,Count);
+            foreach(var (id,value) in fieldSamples){
                 int cx=id%N,cz=id/N;
                 for(int z=Max(0,cz-3);z<=Min(N-1,cz+3);z++)
                     for(int x=Max(0,cx-3);x<=Min(N-1,cx+3);x++){
                         int d=(x-cx)*(x-cx)+(z-cz)*(z-cz);
                         if(d>=12)continue;
-                        float w=(12-d)/(12f*(1+d));
+                        float w=exposureWeights[d];
                         fieldSum[Index(x,z)]+=new Vector2(w*value,w);
                     }
             }
@@ -88,8 +144,6 @@ namespace Haven
                 var c=Color32.Lerp(Solid(PollutionScale[n]),Solid(PollutionScale[Min(4,n+1)]),f-n);
                 c.a=(byte)RoundToInt(209*Clamp01(m.y*3));fieldTint[i]=c;
             }
-            fieldTexture.SetPixels32(fieldTint);fieldTexture.Apply(false);
-            Shader.SetGlobalTexture("_NeighborhoodField",fieldTexture);
         }
         void AddColumn(int id,int score,int capacity){
             if(capacity<=0)return;
@@ -129,12 +183,12 @@ namespace Haven
             observationArt.Write(observationMesh);
         }
         void DrawLaneSamples(){
-            observationArt.Clear();observations.Clear();directionBins.Clear();
+            observationArt.Clear();observations.Clear();directionBins.Clear();arrowData.Clear();
+            bool stream=StreamLanes;
             for(int i=0;i<traffic.LaneSamples;i++){
                 var a=traffic.LaneSample(i,out float speed);
                 if((uint)a.Tile>=Count||tiles[a.Tile].kind!=Kind.Road||a.Forward.sqrMagnitude<.25f)continue;
                 var f=a.Forward.normalized;
-                var side=Vector3.Cross(Vector3.up,f).normalized;
                 var p=a.Position+Vector3.up*2.3f;
                 if(!motion){
                     // Hold one arrow in the same place on each approach.
@@ -145,11 +199,21 @@ namespace Haven
                 }
                 var ink=speed<.08f?GuideRed:speed<.58f?GuideSun:GuideIce;
                 Vector3 tip=p+f*3.6f,tail=p-f*(motion?1.5f+speed*2:3f);
-                observationArt.Quad(tail-side*.44f,tail+side*.44f,p+side*.44f+f,p-side*.44f+f,ink);
-                observationArt.Tri(p+f-side*1.8f,tip,p+f+side*1.8f,ink);
+                if(stream){
+                    if(arrowData.Count==0)arrowBounds=new Bounds(p,Vector3.zero);
+                    else arrowBounds.Encapsulate(p);
+                    arrowData.Add(new LaneArrow{
+                        origin=new Vector4(p.x,p.y,p.z,motion?1.5f+speed*2:3f),
+                        heading=f,color=(Color)ink});
+                }else{
+                    var side=Vector3.Cross(Vector3.up,f).normalized;
+                    observationArt.Quad(tail-side*.44f,tail+side*.44f,p+side*.44f+f,p-side*.44f+f,ink);
+                    observationArt.Tri(p+f-side*1.8f,tip,p+f+side*1.8f,ink);
+                }
                 observations.Add(new Observation{id=a.Tile,value=RoundToInt(100*speed),from=tail,to=tip});
             }
-            observationArt.Write(observationMesh);
+            if(stream)arrowBounds.Expand(8);
+            else observationArt.Write(observationMesh);
         }
         void DrawLayerArt(){
             markedObservation=-1;
@@ -164,7 +228,8 @@ namespace Haven
             else if(columnsDirty||(lastColumnFocus-focus).sqrMagnitude>Max(400f,distance*distance*.16f)||
                 Abs(distance-lastColumnRange)>Max(20,lastColumnRange*.25f))RebuildColumns();
             if(observations.Count==0)return;
-            Graphics.DrawMesh(observationMesh,Matrix4x4.identity,guideInk,0,cam,0,null,ShadowCastingMode.Off,false);
+            if(layer==Layer.Traffic&&arrowData.Count>0)DrawLaneBuffer();
+            else Graphics.DrawMesh(observationMesh,Matrix4x4.identity,guideInk,0,cam,0,null,ShadowCastingMode.Off,false);
             if(panel!=Panel.Layers||OverHud(Input.mousePosition))return;
             markedObservation=PickObservation(Input.mousePosition);
         }

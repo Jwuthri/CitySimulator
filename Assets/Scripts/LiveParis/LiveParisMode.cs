@@ -27,6 +27,9 @@ namespace Haven
             internal double gameHours;
             internal float gameLight;
             internal ParisPower power;
+            internal ParisUtilities utilities;
+            internal LiveDrainage drains;
+            internal bool Drainage=>tab==9&&drains!=null;
             internal bool counters=true;
             internal Layer pinLayer;
             internal Edit[] undo;
@@ -84,7 +87,7 @@ namespace Haven
             internal Vector3 listCenter;
             internal ParisFlight Plane=>flight==null?null:data.planes.Find(p=>p.key==flight);
             internal ParisIncident Report=>incident==null?null:data.reports.Find(p=>p.key==incident);
-            public void Dispose(){power?.Dispose();walks?.Dispose();pulse?.Dispose();weather?.Dispose();data?.Dispose();traffic?.Dispose();sky?.Dispose();transit?.Dispose();seine?.Dispose();velib?.Dispose();layers?.Dispose();}
+            public void Dispose(){drains?.Dispose();utilities?.Dispose();power?.Dispose();walks?.Dispose();pulse?.Dispose();weather?.Dispose();data?.Dispose();traffic?.Dispose();sky?.Dispose();transit?.Dispose();seine?.Dispose();velib?.Dispose();layers?.Dispose();}
         }
         LiveParisSession liveParis;
         bool liveParisQA;
@@ -111,6 +114,8 @@ namespace Haven
             string root=Path.Combine(Application.persistentDataPath,"LiveParis","History",world.ToString());
             var source=place.Paris?Task.Run(()=>RealRegion.ReadLiveSurvey(paths["map"],updates.seed)):RealRegion.ReadAsync(world,unionSquare);
             var atlas=Task.Run(async ()=>world==12?null:new LiveAtlas(updates.seed,await source.ConfigureAwait(false),root));
+            var drainage=Task.Run(()=>LiveDrainage.Load(updates.seed,world));
+            var utilities=Task.Run(()=>place.Paris?new ParisUtilities(updates.seed):null);
             var catalog=Task.Run(()=>place.Paris?new ParisLayers(paths["layers"]):null);
             var bicycles=Task.Run(()=>world==12?null:new ParisVelib(place.Paris?paths["bikes"]:folder,place));
             // Build the first timetable window on the loader threads. The
@@ -130,7 +135,7 @@ namespace Haven
                 var rows=ParisArc.Read(Path.Combine(paths["counts"],"ParisCounts.bin"),out var monday);
                 return new ParisFeeds(rows,monday);
             });
-            while(!atlas.IsCompleted||!catalog.IsCompleted||!bicycles.IsCompleted||!counters.IsCompleted||!source.IsCompleted||
+            while(!drainage.IsCompleted||!utilities.IsCompleted||!atlas.IsCompleted||!catalog.IsCompleted||!bicycles.IsCompleted||!counters.IsCompleted||!source.IsCompleted||
                 !walks.IsCompleted||!pois.IsCompleted||!service.IsCompleted||!mainline.IsCompleted)yield return null;
             var session=new LiveParisSession{updates=updates,branch=branch,rate=rate,resume=resume,cycle=cycle,fast=fastDays,
                 place=place,colors=place.Paris,worldFolder=folder};
@@ -142,11 +147,13 @@ namespace Haven
                     if(!task.IsFaulted)return task.Result;
                     Debug.LogWarning("Live "+place.name+" · "+task.Exception.GetBaseException().Message);return null;
                 }
+                session.utilities=Optional(utilities);
                 session.layers=Optional(catalog);
                 session.velib=Optional(bicycles);
                 if(session.velib!=null)session.velib.history=session.history;
                 var region=source.GetAwaiter().GetResult();
                 region.atlas=Optional(atlas);
+                region.drainage=session.drains=Optional(drainage);
                 session.pulse=new CityPulse(region.atlas,session.history,place,updates.seed);
                 var network=Optional(service);
                 if(network!=null){
@@ -355,7 +362,14 @@ namespace Haven
                     goal+=move;focus+=move;
                 }
                 Control(dt,true);
-                if(s.Paris&&!s.Layers&&!s.Bikes&&!s.Boats&&!s.Transit&&!s.tracking&&s.pan&&Input.GetMouseButtonUp(0)&&!ui&&(s.mouseStart-m).sqrMagnitude<20){
+                if(s.Drainage&&s.drains.overlay&&s.pan&&Input.GetMouseButtonUp(0)&&!ui&&(s.mouseStart-m).sqrMagnitude<20)
+                {
+                    var d=s.drains;
+                    int hit=d.Pick(cam,s.pulse.atlas?.life,m,10*scale);
+                    if(d.storm.active){d.storm.selected=hit;d.storm.playing=false;}
+                    else d.selected=hit;
+                }
+                if(s.Paris&&!s.Drainage&&!s.Layers&&!s.Bikes&&!s.Boats&&!s.Transit&&!s.tracking&&s.pan&&Input.GetMouseButtonUp(0)&&!ui&&(s.mouseStart-m).sqrMagnitude<20){
                     var p=Ground(m);
                     ParisArc closest=null;float best=Clamp(distance*.013f,9,115);
                     if(distance<=850&&!ParisWorld.Outside(p))closest=s.traffic.LaneAt(p,best);
@@ -385,7 +399,7 @@ namespace Haven
             s.weather.Tick(data.now,data.ViewNow,Application.isFocused||liveParisQA);
             s.pulse.Tick(data,s.weather,Application.isFocused||liveParisQA);
             s.traffic.pulse=s.pulse;
-            s.pulse.Terrain(s.playing||s.map||s.tracking?0:distance);
+            s.pulse.Terrain(s.playing||s.map||s.tracking?0:distance,focus);
             if(s.playing){
                 bool foreground=Application.isFocused||liveParisQA;
                 s.power.Tick(data.now,foreground);
@@ -501,6 +515,8 @@ namespace Haven
             float dusk=Clamp01(1-Abs(sun-.052f)*5.7f);
             clock=12.5f+(solar<12?-1:1)*Acos(Clamp(sun,-1,1))*12/PI;
             if(s.daylight){clock=12;night=dusk=0;}
+            UpdateSky();
+            var prints=traffic?.BeginPrints(cam,data.ViewNow,s.tracking);
             if(!s.tracking){
                 var surface=focus;surface.y=0;
                 traffic?.LiveConditions(cam,surface,localTime);
@@ -508,12 +524,23 @@ namespace Haven
                 outskirts?.Stream(cam,surface,distance,view.material);
                 float motion=data.Replay?s.history.playing?Min(.25f,dt*s.history.speed):0:dt;
                 MidnightProbe.Mark("outskirts");
-                s.walks.Draw(cam,view.streetLibrary,view.material,surface,distance,s.DisplayTime,sim.Tiles,s.pulse.exposure);
+                var storm=s.Drainage?s.drains.storm:null;
+                storm?.Tick(s.drains,s.place,RealRegion.Current,traffic.gauge,data.Replay);
+                var flood=storm?.Current!=null?storm.flood:null;
+                flood?.Begin(storm.Current,surface);
+                s.walks.flow=s.traffic;s.traffic.walkers=s.walks;s.traffic.optics=traffic;
+                s.walks.Draw(cam,view.streetLibrary,view.material,surface,distance,s.DisplayTime,sim.Tiles,s.pulse.exposure,flood,prints,nearbyRoofs);
                 s.pulse.street.Draw(cam,view.streetLibrary,view.material,surface,distance,s.DisplayTime,sim.Tiles,
-                    s.pulse,s.transit?.localNetwork,s.walks.enabled,sim.Cleaning);
+                    s.pulse,s.transit?.localNetwork,s.walks.enabled,sim.Cleaning,prints,traffic!=null&&traffic.Pack>.15f);
                 MidnightProbe.Mark("walks");
+                traffic?.BeginLiveLights(s.pulse.exposure);
                 s.traffic.Draw(cam,view.streetLibrary,view.material,surface,distance,motion,
-                    (float)data.local.TimeOfDay.TotalSeconds,!s.Transit&&!s.Boats&&!s.Bikes&&s.colors);
+                    (float)data.local.TimeOfDay.TotalSeconds,!s.Drainage&&!s.Transit&&!s.Boats&&!s.Bikes&&s.colors,flood,prints);
+                traffic?.EndLiveLights(cam);
+                if(s.Drainage){
+                    flood?.Draw(cam,distance);
+                    s.drains.Draw(cam,surface,distance);
+                }
                 MidnightProbe.Mark("cars");
                 s.velib?.Neighbourhood(s.pulse.atlas?.life,s.DisplayTime,surface,distance);
                 s.velib?.Draw(cam,view.streetLibrary,view.material,surface,distance,s.Bikes);
@@ -524,7 +551,8 @@ namespace Haven
             MidnightProbe.Mark("transit");
             view.Rebuild();
             MidnightProbe.Mark("rebuild");
-            UpdateSky();StreetRooms(s.tracking);view.Render(distance,night,dusk,dt,clock,s.tracking);
+            nearbyRoofs.Publish();
+            prints?.End();StreetRooms(s.tracking);view.Render(distance,night,dusk,dt,clock,s.tracking);
             // The street renderer sets a short fog-based far plane. A plane
             // can be 12 km above the map even with the camera right behind it.
             if(s.tracking){

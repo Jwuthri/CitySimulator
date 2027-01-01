@@ -81,7 +81,7 @@ namespace Haven
         public byte Credit;
         public EarningsHistory Trend;
         public byte AssetHistory;
-        internal HouseholdRecord(Household h)
+        internal HouseholdRecord(in Household h)
         {
             Id=h.Id; Home=h.Home; FixedMembers=h.FixedMembers; ExtraUnits=h.ExtraUnits; FirstSlot=h.FirstSlot; Lead=h.Lead; Second=h.Second;
             Savings=h.Savings; Debt=h.Debt; Arrears=h.Arrears; Mortgage=h.Mortgage; Tenure=h.Tenure;

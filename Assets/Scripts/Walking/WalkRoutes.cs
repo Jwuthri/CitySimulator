@@ -75,7 +75,7 @@ namespace Haven
         // across a city, a changed frontage or a new street layout.
         struct ErrandPath
         {
-            internal int from,to,network,day;
+            internal int from,to,network,day,water;
             internal List<Vector3> points;
         }
         readonly ErrandPath[] errandPaths=new ErrandPath[256];
@@ -92,7 +92,7 @@ namespace Haven
             int bucket=(int)(Geo.Hash(unchecked((uint)(from*2399+to)))&255);
             ref var entry=ref errandPaths[bucket];
             if(entry.points!=null&&entry.from==from&&entry.to==to&&
-                entry.network==FastRouteRevision&&entry.day==sim.Revision){
+                entry.network==FastRouteRevision&&entry.day==sim.Revision&&entry.water==(traffic?.Conditions.WalkRestrictions??0)){
                 path.AddRange(entry.points);
                 return path.Count>1;
             }
@@ -113,7 +113,7 @@ namespace Haven
                 }
             }
             entry.from=from;entry.to=to;
-            entry.network=FastRouteRevision;entry.day=sim.Revision;
+            entry.network=FastRouteRevision;entry.day=sim.Revision;entry.water=traffic?.Conditions.WalkRestrictions??0;
             entry.points??=new List<Vector3>(32);
             entry.points.Clear();
             entry.points.AddRange(path);

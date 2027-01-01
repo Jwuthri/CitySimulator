@@ -12,6 +12,10 @@ namespace Haven
         public byte work;
         public byte notice; // A developer holds the building and lets nobody else move in.
         public bool repaired;
+        // Months of finish wear since the last repair at this level. Kept
+        // independent from the permanent structural repair benefit.
+        public byte finishMonths;
+        internal int Exposure(int age)=>repaired?math.min(age/30,(int)finishMonths):age/30;
         internal int Weak=>math.max(valueDays,demandDays);
         internal bool Warning=>Weak>=30;
         internal bool Active=>damage>0||Warning||closed>0||daysLeft>0;
@@ -25,13 +29,14 @@ namespace Haven
             var v=t.condition;
             if(v.daysLeft>0){
                 if(--v.daysLeft==0){
-                    if(v.work==1){v.repaired=true;v.closed=v.damage=v.unsafeSpace=0;}
+                    if(v.work==1){v.repaired=true;v.finishMonths=0;v.closed=v.damage=v.unsafeSpace=0;}
                     else if(v.work==2)v.closed/=2;
                     v.work=0;v.relief=90;v.goodDays=v.valueDays=v.demandDays=0;
                 }
                 t.condition=v;return;
             }
             if(Protected(t)||v.damage>0)return;
+            if(v.repaired&&v.finishMonths<255&&t.age>0&&t.age%30==0)v.finishMonths++;
             if(v.relief>0)v.relief--;
             // Outages already feed distress. Freeze the market review and its
             // recovery clock until there is a comparable, serviced day.

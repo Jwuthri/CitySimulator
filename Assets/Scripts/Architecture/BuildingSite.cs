@@ -26,7 +26,7 @@ namespace Haven
         static readonly Color32 Formwork=C(0xe49b32), Rebar=C(0x593f35), SiteBlue=C(0x26777c);
         // Count actual framework days. Even a short build reaches its full
         // structural height before the roof and inspection stage.
-        static int Raised(Tile t,int floors){
+        static float FrameProgress(Tile t,int floors){
             int days=0,elapsed=0;
             var sample=t;
             for(sample.build=Catalog.Duration(t);sample.build>0;sample.build--){
@@ -34,7 +34,7 @@ namespace Haven
                 days++;
                 if(sample.build>=t.build)elapsed++;
             }
-            return CeilToInt(floors*elapsed/(float)Max(1,days));
+            return floors*elapsed/(float)Max(1,days);
         }
 
         internal void BuildingSite(Tile t,float w,float d,CurveParcel parcel,Tile[] streets){
@@ -64,15 +64,11 @@ namespace Haven
             }else if(multi){main=court.main;pitch=court.pitch;}
             else (main,floors,pitch)=FloorPlan.CompactPlate(finished,seed);
             floors=Max(1,floors);
-            int raised=stage>=3?floors:stage==2?Raised(t,floors):0;
+            float frame=stage>=3?floors:stage==2?FrameProgress(t,floors):0;
+            int raised=CeilToInt(frame);
             int clad=Max(0,raised-(floors>=7?2:1));
-            float cut=clad*pitch;
-            // Short buildings can spend several days on one floor. Close in
-            // the last storey from the sill upwards before placing the roof.
-            if(stage==2&&floors<=2&&raised==floors)
-                cut+=pitch*.87f*InverseLerp(50,73,progress);
-            bool rafters=false;
-            if(stage==3||cut>0){
+            bool roofWork=stage==2&&raised==floors&&progress>=67;
+            if(stage==3||stage==2){
                 var mesh=stage==3?g:g.BeginShell();
                 var origin=mesh.origin;float yaw=mesh.yaw;var scale=mesh.scale;
                 if(t.parcel.Active)
@@ -80,16 +76,42 @@ namespace Haven
                 else Architecture.DrawSite(mesh,finished,seed,streets);
                 mesh.origin=origin;mesh.yaw=yaw;mesh.scale=scale;
                 if(stage==2){
-                    g.Enclose(origin.y+cut*scale.y);
-                    if(progress>=63&&raised==floors&&floors<=2&&t.kind==Kind.Homes&&!multi&&!t.wings.Custom)
-                        rafters=g.FrameRoof(origin.y+raised*pitch*scale.y);
+                    bool roof=roofWork;
+                    float baseY=roof?floors*pitch:Max(0,raised-1)*pitch;
+                    float topY=roof?baseY+14:baseY+pitch;
+                    float fraction=roof?InverseLerp(65,77,progress):Clamp01(frame-Max(0,raised-1));
+                    // Leave the next bay open until its frame is in place.
+                    // Alternating ends keep corners connected to completed floors.
+                    var axis=(g.WorldPoint(Vector3.right)-g.WorldPoint(Vector3.zero)).normalized;
+                    if((raised&1)==0)axis=-axis;
+                    float left=t.parcel.Active?-w*.5f:main.xMin;
+                    float right=t.parcel.Active?w*.5f:main.xMax;
+                    if(multi||t.wings.Custom){left=-w*.5f;right=w*.5f;}
+                    float aa=Vector3.Dot(g.WorldPoint(V(left,0,0)),axis);
+                    float bb=Vector3.Dot(g.WorldPoint(V(right,0,0)),axis);
+                    float margin=.75f*Max(scale.x,scale.z);
+                    float limit=Lerp(Min(aa,bb)-margin,Max(aa,bb)+margin,fraction);
+                    g.EncloseSections(origin.y+baseY*scale.y,origin.y+topY*scale.y,axis,limit);
+                    if(roof&&floors<=2&&t.kind==Kind.Homes&&!multi&&!t.wings.Custom)
+                        g.FrameRoof(origin.y+floors*pitch*scale.y,axis,limit);
                 }
             }
-            if(stage<3&&block==null)
+            bool timber=t.kind==Kind.Homes&&floors<=2;
+            if(stage==0&&g.excavation is ParcelExcavation pit){
+                pit.Draw(g,block,main,progress);
+                var origin=g.origin;float bearing=g.yaw;
+                g.origin=pit.Center;g.yaw=pit.Yaw;
+                bool truck=pit.Width>=12&&pit.Depth>=13;
+                Earthworks(pit.Width,pit.Depth,progress,truck);
+                g.PlaceShift(new SiteShift(g,t,streets,seed,main,pit.Width,pit.Depth,0,timber,truck,false,false,true));
+                g.origin=origin;g.yaw=bearing;
+                return;
+            }
+            if(stage==0&&g.openPit)g.BeginFootings();
+            if(stage<3&&block==null&&!(stage==0&&g.openPit))
                 B(0,-.12f,0,w-.1f,.4f,d-.1f,C(0xb6926c));
             if(parcel==null)Hoarding(w,d);
             Vector2 socket=main.center+new Vector2(-.25f*main.width,.17f*main.height);
-            bool timber=t.kind==Kind.Homes&&floors<=2;
             if(block!=null){
                 SurveyFrame(block,stage,pitch,raised,clad,progress,timber,ref socket);
             }else if(t.wings.Custom){
@@ -105,16 +127,39 @@ namespace Haven
                 if(multi)for(int j=0;j<court.wings;j++)
                     FramePlate(court.Return(j),Max(1,floors-1),stage,pitch,raised,clad,progress,timber);
             }
-            if(stage==3||rafters)return;
+            if(stage==3)return;
+            bool regular=parcel==null&&!t.parcel.Active&&t.walkEdges==0;
             if(stage==0){
-                Earthworks(w,d,main,progress,w>=12&&d>=13&&t.walkEdges==0&&(parcel==null||parcel.RectangleShape));
+                if(g.openPit)Excavation(w,d,progress);
+                bool hauler=w>=14&&d>=14&&regular;
+                Earthworks(w,d,progress,hauler);
+                if(regular)g.PlaceShift(new SiteShift(g,t,streets,seed,main,w,d,0,timber,hauler,false,false,true));
                 return;
             }
             // A staging bay and a clear spot from which to signal the operator.
             // On irregular floors, test both against the real perimeter.
+            bool flatbed=false;
+            // Survey the driveway to the first wall, not the centre of
+            // the bounding box. A truck needs clearance on both sides.
+            var access=parcel!=null&&t.walkEdges==0?ParcelExcavation.Create(parcel):null;
+            float frontage=0,clearApron=0;
+            if(access!=null){
+                frontage=Vector3.Dot(access.Gate-g.origin,access.Inward);
+                for(float z=.25f;z<=Min(8.5f,access.Depth);z+=.25f){
+                    bool clear=true;
+                    for(int k=-3;k<=3;k++){
+                        var point=new Vector2(k*.5f,frontage+z);
+                        if(block!=null?block.Inside(point):main.Contains(point)){clear=false;break;}
+                    }
+                    if(!clear)break;
+                    clearApron=z;
+                }
+            }
+            float bayDepth=access==null?5.52f:Min(5.52f,clearApron-2.62f);
             bool tower=floors>=3||w*d>360||t.kind==Kind.Industry||station;
             Vector3? signal=null,pickup=null,landing=null;
             float reach=Clamp(.69f*Max(w,d),8,28);
+            if(roofWork&&!tower)return;
             if(Fine||tower){
                 var stock=main.center+new Vector2(main.width*.25f,main.height*.22f);
                 var spot=main.center+new Vector2(-main.width*.22f,-main.height*.28f);
@@ -141,10 +186,12 @@ namespace Haven
                 }
                 if(room&&Fine)Materials(AtHeight(stock,y));
                 if(tower&&landing.HasValue){
-                    var bay=new Vector2(0,-d*.5f+5.52f);
-                    if((bay-socket).magnitude<=27&&TruckLane(t,w,d,main,court)){
+                    var bay=new Vector2(0,(access==null?-d*.5f:frontage)+bayDepth);
+                    bool lane=access==null?TruckLane(t,w,d,main,court):
+                        access.Width>=8&&bayDepth>=1.35f&&block!=null;
+                    if(stage==2&&(bay-socket).magnitude<=27&&lane){
                         var bed=AtHeight(bay,.09f);
-                        SiteTruck(bed,false);
+                        flatbed=true;
                         pickup=bed+Vector3.up*(BedHeight+.03f);
                     }else if((stock-socket).magnitude<=27){
                         pickup=AtHeight(stock,y+(Fine?.83f:0));
@@ -154,6 +201,20 @@ namespace Haven
                         reach=Max(reach,1+Max(Radius(pickup.Value),Radius(landing.Value)));
                     }
                 }
+            }
+            if(regular){
+                bool fork=flatbed&&TruckLane(t,w,d,main,court,3.54f);
+                bool approach=stage!=1||(!multi&&!t.wings.Custom)||TruckLane(t,w,d,main,court);
+                g.PlaceShift(new SiteShift(g,t,streets,seed,main,w,d,raised*pitch,
+                    timber,false,flatbed,fork,approach,roofWork));
+            }
+            if(access!=null&&(flatbed||stage==1&&access.Width>=12&&access.Depth>=13)){
+                var origin=g.origin;float bearing=g.yaw;
+                g.origin=access.Center;g.yaw=access.Yaw;
+                var slab=new Rect(-access.Width*.5f,clearApron-access.Depth*.5f,access.Width,access.Depth-clearApron);
+                g.PlaceShift(new SiteShift(g,t,streets,seed,slab,access.Width,access.Depth,raised*pitch,
+                    timber,false,flatbed,false,true,roofWork,bayDepth));
+                g.origin=origin;g.yaw=bearing;
             }
             if(tower){
                 float deck=raised*pitch;
@@ -219,27 +280,21 @@ namespace Haven
             }
             if(stage==2&&levels<clad)return;
             float x=r.center.x,z=r.center.y;
+            if(stage==0&&g.openPit){
+                g.FootingTrench(r);
+                return;
+            }
             if(stage==0){
                 Top(x,.106f,z,r.width,r.height,C(0x896046));
                 if(Min(r.width,r.height)>2){
                     Top(x,.117f,z,r.width-.8f,r.height-.8f,C(0x684936));
                     Top(x,.128f,z,r.width-1.48f,r.height-1.48f,C(0x50392c));
                 }
+            }else if(stage==1){
+                FoundationPour(r,progress);
             }else{
                 for(int j=clad;j<=top;j++)
                     B(x,j*pitch+.108f,z,r.width,.22f,r.height,j==top?C(0xc3b9a7):Concrete);
-                if(stage==1){
-                    // Pour from the rear, leaving reinforcing steel exposed at the leading edge.
-                    float poured=r.height*InverseLerp(22,40,progress);
-                    if(poured>.12f){
-                        B(x,.266f,r.yMax-poured*.5f,r.width,.085f,poured,C(0x93999a));
-                        B(x,.32f,r.yMax-poured,r.width,.107f,.13f,Formwork);
-                    }
-                }
-                if(stage==1&&Fine){
-                    for(float u=r.xMin+.35f;u<r.xMax;u+=.62f)B(u,.24f,z,.035f,.032f,r.height,Rebar);
-                    for(float v=r.yMin+.35f;v<r.yMax;v+=.62f)B(x,.25f,v,r.width,.032f,.035f,Rebar);
-                }
             }
             var a=r.min;var b=new Vector2(r.xMax,r.yMin);var c=r.max;var e=new Vector2(r.xMin,r.yMax);
             FrameEdge(a,b,stage,pitch,top,clad,timber);
@@ -258,7 +313,8 @@ namespace Haven
         void SurveyFrame(BlockEnvelope block,int stage,float pitch,int top,int clad,int progress,bool timber,ref Vector2 socket){
             var roof=block.roof;
             float best=-1;
-            if(stage<3)for(int j=clad;j<=top;j++){
+            if(stage==1)SurveyFoundation(block,progress);
+            if(stage==0||stage==2)for(int j=clad;j<=top;j++){
                 float y=stage==0?.13f:j*pitch+.22f;
                 for(int i=0;i<roof.Count;i+=3)
                     g.Tri(AtHeight(roof[i],y),AtHeight(roof[i+1],y),AtHeight(roof[i+2],y),stage==0?C(0x684936):Concrete);

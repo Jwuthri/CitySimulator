@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using Unity.Jobs.LowLevel.Unsafe;
+using Unity.Collections;
 using UnityEngine;
 
 namespace Haven
@@ -15,6 +16,22 @@ namespace Haven
         }
 
         public static void Run(){
+            Check(LaborRules.Priority(72,1)<LaborRules.Priority(72,2)&&
+                LaborRules.Priority(71,3)<LaborRules.Priority(72,1),"access tie break overrode a better match");
+            var career=new Career{Field=Kind.Shops,Practice=240,SchoolCredit=10,Level=2};
+            career.Assign(Kind.Industry,34,1);
+            Check(career.Practice==15&&career.SchoolCredit==0&&career.Level==2,"career change lost experience or pay level");
+            career.Assign(Kind.Industry,34,1);
+            Check(career.Practice==15,"same trade gained duplicate training");
+            using(var ads=new NativeArray<int>(new[]{1,2,0,4},Allocator.Temp))
+            using(var times=new NativeArray<ushort>(new ushort[]{0,44,5,18},Allocator.Temp)){
+                Check(EmploymentJob.NearbyZone(0,ads,times)==3,"nearby lead ignored access or vacancies");
+                var vacancies=ads;
+                vacancies[3]=0;
+                Check(EmploymentJob.NearbyZone(0,ads,times)==1,"filled offer was still advertised");
+                vacancies[1]=0;
+                Check(EmploymentJob.NearbyZone(0,ads,times)==-1,"browsed disconnected firms");
+            }
             Conservation();
             Choices();
             Access();

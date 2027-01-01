@@ -152,7 +152,6 @@ namespace Haven
             g.Beam(V(-.49f,1.66f,zf+.007f),V(-.27f,2.13f,zf-.105f),.027f,Seal);
             g.Box(-.80f,2.51f,.64f,.17f,.105f,.10f,White);
             g.Box(-.22f,2.51f,.64f,.17f,.105f,.10f,White);
-            g.Box(.65f,1.73f,-.54f,.15f,.09f,.16f,C(0xff8a16,112));
             // Front step and handrail on the cab side.
             g.Box(-1.00f,1.01f,.35f,.22f,.10f,.46f,Seal);
             g.Beam(V(-1.03f,1.15f,.55f),V(-1.03f,1.63f,.55f),.035f,Trim);

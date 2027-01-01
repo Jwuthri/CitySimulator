@@ -349,8 +349,8 @@ namespace Haven
             }
             Counters[2] = next;
 
-            MatchZones();
-            if(Advance)ChangeJobs();
+            MatchZones(out var stranded);
+            if(Advance)ChangeJobs(stranded);
             PlacePupils();
             AllocateServices();
         }
@@ -575,7 +575,11 @@ namespace Haven
         public bool Outreach;
         [ReadOnly] public NativeArray<ulong> RailAccess;
         [ReadOnly] public NativeArray<RailStop> Stations;
-        public bool RailEnabled, Stable, HasChanges;
+        public bool RailEnabled, Stable, HasChanges,RepriceServices,RepriceRoads;
+        [ReadOnly] public NativeArray<int> Delays;
+        [ReadOnly] public NativeArray<float> Headways;
+        int QueueCost(int service)=>TripTimes.QueueCost(Delays[service]);
+        int ConnectionCost(int first,int last,int via)=>QueueCost(first)+QueueCost(last)+(via==0?0:QueueCost(via-1));
         [ReadOnly] public NativeArray<InterchangeStop> Nodes;
         [ReadOnly] public NativeArray<ChangePath> Changes;
         [ReadOnly] public NativeArray<WalkLink> Access;
@@ -609,7 +613,7 @@ namespace Haven
                 }
                 // A refresh rebuilds the graph. Invalidate even for people
                 // currently staying home, in hospital, or on direct services.
-                if(!Advance)resident.Transfer=default;
+                if(!Advance||RepriceServices)resident.Transfer=default;
                 // Address order can shift after migration. Preserve ECS state in-place
                 // for unchanged residents, and carry it with the record on migration.
                 // On a fixed municipal grid keep unchanged itineraries. Birthdays,
@@ -624,6 +628,7 @@ namespace Haven
                 // Rain changes the daily choice between driving, taxi and cycling.
                 // Reusing yesterday's mode here made a reload change commute costs.
                 if(resident.Person.CanCycleToWork)unchanged=false;
+                if(unchanged&&(RepriceServices||RepriceRoads)&&incoming.Daytime>=0)unchanged=false;
                 // The ledger holds yesterday's bookings. Fold them in once.
                 resident.Person.Memory=incoming.Memory;
                 if(Advance)resident.Person.Memory.EndDay();
@@ -951,6 +956,8 @@ namespace Haven
             int cost=(taxi?135:120)-15*(c.IncomeTier-2)+Taste(taste,1)+10*pickup;
             int code=taxi?CommuteMemory.Taxi:CommuteMemory.Car;
             int drive=Journey.Drive(blocks,traffic);
+            cost+=10*TripTimes.RoadMinutes(blocks,Delays[Passengers.Services+TripTimes.Cell(c.Home,Size)],
+                Delays[Passengers.Services+TripTimes.Cell(destination,Size)]);
             // Trace the queues only while the clear trip could still matter.
             if(cycles||cost+10*drive<trips.Best.Cost||trips.Memory.Habit==code)
                 drive+=Journey.QueueMinutes(c.Home,destination,Size,blocks,c.StartMinute,c.EndMinute,Sites,Route);
@@ -993,9 +1000,9 @@ namespace Haven
                 if (start < 0 || end < 0 || start == end) continue;
                 int walk = Journey.Blocks(c.Home, start, Size) + Journey.Blocks(destination, end, Size);
                 if (walk >= blocks) continue;
-                int minutes = Journey.Bus(walk,blocks,2,regional);
+                int minutes = Journey.Bus(walk,blocks,TripTimes.BusWait(Headways[line]),regional);
                 trips.Offer(new TripOption{Code=(byte)(CommuteMemory.Transit+line),Mode=TravelMode.Bus,Minutes=minutes,
-                    Cost=10*minutes+ticket+OnFoot(walk,regional)*effort/10,
+                    Cost=10*minutes+QueueCost(line)+ticket+OnFoot(walk,regional)*effort/10,
                     Line=line+1,Board=start,Alight=end});
             }
             int available = Map[c.Home].metroMask & Map[destination].metroMask;
@@ -1015,7 +1022,7 @@ namespace Haven
                     int wait = math.max(1, (MetroHeadways[line] + 1) / 2);
                     int minutes = Journey.Metro(walk,ride,wait,regional);
                     trips.Offer(new TripOption{Code=(byte)(CommuteMemory.Transit+Passengers.M+line),Mode=TravelMode.Metro,Minutes=minutes,
-                        Cost=10*minutes+5*wait+ticket+OnFoot(walk,regional)*effort/10,
+                        Cost=10*minutes+5*wait+QueueCost(Passengers.M+line)+ticket+OnFoot(walk,regional)*effort/10,
                         Line=line+1,Board=start,Alight=end});
                 }
             }
@@ -1033,7 +1040,7 @@ namespace Haven
                 int minutes = Journey.Rail(r,walk,wait,start,end,math.abs(a - b),regional);
                 trips.Offer(new TripOption{Code=(byte)(CommuteMemory.Transit+Passengers.S+r),Atlas=true,
                     Mode=r < 4 ? TravelMode.Metro : TravelMode.Train,Minutes=minutes,
-                    Cost=10*minutes+5*wait+ticket+OnFoot(walk,regional)*effort/10,
+                    Cost=10*minutes+5*wait+QueueCost(Passengers.S+r)+ticket+OnFoot(walk,regional)*effort/10,
                     Line=r % 4 + 1,Board=start.Tile,Alight=end.Tile,From=(byte)a,To=(byte)b});
             }
             if (!HasChanges || blocks < 10 || !FindTransfer(c,destination,preferShortWalks,trips.Memory.Detour,ref transfer)) return;
@@ -1044,7 +1051,7 @@ namespace Haven
             int approach=Journey.Blocks(c.Home,Nodes[transfer.Start].Tile,Size)+Journey.Blocks(destination,Nodes[transfer.End].Tile,Size);
             trips.Offer(new TripOption{Code=(byte)(CommuteMemory.Transit+first),Changes=true,Mode=ServiceId.Mode(first),
                 Atlas=first>=Passengers.S,Minutes=transfer.Minutes,Line=ServiceId.Line(first),
-                Cost=10*transfer.Minutes+(path.Via!=0?60:30)+ticket+(OnFoot(approach,regional)+path.Walk)*effort/10,
+                Cost=10*transfer.Minutes+ConnectionCost(first,transfer.End/ServiceId.Slots,path.Via)+(path.Via!=0?60:30)+ticket+(OnFoot(approach,regional)+path.Walk)*effort/10,
                 Board=Nodes[transfer.Start].Tile,Alight=Nodes[first*ServiceId.Slots+path.Exit].Tile,
                 From=(byte)(transfer.Start%ServiceId.Slots),To=path.Exit});
         }
@@ -1070,7 +1077,7 @@ namespace Haven
                         var path = Changes[row + b.Node];
                         if (path.Time == 0) continue;
                         int time = a.Time + b.Time + path.Time;
-                        int score = time + (a.Time + b.Time + path.Walk) * penalty;
+                        int score = time + (a.Time + b.Time + path.Walk) * penalty+ConnectionCost(a.Node/ServiceId.Slots,b.Node/ServiceId.Slots,path.Via);
                         // Price an unreliable connection as an extra 18-minute
                         // wait. Never add fictional minutes to the timetable.
                         if(detour!=0&&(a.Node/ServiceId.Slots+1==detour||path.Via==detour||

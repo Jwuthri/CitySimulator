@@ -8,15 +8,19 @@ namespace Haven
 {
     // The simulation uses lots. Imported lanes use the rendered centerlines:
     // a single lot can contain both sides of a boulevard and two footpaths.
-    internal sealed class MappedStreets
+    internal sealed partial class MappedStreets
     {
         internal struct Span
         {
-            internal Vector3 origin,dir;
-            internal float half,length,y,treeMarker;
-            internal int link;
+            // Preserve exact surveyed endpoints. Reconstructing them from
+            // the unit tangent can round them into a different graph node.
+            internal Vector3 origin,end,dir;
+            internal float half,length,y,treeMarker,rise,fall;
+            internal int link,segment;
+            internal MapFeature road;
             internal sbyte oneWay;
             internal bool path,sidewalk,underpass;
+            internal int layer;
             internal int tile;
         }
 
@@ -33,13 +37,13 @@ namespace Haven
 
         // Vector tiles are clipped independently. Quantization joins the same
         // endpoint on both sides of a seam without connecting parallel lanes.
-        static int Node(Vector3 p)=>RoundToInt(p.x*4)+(RoundToInt(p.z*4)<<16);
+        internal static int Node(Vector3 p)=>RoundToInt(p.x*4)+(RoundToInt(p.z*4)<<16);
         MappedStreets(RealRegion r)
         {
             side=r.world==8 || r.world==9?-1:1;
             Array.Fill(streets,-1);
             int count=0;
-            foreach(var list in r.regions)if(list!=null)foreach(var f in list)
+            foreach(var f in r.RoadLines())
             {
                 if(f.type!=5 && (f.type!=2 || f.width<4))continue;
                 for(int j=1;j<f.points.Length;j++)
@@ -51,14 +55,19 @@ namespace Haven
             spans=new Span[count];
 
             int k=0;
-            var heads=new Dictionary<int,int>(count);
+            var heads=new Dictionary<long,int>(count);
             void Join(int edge,Vector3 p)
             {
-                int key=Node(p);
+                int location=Node(p);
+                int layer=spans[edge>>1].layer;
+                if(layer==0&&!spans[edge>>1].path&&joins.TryGetValue(location,out int to))location=to;
+                long key=(uint)location;
+                if(layer!=0&&!r.mouths.Contains(location))
+                    key|=(long)(r.boreJunctions.Contains(location)?int.MinValue:layer)<<32;
                 next[edge]=heads.TryGetValue(key,out int existing)?existing:-1;
                 heads[key]=edge;
             }
-            foreach(var list in r.regions)if(list!=null)foreach(var f in list)
+            foreach(var f in r.RoadLines())
             {
                 // The 3.9 m class is private/service access, omitted from the
                 // drivable road graph by the importer.
@@ -77,8 +86,11 @@ namespace Haven
                         Vector3 a=start+step*q;
                         int tile=TileAt(a+step*.5f);
                         spans[k]=new Span{
-                            origin=a,dir=dir,length=length/pieces,half=f.width*.5f,tile=tile,underpass=f.height<0,
+                            road=f,segment=j,origin=a,end=q+1==pieces?f.points[j]:start+step*(q+1),dir=dir,length=length/pieces,half=f.width*.5f,tile=tile,underpass=f.height<0,
                             treeMarker=marker-q*(length/pieces),
+                            rise=f.height>0&&(f.type==2||r.world==8&&RealRegion.Westminster(a))?r.Deck(a):0,
+                            fall=f.height>0&&(f.type==2||r.world==8&&RealRegion.Westminster(a+step))?r.Deck(a+step):0,
+                            layer=f.height<0&&r.bores.Count>0?(int)f.height:0,
                             oneWay=(sbyte)SignOf(f.minHeight),link=streets[tile],path=path,
                             sidewalk=!path && f.width>5 && f.width<9.4f && f.height<=.001f,
                             y=Max(0,f.height)+(path?.067f:.085f+f.width*.001f)
@@ -89,24 +101,25 @@ namespace Haven
                     marker-=length;
                 }
             }
-            spans=SplitJunctions();
+            spans=SplitJunctions(r);
             next=new int[spans.Length*2];first=new int[spans.Length*2];
             Array.Fill(streets,-1);
             for(int i=0;i<spans.Length;i++)
             {
                 ref var s=ref spans[i];
                 s.link=streets[s.tile];streets[s.tile]=i;
-                Join(2*i,s.origin);Join(2*i+1,s.origin+s.dir*s.length);
+                Join(2*i,s.origin);Join(2*i+1,s.end);
             }
             // Every edge belongs to one incidence list. Fill both references
             // from that list to avoid a floating-point round trip.
             foreach(int head in heads.Values)
                 for(int e=head;e>=0;e=next[e])first[e^1]=head;
+            TraceTunnels();
         }
         // Simplification sometimes removes the through road's vertex at a
         // T-junction. Recover intersections with a local segment test. Bridge
         // decks stay disconnected from streets that pass underneath.
-        Span[] SplitJunctions()
+        Span[] SplitJunctions(RealRegion region)
         {
             var cuts=new Dictionary<int,List<float>>();
             void Cut(int i,float distance)
@@ -118,7 +131,7 @@ namespace Haven
             for(int i=0;i<spans.Length;i++)
             {
                 ref var s=ref spans[i];
-                if(s.path)continue;
+                if(s.path||s.underpass)continue;
                 int x=s.tile%Grid.N,z=s.tile/Grid.N;
                 for(int v=Max(0,z-2);v<=Min(Grid.N-1,z+2);v++)
                 for(int u=Max(0,x-2);u<=Min(Grid.N-1,x+2);u++)
@@ -133,9 +146,11 @@ namespace Haven
                     if(a<-.10f || a>s.length+.10f)continue;
                     float b=(dx*s.dir.z-dz*s.dir.x)/det;
                     if(b<-.10f || b>r.length+.10f)continue;
+                    if(Abs(Lerp(s.rise,s.fall,a/s.length)-Lerp(r.rise,r.fall,b/r.length))>.35f)continue;
                     Cut(i,a);Cut(j,b);
                 }
             }
+            RepairSeams(region,Cut);
             if(cuts.Count==0)return spans;
             int count=spans.Length;
             foreach(var list in cuts.Values)
@@ -154,9 +169,12 @@ namespace Haven
                     foreach(float t in list)if(t-d>=.13f)
                     {
                         Span piece=s;
-                        piece.origin+=s.dir*d;piece.length=t-d;piece.treeMarker-=d;
+                        piece.rise=Lerp(s.rise,s.fall,d/s.length);
+                        piece.fall=Lerp(s.rise,s.fall,t/s.length);
+                        piece.origin+=s.dir*d;piece.end=s.origin+s.dir*t;piece.length=t-d;piece.treeMarker-=d;
                         result[output++]=piece;d=t;
                     }
+                    s.rise=Lerp(s.rise,s.fall,d/s.length);
                     s.origin+=s.dir*d;s.length-=d;s.treeMarker-=d;
                 }
                 result[output++]=s;
@@ -169,7 +187,7 @@ namespace Haven
         internal Vector3 Origin(int e)
         {
             ref Span s=ref spans[e>>1];
-            return (e&1)==0?s.origin:s.origin+s.dir*s.length;
+            return (e&1)==0?s.origin:s.end;
         }
         internal bool CanDrive(int e)
         {
@@ -195,15 +213,11 @@ namespace Haven
             direction=Dir(edge);
             float offset=Offset(edge,walk,lane);
             p=Origin(edge)+direction*metres+Right(direction)*offset;
-            p.y=s.y+(walk&&!s.path?-.023f:.006f);
-            // Keep the logical approach height for routing. Lower the pose only
-            // behind the portal and keep interior subdivision points underground.
-            if(s.underpass){
-                float depth=Min(previous>=0&&spans[previous>>1].underpass?6:metres,
-                    following>=0&&spans[following>>1].underpass?6:s.length-metres);
-                p.y-=5.4f*SmoothStep(0,1,InverseLerp(.45f,5.8f,depth));
-                return;
-            }
+            float deck=Lerp(s.rise,s.fall,(edge&1)==0?metres/s.length:1-metres/s.length);
+            p.y=s.y+deck+(walk&&!s.path?-.023f:.006f);
+            // Routable height stays at street level. The visual path descends
+            // continuously across short source edges and tile boundaries.
+            if(s.underpass)p.y-=Cover(edge,metres);
             float inset=Min(s.length*.45f,walk?1.7f:4.75f);
             bool enter=metres<inset;
             int other=enter?previous:following;
@@ -229,7 +243,8 @@ namespace Haven
             }
             Vector3 m=u+(pivot-u)*t,n=pivot+(v-pivot)*t;
             p=m+(n-m)*t;
-            p.y=Lerp(spans[from>>1].y,spans[to>>1].y,t)+(walk&&!s.path?-.023f:.006f);
+            p.y=deck+Lerp(spans[from>>1].y,spans[to>>1].y,t)+(walk&&!s.path?-.023f:.006f);
+            if(s.underpass)p.y-=Cover(edge,metres);
             if((n-m).sqrMagnitude>.0001f)direction=(n-m).normalized;
         }
         static float Dot(Vector3 u,Vector3 v)=>u.x*v.x+u.z*v.z;
@@ -245,7 +260,7 @@ namespace Haven
             for(int i=streets[Grid.Index(u,v)];i>=0;i=spans[i].link)
             {
                 ref Span s=ref spans[i];
-                if(s.path&&!walk)continue;
+                if(s.underpass||s.path&&!walk)continue;
                 float d=Clamp(Dot(point-s.origin,s.dir),0,s.length);
                 Vector3 delta=point-(s.origin+s.dir*d);
                 int e=i*2+((walk||s.oneWay==0?Dot(s.dir,heading)<0:s.oneWay<0)?1:0);

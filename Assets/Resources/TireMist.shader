@@ -9,6 +9,7 @@ Shader "Haven/Tire mist" {
    #pragma vertex vert
    #pragma fragment frag
    #include "UnityCG.cginc"
+   #include "LiveRelief.cginc"
    struct app {float4 vertex:POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID};
    struct vary {float4 pos:SV_POSITION;float3 mist:TEXCOORD0;};
    float _StreetSeconds;
@@ -20,7 +21,7 @@ Shader "Haven/Tire mist" {
        o.mist=float3(v.vertex.x,t,unity_ObjectToWorld._m11);
        v.vertex.y=.08+.54*t;
        v.vertex.x*=.34+.9*t;
-       o.pos=UnityObjectToClipPos(v.vertex);
+       o.pos=liveClip(mul(unity_ObjectToWorld,v.vertex).xyz);
        return o;
    }
    half4 frag(vary i):SV_Target{

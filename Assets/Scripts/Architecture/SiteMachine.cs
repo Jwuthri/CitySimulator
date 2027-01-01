@@ -150,7 +150,7 @@ namespace Haven
                     g.Beam(V(0,-.43f,0),V(s*.74f,-1.11f,j*.43f),.033f,Cable);
             }
         }
-        static void Pallet(Geo g){
+        internal static void Pallet(Geo g){
             if(g.low){g.Box(0,-1.34f,0,2.2f,.52f,.88f,C(0xc78443));return;}
             for(int i=-1;i<=1;i++){
                 g.Box(.74f*i,-1.55f,0,.134f,.1f,.9f,C(0x965931));
@@ -170,22 +170,35 @@ namespace Haven
             TrackSet(g,deck>0);
             g.Cylinder(V(0,.61f,0),.78f,.19f,Cable,g.low?8:16);
             g.Cylinder(V(0,.79f,0),.71f,.15f,Steel,g.low?8:16);
-            float cycle=Repeat(time,9);
+            float cycle=hauler?Min(Repeat(time,18),9):Repeat(time,9);
             float swing=Ease(cycle,2.8f,4.7f)-Ease(cycle,5.85f,7.55f);
             g.yaw+=deck>0?-116+Sin(time*.84f)*12:Lerp(-10,hauler?79:38,swing);
             UpperHouse(g,deck>0);
+            SiteBeacon(g,V(.65f,1.68f,-.54f),time);
             var root=V(.37f,1.29f,.4f);
             if(deck>0){
                 MobileBoom(g,root,deck,time);
                 return;
             }
             Dig(g,root,cycle);
+            if(!g.low)SiteDust(g,V(.37f,.06f,2.84f),time,Ease(cycle,.08f,.48f)-Ease(cycle,1.23f,2.05f));
         }
     }
 
     public sealed partial class Geo
     {
-        internal bool animateSite;
+        internal bool animateSite,openPit;
+        internal ParcelExcavation excavation;
+        // Only the live moving mesh contributes illumination. Positive values
+        // are warm work lamps. Negative values are short blue welding arcs.
+        internal Vector4[] workLights;
+        internal int workLightCount;
+        internal void WorkLight(Vector3 local,float strength){
+            if(workLights==null||workLightCount==workLights.Length)return;
+            var p=WorldPoint(local);
+            workLights[workLightCount++]=new Vector4(p.x,p.y,p.z,strength);
+        }
+        internal SiteShift? shift;
         internal SiteMachine? machine;
         internal void PlaceMachine(SiteMachine rig){
             if(animateSite){machine=rig;return;}
@@ -199,25 +212,78 @@ namespace Haven
 
     public sealed partial class HarborView
     {
-        readonly SiteMachine?[] stagedMachines=new SiteMachine?[Block*Block];
-        readonly Dictionary<int,SiteMachine> machines=new();
+        readonly struct SiteBatch
+        {
+            internal readonly SiteMachine? rig;
+            internal readonly SiteShift? shift;
+            internal readonly Footprint pit;
+            internal readonly ParcelExcavation survey;
+            internal SiteBatch(Geo g,int index,Tile model){
+                rig=g.machine;shift=g.shift;
+                survey=g.excavation;
+                pit=g.openPit&&!model.parcel.Active&&shift.HasValue?Footprint.At(index,model):default;
+            }
+        }
+        readonly SiteBatch[] stagedMachines=new SiteBatch[Block*Block];
+        readonly Dictionary<int,SiteBatch> machines=new();
+        void CommitSite(int index,SiteBatch site){
+            if(machines.Count!=0&&machines.TryGetValue(index,out var old)){
+                site.shift?.trip?.Reuse(old.shift?.trip);
+                if(old.survey!=site.survey){
+                    ChangeSurvey(old.survey,false);
+                    ChangeSurvey(site.survey,true);
+                }
+                var a=old.pit;var b=site.pit;
+                if(a.X!=b.X||a.Z!=b.Z||a.Width!=b.Width||a.Depth!=b.Depth){
+                    if(a.Area>0)ChangeOpening(index,a,false);
+                    if(b.Area>0)ChangeOpening(index,b,true);
+                }
+            }else if(site.survey!=null)ChangeSurvey(site.survey,true);
+            else if(site.pit.Area>0)ChangeOpening(index,site.pit,true);
+            if(site.rig.HasValue||site.shift.HasValue||site.survey!=null)machines[index]=site;
+            else if(machines.Count!=0)machines.Remove(index);
+        }
         readonly Plane[] sitePlanes=new Plane[6];
-        readonly Geo movingPlant=new();
+        readonly Geo movingPlant=new(){workLights=new Vector4[6]};
+        static readonly int siteLightCount=Shader.PropertyToID("_SiteLightCount"),
+            siteLightArray=Shader.PropertyToID("_SiteLights");
         Mesh siteMesh;
         internal float siteSeconds;
+        int haulRevision;
 
-        void DrawSiteMachines(float dt){
+        void DrawSiteMachines(float dt,float night,TrafficMonitor conditions){
+            Shader.SetGlobalInt(siteLightCount,0);
             if(machines.Count==0)return;
             if(rainfall<.8f)siteSeconds+=Min(dt,.075f);
             GeometryUtility.CalculateFrustumPlanes(cam,sitePlanes);
             var eye=cam.transform.position;
-            movingPlant.Clear();
+            movingPlant.Clear();movingPlant.workLightCount=0;
+            int searches=3;
             foreach(var item in machines){
-                var rig=item.Value;
-                float distance=(eye-rig.pivot).sqrMagnitude;
-                if(!GeometryUtility.TestPlanesAABB(sitePlanes,new Bounds(rig.pivot,Vector3.one*62)))continue;
-                movingPlant.low=distance>155*155;
-                rig.Draw(movingPlant,siteSeconds);
+                var site=item.Value;
+                var haul=site.shift?.trip;
+                if(haul!=null&&haul.Pending(haulRevision,conditions)&&(haul.Gate-eye).sqrMagnitude<620*620){
+                    if(searches>0){haul.Prepare(haulRevision,conditions);searches--;}
+                }
+                if(site.rig is SiteMachine rig){
+                    float distance=(eye-rig.pivot).sqrMagnitude;
+                    if(GeometryUtility.TestPlanesAABB(sitePlanes,new Bounds(rig.pivot,Vector3.one*62))){
+                        movingPlant.low=distance>98*98;
+                        rig.Draw(movingPlant,site.shift?.RigSeconds(siteSeconds)??siteSeconds);
+                    }
+                }
+                if(site.shift is SiteShift work){
+                    var box=work.VisibleBounds();
+                    if(box.SqrDistance(eye)>300*300||!GeometryUtility.TestPlanesAABB(sitePlanes,box))continue;
+                    float distance=(eye-work.center).sqrMagnitude;
+                    if(haul?.Road!=null)distance=Min(distance,(eye-work.Route(siteSeconds-work.Epoch).bed).sqrMagnitude);
+                    movingPlant.low=distance>92*92;
+                    work.Draw(movingPlant,siteSeconds,night);
+                }
+            }
+            if(movingPlant.workLightCount!=0){
+                Shader.SetGlobalVectorArray(siteLightArray,movingPlant.workLights);
+                Shader.SetGlobalInt(siteLightCount,movingPlant.workLightCount);
             }
             if(movingPlant.Count==0)return;
             if(!siteMesh){

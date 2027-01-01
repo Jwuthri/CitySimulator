@@ -45,6 +45,15 @@ namespace Haven
                     streetFinish.SetTexture(key,surfaces.GetTexture(key));
             }
             tiles=lots;root=parent;source=Current;
+            if(!CityRendering.Reference&&!Mayor.PerfReference){
+                // Paris has many medium-sized mapped districts. The old
+                // per-mesh cutoff only admitted the sparse outskirts. Give
+                // each district a fixed allowance for one readable overview
+                // source and independently cap the GPU copies.
+                bool paris=source.world==5&&!CityRendering.PriorOverview;
+                readableLimit=retainLimit/(Chunks*(paris?1:4));
+                grouped=new CityBlocks(root,Across,paris?retainLimit/2:retainLimit/3,meshes,filters,finish);
+            }
             if(source.world==9)FindPlatforms();
             if(source.world==5||source.world==8||source.world==10||source.world==11){
                 bool paris=source.world==5;
@@ -142,13 +151,22 @@ namespace Haven
         public void Invalidate(int tile){
             int i=Chunk(tile);
             CancelDistrict(i);
-            dirty[i]=true;Forget(i);
+            settled=false;dirty[i]=true;Forget(i);
         }
         MeshFilter Create(string name,Material material){
             var go=new GameObject(name);go.transform.SetParent(root,false);
             go.AddComponent<MeshRenderer>().sharedMaterial=material;
             return go.AddComponent<MeshFilter>();
         }
+        // The active meshes already reside on the GPU. Reuse the exact
+        // selection only after the last requested upload and speculative job
+        // have drained. An edit, a lens/detail change or any camera movement
+        // resumes the normal scheduling path immediately.
+        internal readonly CityBlocks grouped;
+        readonly int readableLimit;
+        bool settled;
+        int settledDetail;
+        float settledRange;
         bool started;
         public void Render(Camera cam,float distance,bool high,bool initial=false){
             bool prime=initial&&!started&&!syncOnly&&workers.Length>1;
@@ -158,10 +176,14 @@ namespace Haven
             Vector3 p=cam.transform.position;
             var aim=cam.transform.forward;
             var focus=p+aim*distance;
+            if(settled&&!initial&&high==lastHigh&&SceneDetail.value==settledDetail&&
+                distance==settledRange&&p.Equals(lastEye)&&focus.Equals(lastFocus))return;
+            settled=false;
             double budget=initial?double.PositiveInfinity:Time.realtimeSinceStartupAsDouble+.0017;
             float far=ViewRange(distance);
             bool moving=(p-lastEye).sqrMagnitude>.36f||(focus-lastFocus).sqrMagnitude>.36f;
             PredictCamera(p,focus,high,initial);
+            bool complete=!CityRendering.Reference&&!initial&&!predicting;
             int count=0,readyCount=0;
             requestCount=0;
             bool planesReady=false;
@@ -188,7 +210,7 @@ namespace Haven
                 // small pans don't toggle entire renderer hierarchies.
                 float range=shown[i]?far+span*.5f:far;
                 if(d2>range*range){
-                    if(shown[i])ParkDistrict(i);
+                    if(shown[i]){ParkDistrict(i);complete=false;}
                     ConsiderPrediction(i,x,z,high,0);
                     continue;
                 }
@@ -202,6 +224,7 @@ namespace Haven
                     ConsiderPrediction(i,x,z,high,lod);
                     continue;
                 }
+                complete=false;
                 var job=pending[i];
                 if(job!=null&&(job.lod!=lod||initial||dirty[i]||syncOnly)){
                     CancelDistrict(i);job=null;
@@ -258,6 +281,11 @@ namespace Haven
             if(readyCount>0&&(count==0||Time.realtimeSinceStartupAsDouble<budget))
                 PublishReady(readyCount,moving,budget);
             DispatchDistricts(budget);
+            if(!moving&&!predicting&&grouped?.Pending==true)
+                grouped.Join(Math.Min(budget,Time.realtimeSinceStartupAsDouble+.00035));
+            if(complete&&grouped?.Pending!=true&&copying==null&&requestCount==0&&Array.TrueForAll(pending,job=>job==null)){
+                settled=true;settledRange=distance;settledDetail=SceneDetail.value;
+            }
         }
         void PublishBatch(int count){
             System.Threading.Tasks.Parallel.For(0,count,j=>DistrictJob.Build(workers[j]));
@@ -290,7 +318,11 @@ namespace Haven
                 if(solidUpload.Ready)solidUpload.Write(m);
                 else ready.Write(m);
             }
-            m.UploadMeshData(true);
+            // Retain only small overview sources for grouping. Bound extra
+            // CPU mesh data across active and parked districts together.
+            bool readable=grouped!=null&&lod==3&&MeshBytes(m)<=readableLimit;
+            m.UploadMeshData(!readable);
+            grouped?.Split(i);
             uploads++;
             if(!filters[i]){
                 filters[i]=Create("Map district "+i,FinishFor(lod));
@@ -323,6 +355,7 @@ namespace Haven
         }
         static float Square(float v)=>v*v;
         public void Dispose(){
+            grouped?.Dispose();
             StopWatching();
             DropCopy();
             foreach(var job in workers)if(job!=null)job.cancelled=true;

@@ -20,6 +20,8 @@ namespace Haven
         }
         readonly int city;
         readonly MappedStreets graph;
+        internal bool AccessOnly(Vector3 p)=>graph.accessMouths.Contains(MappedStreets.Node(p));
+        internal bool ExitOnly(Vector3 p)=>graph.inboundBlocked.Contains(MappedStreets.Node(p));
         readonly Dictionary<int,List<int>> turns=new();
         readonly List<(Vector3 p,byte[] mask)> hours=new();
         internal readonly List<Spot>[] props=new List<Spot>[RealRegion.Chunks];
@@ -41,17 +43,19 @@ namespace Haven
             int q=(int)t,c=Cell(p);
             return Lerp(seasons[q*16384+c],seasons[((q+1)%4)*16384+c],t-q)/255f;
         }
-        internal float Height(Vector3 p){
+        internal float Height(Vector3 p)=>Height(dem,p);
+        internal static float Height(byte[] dem,Vector3 p){
             float x=(p.x+8)/32-.5f,z=(p.z+8)/32-.5f;
             if(x<0||x>=255||z<0||z>=255)return 0;
             int j=((int)x+256*(int)z)*2;
             int V(int k)=>dem[k]+256*dem[k+1];
             return .01f*Lerp(Lerp(V(j),V(j+2),x-(int)x),Lerp(V(j+512),V(j+514),x-(int)x),z-(int)z);
         }
-        internal Vector3 Raised(Vector3 p){p.y+=Height(p)*scale;return p;}
+        internal Vector3 Raised(Vector3 p){p.y+=Height(p)*scale-CutDepth(p);return p;}
         internal DistrictLife(string seed,string root,RealRegion region,byte[] lights){
             city=region.world;
             graph=MappedStreets.For(region);
+            footprints=new Footprints(region);CheckClearances();CheckEntrances(region);
             rules=new Rule[graph.spans.Length];
             bool changes=false,extended=false;
             BinaryReader Open(string key,string magic,bool zipped=false){
@@ -60,13 +64,13 @@ namespace Haven
                 if(key=="Life"&&File.Exists(path)&&File.Exists(shipped)){
                     using var file=File.OpenRead(path);
                     using var probe=new BinaryReader(new GZipStream(file,CompressionMode.Decompress));
-                    if(new string(probe.ReadChars(4))!="LIF3"){legacy=true;path=shipped;}
+                    if(new string(probe.ReadChars(4))!="LIF4"){legacy=true;path=shipped;}
                 }
                 var raw=File.ReadAllBytes(File.Exists(path)?path:shipped);
                 var stream=new MemoryStream(raw);
                 var r=new BinaryReader(zipped?(Stream)new GZipStream(stream,CompressionMode.Decompress):stream);
                 string header=new string(r.ReadChars(4));
-                if(key=="Life"&&header=="LIF3")changes=extended=true;
+                if(key=="Life"&&(header=="LIF4"||header=="LIF3"))changes=extended=true;
                 else if(key=="Life"&&header=="LIF2")changes=true;
                 else if(header!=magic)throw new InvalidDataException(name);
                 return r;
@@ -184,7 +188,7 @@ namespace Haven
             float free=limit>0?limit/3.6f:5;
             float v=arc?.current.Valid==true?ParisFlow.Speed(arc):free*(limit>0?.81f:1);
             v*=State(e) switch {2=>.88f,3=>.66f,4=>.36f,5=>.13f,6=>0,_=>1};
-            return Min(limit>0?free:50,pace*v);
+            return Min(limit>0?free:50,pace*v*SurfacePace(e>>1));
         }
     }
 }

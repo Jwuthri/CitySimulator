@@ -32,13 +32,16 @@ namespace Haven
             // parallax is much smaller than in the overview.
             float travel=Max(.093f,basis.position.y*.037f);
             float budget=traffic?.StreetQuality??1;
-            float cadence=(traffic!=null&&distance<53?.067f:.18f)*Lerp(1.85f,1,budget);
+            // Low wetness, distant views and partial fades contribute little
+            // to the final image. Keep reprojection and the cut test active.
+            float weight=SmoothStep(0,1,InverseLerp(.08f,.76f,fade));
+            float cadence=(traffic!=null&&distance<53?.067f:.18f)*Lerp(1.85f,1,budget)*Lerp(2.75f,1,weight);
             // Panning can exceed the old position threshold every frame.
             // Cap wet-road captures, but invalidate immediately on cuts.
             float moved=(basis.position-pavementEye).sqrMagnitude;
             float turn=Quaternion.Angle(basis.rotation,pavementTurn);
             bool cut=moved>Max(4,travel*travel*49)||turn>12;
-            bool due=Time.unscaledTime-pavementTime>Lerp(.048f,.022f,budget);
+            bool due=Time.unscaledTime-pavementTime>Lerp(.048f,.022f,budget)*Lerp(1.8f,1,weight);
             // Keep rolling traffic current but give the primary view priority.
             // Translation and rotation always invalidate stale projections.
             if(!pavement.IsCreated()||pavementTime<0||Time.unscaledTime-pavementTime>cadence||

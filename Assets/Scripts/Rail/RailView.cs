@@ -258,6 +258,7 @@ namespace Haven
                 if(i<Modes&&outside)DrawCoaches(camera,surfaceView.glazing,surfaceView.windows,poses,count,false);
                 doorSet.Flush(camera,material);
             }
+            surfaceView.signals.Flush(camera);
             if(selected>=0 && MapDistance>=650)Overview(camera,selected,hover);
             if(selected>=0 && MapDistance<650 && (uint)hover<Grid.Count)
             {

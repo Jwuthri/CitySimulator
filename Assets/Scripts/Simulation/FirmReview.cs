@@ -7,7 +7,7 @@ using Stopwatch=System.Diagnostics.Stopwatch;
 
 namespace Haven
 {
-    public enum FirmMove : byte { None, Raised, Lowered, Eased, Trimmed, Reopened, Automatic }
+    public enum FirmMove : byte { None, Raised, Lowered, Eased, Trimmed, Reopened, Automatic, Paused }
 
     public partial struct Operations
     {
@@ -35,6 +35,7 @@ namespace Haven
             FirmMove.Trimmed=>$"Closed {Posts} after {Weeks} of losses",
             FirmMove.Reopened=>$"Reopened {Posts} to meet demand",
             FirmMove.Automatic=>"Pay is back under company control",
+            FirmMove.Paused=>$"Paused hiring for {Posts} while nearby firms also have vacancies",
             _=>""};
 
         // How much a shop puts shoppers off, in quarter blocks of walking.
@@ -123,6 +124,15 @@ namespace Haven
             // of openings. Keep two vacancies for each of them, and one post
             // in a hundred open. Beyond that, layoffs only cut spending.
             var spare=new Dictionary<int,int>();
+            // Hiring is network-wide, but an open post across town may be
+            // unreachable. Use the last completed local roster for expansion.
+            var localGap=new int[ZoneCount];
+            // Higher pay can draw distant applicants only where people
+            // actually rejected openings for the trip on this network.
+            var stranded=new HashSet<int>();
+            for(int z=0;z<ZoneCount;z++)
+                if(ZoneLabor(z).OutOfReach>0)stranded.Add(ZoneAt(z).Group);
+            var hiring=new Dictionary<int,(int posts,int recruiting)>();
             var orders=new long[Homes.Zones*3];
             // Rents follow the last full month, once a month.
             bool leases=day%30<ReviewEvery;
@@ -145,8 +155,15 @@ namespace Haven
                     }
                 }
                 spare.TryGetValue(group,out int open);
-                if(Catalog.Business(r.Kind)&&!r.Bankrupt&&!r.ManualHiring)open+=r.Crew.Vacancies*100-r.Crew.Positions;
+                if(Catalog.Business(r.Kind)&&!r.Bankrupt&&!r.ManualHiring){
+                    open+=r.Crew.Vacancies*100-r.Crew.Positions;
+                    hiring.TryGetValue(group,out var total);
+                    hiring[group]=(total.posts+r.Crew.Positions,total.recruiting+(r.Crew.Vacancies>0?1:0));
+                }
                 spare[group]=open-dailyStaff[i].SeekingWork*200;
+                int zone=ZoneFor(id);
+                if(zone>=0)localGap[zone]+=dailyStaff[i].SeekingWork-
+                    (Catalog.Business(r.Kind)&&!r.Bankrupt&&!r.ManualHiring?r.Crew.Vacancies:0);
                 if(r.Shelf==0)continue;
                 areas.TryGetValue(group,out var a);
                 areas[group]=(a.spent+r.Patrons,a.size+Pull(id));
@@ -196,7 +213,15 @@ namespace Haven
                 if(day%28==0){r.ShareBefore=r.ShareMark;r.ShareMark=r.Share;}
                 if(steady){
                     int room=spare[map[id].group];
-                    Decide(id,day,earned,downturn,ref room,ref r);
+                    int zone=ZoneFor(id);
+                    int gap=zone<0?0:localGap[zone],before=room;
+                    hiring.TryGetValue(map[id].group,out var market);
+                    // Two employers bidding for one crew is wage competition.
+                    // Require at least two other recruiters before inferring
+                    // a network-wide shortage from unfilled positions.
+                    int excess=market.recruiting>=3?room-market.posts/10:0;
+                    Decide(id,day,earned,downturn,gap,excess,stranded.Contains(map[id].group),ref room,ref r);
+                    if(zone>=0)localGap[zone]-=room-before;
                     spare[map[id].group]=room;
                 }
                 else r.ShortWeeks=r.LossWeeks=r.FullWeeks=0;
@@ -207,12 +232,12 @@ namespace Haven
                 while(promotions.MoveNext())yield return promotions.Current;
                 budget.Restart();
             }
-            if(day%56==0&&!downturn){
+            if(day>=56&&!downturn){
                 using var exits=GiveUp(day,budget);
                 while(exits.MoveNext())yield return default;
             }
             if(budget.Expired){yield return default;budget.Restart();}
-            using var chains=ReviewChains(day,budget);
+            using var chains=ReviewChains(day,budget,localGap);
             while(chains.MoveNext())yield return default;
         }
 
@@ -220,12 +245,26 @@ namespace Haven
         // A bigger shop is expected to draw more, but not in proportion.
         long Pull(int id)=>(long)Math.Round(100*Math.Sqrt(Catalog.JobCapacity(map[id])+map[id].condition.suspended));
 
-        void Decide(int id,int day,long earned,bool downturn,ref int room,ref Operations r){
+        // An empty shift cannot show a payroll saving or a successful prior
+        // raise. Bid weekly while orders go unfilled and the factory can fund
+        // eight more weeks at the new rate. Further raises use normal reviews.
+        internal static bool FactoryBid(in Operations r,long earned,bool downturn){
+            if(downturn||r.Kind!=Kind.Industry||r.Bankrupt||r.ManualTerms||r.ManualHiring||
+               r.WagePremium>=20||r.Crew.Hired*2>=r.Crew.Positions||
+               r.Today.Missed<=0||r.Demand<=r.ServiceLimit||r.Today.Customers<r.ServiceLimit)return false;
+            long bill=(r.Payroll*5L*ReviewEvery+2999)/3000;
+            return r.Capital>8L*Math.Max(0L,bill-earned);
+        }
+
+        void Decide(int id,int day,long earned,bool downturn,int gap,int excess,bool distantApplicants,ref int room,ref Operations r){
             var crew=r.Crew;
             int held=map[id].condition.suspended,posts=crew.Positions,full=posts+held;
             // Missing staff only matter when they cost the firm orders.
             bool busy=r.Demand*10L>r.ServiceLimit*9L;
-            bool vacant=crew.Vacancies*10>=posts&&crew.Vacancies>0;
+            // Even a nearly staffed firm can lose orders at its service
+            // limit. A stock shortage alone should not trigger a pay race.
+            bool vacant=crew.Vacancies>0&&(crew.Vacancies*10>=posts||
+                r.Today.Missed>0&&r.Today.Customers>=r.ServiceLimit&&r.Demand>r.ServiceLimit);
             r.ShortWeeks=busy&&!r.ManualHiring&&(vacant||held>0)?r.ShortWeeks+1:0;
             r.LossWeeks=earned<0?r.LossWeeks+1:0;
             r.FullWeeks=crew.Vacancies==0&&earned>=0?r.FullWeeks+1:0;
@@ -241,7 +280,23 @@ namespace Haven
             // any post held earlier.
             if((r.ManualHiring||r.Move==FirmMove.None)&&held>0&&!downturn)Hold(id,0,day,false);
 
-            if(vacant&&r.ShortWeeks>=3&&!r.ManualTerms&&r.WagePremium<30){
+            // Even a busy firm cannot fill a whole shift when the network
+            // has an excess of openings after reserving two per applicant.
+            // Retain a recruiting slot and every filled post. Reassess after
+            // eight weeks, or reopen sooner if local workers become available.
+            if(!downturn&&!losing&&!r.ManualHiring&&!r.ManualTerms&&
+                day-r.Opened>=56&&excess>0&&gap<=0&&crew.Vacancies>1&&crew.Vacancies*5L>=posts&&
+                (settled||r.Move==FirmMove.Raised&&r.ShortWeeks>=3)){
+                int pause=Math.Min(excess,Math.Min(crew.Vacancies-1,Math.Max(1,posts/5)));
+                pause=Math.Min(pause,posts-(full+1)/2);
+                if(pause>0){
+                    Hold(id,held+pause,day,false);room-=pause;
+                    Record(ref r,FirmMove.Paused,day,pause,0);
+                    return;
+                }
+            }
+            bool bid=distantApplicants&&(settled||r.Move==FirmMove.Raised)&&FactoryBid(r,earned,downturn);
+            if(vacant&&(bid||r.ShortWeeks>=3)&&!r.ManualTerms&&r.WagePremium<30){
                 // Afford the raise twice over from the week's profit. A firm
                 // losing money on empty posts may spend its reserves instead.
                 long bill=r.Payroll*5L*ReviewEvery/3000;
@@ -250,7 +305,7 @@ namespace Haven
                 // Give up after two raises that brought nobody in, unless most
                 // posts stand empty. A district without spare labor gets no pay race.
                 bool worked=r.WagePremium<10||crew.Hired>r.MoveHired||empty&&settled;
-                if(afford&&(r.Move==FirmMove.Raised?worked:settled)){
+                if(bid||afford&&(r.Move==FirmMove.Raised?worked:settled)){
                     r.WagePremium+=5;
                     Record(ref r,FirmMove.Raised,day,5,r.ShortWeeks);
                     return;
@@ -285,6 +340,7 @@ namespace Haven
                 Hold(id,full-keep,day,keep<crew.Hired);
                 Record(ref r,FirmMove.Trimmed,day,posts-keep,r.LossWeeks);
             }else if(earned>0&&!vacant&&held>0&&!downturn&&!r.ManualHiring&&
+                     (r.Move!=FirmMove.Paused||gap>0||settled&&excess<=0)&&
                      (r.ShortWeeks>=2&&(settled||r.Move!=FirmMove.Trimmed)||settled&&r.FullWeeks>=4)){
                 // A fully staffed team can trial a few extra posts once the
                 // weekly margin pays for them. A service queue is stronger
@@ -292,7 +348,12 @@ namespace Haven
                 int pace=r.ShortWeeks>=2?10:20;
                 int affordable=(int)Math.Min(int.MaxValue,earned/Math.Max(1,r.DailyCosts*7L/Math.Max(1,posts)));
                 int open=Math.Min(held,Math.Max(1,full/pace));
-                if(pace==20&&affordable<open)return;
+                if(pace==20){
+                    // Trial posts only when the profit covers them. Expand
+                    // faster where a local hire could fill the next shift.
+                    if(gap>0)open=Math.Min(held,Math.Min(affordable,Math.Max(open,Math.Min(gap,full/10))));
+                    if(open<=0||affordable<open)return;
+                }
                 Hold(id,held-open,day,false);room+=open;
                 Record(ref r,FirmMove.Reopened,day,open,r.ShortWeeks);
             }else if(r.FullWeeks>=12&&!r.ManualTerms&&r.WagePremium>0&&settled){

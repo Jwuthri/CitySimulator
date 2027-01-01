@@ -31,6 +31,12 @@ namespace Haven
     {
         // Indoor exits have no visible interior. Move their furniture and
         // passenger origin together to a nearby opening on the street side.
+        internal bool TreeClear(Vector3 p){
+            if(graph.PortalClearance(p))return false;
+            int k=Near(p,10,out var q);
+            if(k<0||graph.spans[k].y>.14f)return true;
+            return (q-p).sqrMagnitude>Pow(graph.spans[k].half+.18f,2);
+        }
         void PlaceEntrance(Entry s,RealRegion map){
             if(!MappedArt.InsideBuilding(s.p,map))return;
             int k=Near(s.p,40,out var curb);
@@ -83,7 +89,7 @@ namespace Haven
             foreach(var s in district[tile]){
                 var p=s.p;
                 if(s.kind==8&&inventory.Contains(TileAt(p)))continue;
-                if(s.kind is 8 or 39){MappedArt.SurveyTree(g,p,s.kind==39?s.a:1,lod);continue;}
+                if(s.kind is 8 or 39){if(TreeClear(p)&&!InBuilding(p))MappedArt.SurveyTree(g,p,s.kind==39?s.a:1,lod);continue;}
                 if(lod!=0)continue;
                 if(s.kind is 34 or 35){
                     var delta=s.q-p;
@@ -130,7 +136,6 @@ namespace Haven
                 }
                 if(s.kind!=11&&s.kind!=12)continue;
                 int k=s.edge;
-                if(s.kind==12)k=Near(p,9,out p);
                 if(k<0)continue;
                 var span=graph.spans[k];
                 Vector3 dir=s.kind==11?Direction(s):span.dir,right=Right(dir);
@@ -146,6 +151,20 @@ namespace Haven
                     }
                     if((s.a&16)!=0)for(int j=-1;j<=1;j+=2)Box(0,.1f,j*2,.93f,.19f,1.53f,C(0xaaaca5));
                     for(int j=-1;j<=1;j+=2){
+                        if((s.a&128)==0&&type!=1){
+                            float edge=j*(half+.72f);
+                            if(city==8){
+                                for(int band=0;band<6;band++)Box(edge,.2f+band*.4f,1.31f,.106f,.4f,.106f,band%2==0?C(0x232729):white);
+                                Box(edge,2.53f,1.31f,.286f,.286f,.286f,C(0xffae16,158));
+                            }else if(city==9||city==5||city==10){
+                                Box(edge,.42f,1.35f,.105f,.84f,.105f,city==9?white:C(city==5?0x464340:0x696b6c));
+                                Box(edge,.77f,1.35f,.109f,.112f,.109f,city==9?C(0xff9220):white);
+                            }else{
+                                Box(edge,1.24f,1.36f,.072f,2.48f,.072f,C(0x747778));
+                                Box(edge,2.26f,1.36f,.62f,.62f,.057f,city==11?C(0x2469b0):C(0xc3d84c));
+                                Box(edge,2.25f,1.36f,.092f,.34f,.069f,city==11?white:C(0x202628));
+                            }
+                        }
                         if((s.a&8)!=0){
                             Box(j*(half+.36f),.04f,0,.64f,.046f,1.67f,amber);
                             for(int m=-3;m<=3;m++)Box(j*(half+.36f),.07f,m*.2f,.52f,.023f,.041f,C(0xffdb7a));
@@ -159,11 +178,12 @@ namespace Haven
                     continue;
                 }
                 float lane=graph.side*half*.48f;
-                if((s.b&64)!=0)Box(graph.side*(half-1.14f),.015f,0,2.22f,.009f,span.length,C(0x994e40));
-                for(int bit=0;bit<3;bit++)if((s.b&(8<<bit))!=0){
+                if((s.b&64)!=0&&PaintFree(span,span.length*.5f))Box(graph.side*(half-1.14f),.015f,0,2.22f,.009f,span.length,C(0x994e40));
+                bool arrow=(s.b&56)!=0&&PaintFree(span,1.6f);
+                if(arrow)Box(lane,.032f,-.29f,.13f,.014f,1.47f,white);
+                for(int bit=0;arrow&&bit<3;bit++)if((s.b&(8<<bit))!=0){
                     int side=bit-1;
                     var end=p+right*(lane+.62f*side)+dir*(side==0?1.15f:.41f)+Vector3.up*.035f;
-                    Box(lane,.032f,-.29f,.13f,.014f,1.47f,white);
                     if(side!=0)Box(lane+side*.31f,.032f,.41f,.64f,.014f,.13f,white);
                     else Box(lane,.032f,.74f,.13f,.014f,.8f,white);
                     var forward=side==0?dir:side*right;

@@ -92,16 +92,20 @@ namespace Haven
             foreach(long address in Market.Addresses(0)){
                 var q=Occupancy(address,out int units);
                 if(q.Households==0&&q.Units==0)continue;
-                bool site=buildings.TryGetValue(address,out var building);
+                // These building terms stay fixed while the individual flats settle.
+                buildings.TryGetValue(address,out var building);
+                bool authority=PublicBuilding(address);
+                int freeholder=HousingMarket.Freeholder(address);
                 for(int u=0;u<units;u++){
                     long flat=Flat.Key(address,u);
                     uint draw=Flat.Hash(flat);
                     int i=occupants[u];
                     var h=i<0?default:Market.At(i);
                     if(i>=0&&h.Unit-1!=u&&u<units)continue; // Part of a joined flat.
-                    int width=1+h.ExtraUnits,since=RenovatedDay(flat);
-                    int value=i<0?Flat.Worth(q.Price,Flat.Quality(flat,since,day)):h.Price;
-                    int condition=Flat.Condition(flat,since,day);
+                    int width=1+h.ExtraUnits;
+                    if(!renovated.TryGetValue(flat,out int since))since=building.built;
+                    int condition=Flat.Wear(since!=0?since:Flat.OriginalDate(draw),day);
+                    int value=i<0?Flat.Worth(q.Price,Flat.QualityAt(condition,draw)):h.Price;
                     int upkeep=value/1500,insurance=value/6000;
                     if(i>=0&&(h.Owner||h.Event==HousingEvent.Foreclosed||h.Event==HousingEvent.Restructured)){
                         ref var bank=ref banks[BankOf(h.Loan)];
@@ -118,8 +122,8 @@ namespace Haven
                         else Mishap(flat,width,value,day,month);
                         continue;
                     }
-                    int owner=Landlord(flat);
-                    titles.TryGetValue(flat,out var title);
+                    int owner=titles.TryGetValue(flat,out var title)?title.owner:
+                        DefaultOwner(building.owner,authority,draw,freeholder);
                     long income=0;
                     if(i>=0&&!h.Homeless){
                         income=h.Paid;
@@ -474,7 +478,9 @@ namespace Haven
             if(p.stage!=SiteStage.None&&level>0)p=Lower(p,level);
             p.plan=approve?PlanState.Approved:PlanState.Refused;
             p.social=approve?Clamp(social,0,p.units):0;p.levy=approve?Clamp(levy,0,MostLevy):0;
-            projects[i]=p;return true;
+            projects[i]=p;
+            sim.RecordDecision(address,approve);
+            return true;
         }
         // False when the plans are dead and the plot is open land again.
         bool Judge(ref HousingProject p,int day){

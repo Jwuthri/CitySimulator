@@ -26,7 +26,11 @@ namespace Haven
                 if(Vector3.Cross(b-a,d-a).y>0)g.Quad(a,b,c,d,grass);
                 else g.Quad(a,d,c,b,grass);
             }
+            bool paved=!preview&&!clearing&&!vacant&&t.build==0&&Grid.Zoned(t.kind)&&
+                !t.mapped&&!t.district.historic&&!t.retainShell&&Bay.World!=1&&!Architecture.CustomModel(t);
+            if(paved)WalkApron(p,block);
             for(int i=0;i<n;i++){
+                if(paved&&i<last)continue;
                 var a=p.Point(i);var b=p.Point((i+1)%n);var dir=b-a;
                 var inward=new Vector3(-dir.z,0,dir.x).normalized;
                 var middle=(a+b)*.5f;

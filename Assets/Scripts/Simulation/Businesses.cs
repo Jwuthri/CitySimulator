@@ -6,7 +6,7 @@ using Unity.Mathematics;
 namespace Haven
 {
     // What a firm remembers. The pay and staffing moves follow FirmMove.
-    public enum FirmEvent : byte { None, Opened, OpenedBranch, ClosedBranch, Failed, GaveUp, Raised=8, Lowered, Eased, Trimmed, Reopened }
+    public enum FirmEvent : byte { None, Opened, OpenedBranch, ClosedBranch, Failed, GaveUp, Raised=8, Lowered, Eased, Trimmed, Reopened, Paused=14 }
     public enum FirmState : byte { None, New, Steady, Growing, Struggling, ToLet }
 
     // A business as the rest of the game sees it. Empty premises carry the
@@ -224,6 +224,16 @@ namespace Haven
         int competitiveExits,competitiveLayoffs;
         // Every eight weeks owners with persistent losses in a profitable
         // market may leave. Keep the vacancy cap and player protections.
+        // Spread competitive reviews over eight weekly cohorts. Insolvency
+        // still closes immediately and the full-cycle exit cap is unchanged.
+        internal static bool ReviewDue(int lot,int day)=>
+            (math.hash(new int2(lot,9117))&7u)==(uint)((day/ReviewEvery)&7);
+        internal static int ExitBudget(int firms,int day){
+            int count=firms/GiveUpShare,week=day/ReviewEvery&7;
+            if(count<8)return week==0?count:0;
+            return count*(week+1)/8-count*week/8;
+        }
+
         IEnumerator<int> GiveUp(int day,ReviewBudget budget){
             var trade=new (long week,long posts,int firms)[Homes.Zones*3];
             var weak=new List<(long rate,int lot)>();
@@ -238,14 +248,14 @@ namespace Haven
                 int k=Market(id,r);
                 trade[k].week+=r.Weekly;trade[k].posts+=r.Crew.Positions;trade[k].firms++;
             }
-            int most=firms/GiveUpShare;
+            int most=ExitBudget(firms,day);
             if(shut*25>firms||most==0)yield break;
             for(int i=0;i<BuildingCount;i++){
                 if(budget.Due()){yield return 0;budget.Restart();}
                 int id=BuildingId(i);
                 if(!reports.TryGetValue(id,out var r)||!Catalog.Business(r.Kind)||r.Cleared||r.Bankrupt||r.ManualTerms||r.ManualHiring||
                     day-r.Opened<Operations.Memory/2||r.Failures>0&&day-r.FailedDay<Operations.Memory||
-                    !r.LosingMarket)continue;
+                    !r.LosingMarket||firms>=8*GiveUpShare&&!ReviewDue(id,day))continue;
                 var m=trade[Market(id,r)];
                 int posts=math.max(1,r.Crew.Positions);
                 if(m.firms<4||m.week<=0)continue;
@@ -264,8 +274,24 @@ namespace Haven
             }
         }
 
+        // Addresses are sorted, so each row in the reachable diamond is a
+        // contiguous range. Preserve address order for ties between firms.
+        internal static IEnumerable<int> BranchCandidates(List<int> rich,int lot,int width){
+            if(rich.Count==0)yield break;
+            int x=lot%width,y=lot/width;
+            int last=math.min(width-1,y+BranchReach);
+            for(int row=math.max(0,y-BranchReach);row<=last;row++){
+                int radius=BranchReach-math.abs(row-y);
+                int start=row*width+math.max(0,x-radius);
+                int end=row*width+math.min(width-1,x+radius);
+                int at=rich.BinarySearch(start);
+                if(at<0)at=~at;
+                for(;at<rich.Count&&rich[at]<=end;at++)yield return rich[at];
+            }
+        }
+
         // Once a week, after firms have reviewed their own books.
-        IEnumerator<int> ReviewChains(int day,ReviewBudget budget){
+        IEnumerator<int> ReviewChains(int day,ReviewBudget budget,int[] localGap){
             var chains=new Dictionary<long,List<int>>();
             var vacant=new List<int>();var rich=new List<int>();
             var signed=new HashSet<long>();
@@ -282,7 +308,8 @@ namespace Haven
                 if(!known||!Catalog.Business(r.Kind)||r.Cleared||r.Home==0)continue;
                 if(r.Bankrupt){
                     if(r.Lease!=0)Signed(r.Lease-1);
-                    else if(r.ClosedUntil-day<=ReviewEvery&&!r.Barred(t.level,day)&&t.connected&&t.power&&t.water)vacant.Add(id);
+                    else if(r.ClosedUntil-day<=(LocalDemand(id)?2:1)*ReviewEvery&&
+                        !r.Barred(t.level,day)&&t.connected&&t.power&&t.water)vacant.Add(id);
                     continue;
                 }
                 if(r.Branch){
@@ -291,6 +318,10 @@ namespace Haven
                 }
                 if(day>=BranchWait&&day-r.Opened>=BranchWait&&day-r.Expanded>=BranchWait&&r.LossWeeks==0&&r.Weekly>0&&
                     r.LastMonth.Profit>0&&!CityPlaces.DiningLot(id,t))rich.Add(id);
+            }
+            bool LocalDemand(int id){
+                int zone=ZoneFor(id);
+                return zone>=0&&localGap[zone]>0;
             }
             void Signed(int payer){if(reports.TryGetValue(payer,out var p))signed.Add(p.Chain);}
 
@@ -306,7 +337,7 @@ namespace Haven
             }
 
             // Newcomers get the other half of the empty premises.
-            vacant.Sort();
+            vacant.Sort();rich.Sort();
             foreach(int id in vacant){
                 reports.TryGetValue(id,out var site);
                 if((math.hash(new int3(id,site.FailedDay,4177))&1)==0)continue;
@@ -314,12 +345,12 @@ namespace Haven
                 var kind=Catalog.Mixed(t)?Kind.Shops:t.kind;
                 int cost=math.max(1,Catalog.JobCapacity(t))*1700,best=-1;long most=0;
                 string left=t.build>0?null:FirmNames.Name(id,t,site.Brand);
-                foreach(int payer in rich){
+                foreach(int payer in BranchCandidates(rich,id,size)){
                     if(budget.Due()){yield return 0;budget.Restart();}
                     var r=reports[payer];
                     if(r.Kind!=kind||r.Since<0!=FirmNames.Large(t,Catalog.JobCapacity(t))||r.Bankrupt||r.Expanded==day||r.Capital<cost*(long)BranchReserve/100+math.max(0,r.DailyCosts*30L)||
                         FirmNames.Premises(map[payer])!=FirmNames.Premises(t)||
-                        math.abs(payer%size-id%size)+math.abs(payer/size-id/size)>BranchReach||signed.Contains(r.Chain)||
+                        signed.Contains(r.Chain)||
                         chains.TryGetValue(r.Chain,out var sites)&&sites.Count>=MostSites)continue;
                     // The best week per post goes first. The list is in address order.
                     long week=r.Weekly*1000L/math.max(1,r.Crew.Positions);
@@ -330,6 +361,12 @@ namespace Haven
                 parent.Expanded=day;reports[best]=parent;
                 signed.Add(parent.Chain);
                 if(site.Kind!=kind)site=new Operations{Kind=kind,Lot=id,ClosedUntil=int.MaxValue};
+                // A financed branch with local candidates can recruit a
+                // week earlier. Keep the initial closure and normal cash test.
+                if(site.Bankrupt&&site.ClosedUntil!=int.MaxValue&&t.build==0&&LocalDemand(id)){
+                    site.ClosedUntil=math.min(site.ClosedUntil,day+ReviewEvery);
+                    localGap[ZoneFor(id)]-=Catalog.JobCapacity(t);
+                }
                 site.Lease=best+1;reports[id]=site;
             }
         }

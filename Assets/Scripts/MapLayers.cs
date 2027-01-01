@@ -207,16 +207,18 @@ namespace Haven
                 top+=45;
             }
             if(layer==Layer.Value)ValueControls();
-            if(Utility(layer)&&bottleneck[(int)layer]>=0)NetworkCard(W-338,y,bottleneck[(int)layer],false);
+            if(!ParisNetworkLayer&&Utility(layer)&&bottleneck[(int)layer]>=0)NetworkCard(W-338,y,bottleneck[(int)layer],false);
             if(Care(layer))OutcomeCard(W-338,y,bottleneck[(int)layer]);
             Fill(R(x+17,y+459,w-34,1),Line);
-            Txt(R(x+18,y+467,w-36,23),layer==Layer.Mobility&&wageMap?"Share moving up a wage band over 3 months.":LayerHelp[(int)layer],13,White,true);
+            Txt(R(x+18,y+467,w-36,23),ParisNetworkLayer?"Hover over a line to inspect the flow.":layer==Layer.Mobility&&wageMap?"Share moving up a wage band over 3 months.":LayerHelp[(int)layer],13,White,true);
             bool above=goalTilt>=75;
             if(Button(R(x+16,y+500,155,38),above?"Angled view":"View from above",above)){
                 if(!above)savedLayerTilt=goalTilt;
                 goalTilt=above?savedLayerTilt:82;
             }
-            if(layerTarget>=0){
+            if(ParisNetworkLayer){
+                if(Button(R(x+179,y+500,155,38),"Find a line  ›"))ParisNearestLine();
+            }else if(layerTarget>=0){
                 string label=layer>=Layer.Employment?"Find outlier":layer==Layer.Value?"Lowest value":layer==Layer.Pollution?"Most polluted":layer==Layer.Traffic?(accidents>0?"Find accident":"Busiest road"):"Find a gap";
                 if(Button(R(x+179,y+500,155,38),label+"  ›")){
                     FocusLimit(layerTarget);
@@ -230,6 +232,7 @@ namespace Haven
         static readonly string[] PercentLabels={"0–19%","20–39%","40–59%","60–79%","80–100%"};
         static readonly string[] CoverageLabels={"Not covered","Covered"};
         void LayerLegend(float bottom){
+            if(ParisNetworkLayer){ParisNetworkLegend(bottom);return;}
             if(WatchOpen&&watchMode!=2){StreetLegend(bottom);return;}
             var colors=LayerScale;
             var labels=layer>=Layer.Employment?InsightLabels:colors==CareScale?CareLabels:colors==ResponseScale?ResponseLabels:layer==Layer.Zones?Uses:layer==Layer.Value?ScoreLabels:colors==ServiceScale?CoverageLabels:PercentLabels;
@@ -238,6 +241,23 @@ namespace Haven
                 else if(valueMode!=0)labels=valueMode==1?RankLabels:ChangeLabels;
             }
             float width=layer==Layer.Zones?576:488,x=(W-width)/2,y=bottom-93;
+            if(layer==Layer.Traffic&&traffic?.gauge is RainGauge gauge){
+                float top=y-(traffic.Conditions.HasFlood?130:84);
+                Card(R(x,top,width,33),9);
+                Txt(R(x+12,top,width-24,33),gauge.automatic?"Rain gauge  ·  "+gauge.Status:"Weather preset  ·  Live rain paused",13,
+                    gauge.automatic&&gauge.Fresh?Mint:Muted,true);
+            }
+            if(layer==Layer.Traffic&&traffic?.Conditions.HasFlood==true&&traffic.rainStreets!=null){
+                var water=traffic.Conditions;
+                Card(R(x,y-92,width,41),10);
+                Fill(R(x+13,y-78,14,14),Solid(0x348cfe),3);
+                Txt(R(x+36,y-88,width-161,32),$"Flood detours  ·  {water.WetStreets:N0} tiles on foot  ·  {water.ClosedRoads:N0} by car",13,White,true);
+                if(Button(R(x+width-116,y-87,109,31),"View flood")&&traffic.rainStreets.FindPool(out var pool,out var dir)){
+                    Close();layer=Layer.Natural;RefreshMap();
+                    LiveLook(pool+Vector3.up*.25f,14,Atan2(dir.x,dir.z)*Rad2Deg+6,16);
+                    return;
+                }
+            }
             ObservationLegend(x,y,width);
             Card(R(x,y,width,82),14);
             Icon(LayerIcons[(int)layer],x+25,y+22,18,Mint);
@@ -272,6 +292,7 @@ namespace Haven
         }
 
         void LayerReadout(){
+            if(ParisNetworkLayer)return;
             if(ObservationTip())return;
             if(hover<0 || layer==Layer.Natural || Event.current.type!=EventType.Repaint || OverHud(Input.mousePosition))return;
             var t=tiles[hover];
@@ -283,6 +304,8 @@ namespace Haven
                 Layer.Waste or Layer.Police or Layer.Fire=>t.kind==LayerService?Catalog.ReadyCapacity(t)+" capacity":
                     Catalog.ServiceDemand(t,LayerService)==0?"No demand":t.coverage[layer-Layer.Waste]+" / "+Catalog.ServiceDemand(t,LayerService),
                 Layer.Value=>ValueReading(hover,t),Layer.Pollution=>t.pollution+"%",
+                Layer.Traffic when traffic.Conditions.Flooded(hover,false)=>"Flood · detour",
+                Layer.Traffic when traffic.Conditions.Flooded(hover,true)=>"Flood · walk detour",
                 Layer.Traffic=>left>0
                     ? $"Crash · {left} min" : sim.Congestion(hover,localTime*60)+"%",
                 Layer.Zones=>t.kind==Kind.Parking?"Parking":Names[(int)t.kind],

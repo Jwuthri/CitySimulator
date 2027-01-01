@@ -38,14 +38,19 @@ namespace Haven
             bool motion=Array.IndexOf(Environment.GetCommandLineArgs(),"-constructionMotion")>=0;
             float start=54-SiteMachine.Offset(StyleSeed(52,59));
             int frame=0;
-            IEnumerator Clip(int count,float time,float speed){
+            IEnumerator Clip(int count,float time,float speed,float pan=0){
                 if(!motion)yield break;
                 var folder=Path.Combine(Path.GetDirectoryName(Application.consoleLogPath),"Frames");
                 Directory.CreateDirectory(folder);
                 var image=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
                 var end=new WaitForEndOfFrame();
+                float begin=angle;
                 try{
                     for(int i=0;i<count;i++){
+                        if(pan!=0){
+                            angle=goalAngle=begin+pan*i/count;
+                            PlaceCamera();
+                        }
                         view.siteSeconds=start+time+i*speed/24;
                         yield return null;
                         yield return end;
@@ -53,6 +58,75 @@ namespace Haven
                         File.WriteAllBytes(Path.Combine(folder,(frame++).ToString("0000")+".jpg"),image.EncodeToJPG(94));
                     }
                 }finally{Destroy(image);}
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-haulQA")>=0){
+                tiles[house].build=tiles[office].build=0;
+                yield return HaulFlight(photo,motion);
+                yield break;
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-worksQA")>=0){
+                start=-SiteMachine.Offset(StyleSeed(52,59));
+                var center=block.Center;
+                // Count the terrain faces themselves, independently of the
+                // excavation registry. This checks closure at handover too.
+                int before=view.GroundTriangles(block);
+                Vector3 Aim(float x,float z)=>center+new Vector3(x,0,z);
+                tiles[house].build=0;tiles[office].build=0;
+                IEnumerator Scene(string name,int left,float time,Vector3 point,float y,float range,float yaw,float pitch,
+                    int frames=0,float pan=0,float speed=1){
+                    tiles[id].build=left;
+                    view.siteSeconds=start+time;
+                    yield return Shot(name,point,y,range,yaw,pitch);
+                    int stage=Catalog.Stage(tiles[id]);
+                    for(int k=0;k<block.Area;k++)
+                        if(view.Excavated(block.Cell(k))!=(stage==0))
+                            throw new InvalidOperationException("Construction excavation lifetime "+name);
+                    int faces=view.GroundTriangles(block);
+                    if(before-faces!=(stage==0?8*block.Area:0))
+                        throw new InvalidOperationException($"Construction terrain {name} {before}->{faces}");
+                    if(stage==0||stage==1||stage==2){
+                        var work=view.ShiftAt(id);
+                        if(!work.HasValue)throw new InvalidOperationException("Missing shift "+name);
+                        var load=work.Value.Route(2);
+                        var trip=work.Value.trip;
+                        if(trip?.Road==null)throw new InvalidOperationException("No haul route "+name);
+                        var street=work.Value.Route(trip.Pickup);
+                        var back=work.Value.Route(trip.Dock);
+                        if(street.travel<12||(back.bed-load.bed).sqrMagnitude>.005f||
+                            stage==0&&load.bed.y>-.8f||street.bed.y<0)
+                            throw new InvalidOperationException("Construction gate route "+name);
+                    }else if(view.ShiftAt(id).HasValue)throw new InvalidOperationException("Site not cleared "+name);
+                    yield return Clip(frames,time,speed,pan);
+                }
+                yield return Scene("Excavation",14,2.1f,center,.5f,53,31,38,56,7);
+                yield return Scene("Bucket",14,3.6f,Aim(-1.68f,1.4f),1.1f,15,32,23,83,-12);
+                yield return Scene("Departure",14,7.1f,Aim(-1,-11),1,41,47,32,110,-13,1.13f);
+                yield return Scene("Ramp",14,15.36f,Aim(0,-14),.66f,29,66,26);
+                yield return Scene("Delivery",13,12.3f,Aim(-2,-12),.72f,44,-22,30,108,10,1.29f);
+                yield return Scene("Tipping",13,3.63f,Aim(0,1.2f),1.38f,14.5f,69,20);
+                yield return Scene("Discharge",13,.71f,Aim(0,1.8f),1.25f,16,116,24,115,-23,1.21f);
+                yield return Scene("Grading",12,6.93f,Aim(8,2),.63f,13,-149,21,57,16);
+                yield return Scene("Loader",12,6.2f,Aim(-9.9f,3),.68f,13,139,23,73,19,1.32f);
+                yield return Scene("Footings",11,1.8f,center,1.2f,56,26,38,34,4);
+                yield return Scene("Mixer",10,2.3f,Aim(0,-5.8f),1.47f,18,49,22,64,15);
+                yield return Scene("Pour",10,3.6f,Aim(-1.5f,-2.7f),1.03f,10,95,24,40,11);
+                yield return Scene("Hammer",9,2.7f,Aim(.8f,2.48f),1.14f,9,-31,23,42,6);
+                yield return Scene("Hoist",8,.2f,Aim(-1,-2),6.5f,44,11,24,156,-23,1.89f);
+                yield return Scene("Forklift",8,9.6f,Aim(-2.54f,-11.95f),1.34f,10,-24,23,74,-12);
+                yield return Scene("Welding",8,6.8f,Aim(-.19f,.31f),7.31f,8,-14,20,46,12);
+                clock=localTime=22;
+                yield return Scene("NightCrew",8,4.22f,Aim(-.3f,.28f),7.37f,9,-22,21,48,-6);
+                clock=localTime=10;
+                foreach(int left in new[]{8,7,6,5,4,3,2,1,0})
+                    yield return Scene("Assembly"+left,left,14-left,center,12,76,28,29,left==0?48:19);
+                yield return Scene("Facade",6,8.8f,Aim(-1,0),10,48,22,14);
+                yield return Scene("Roof",4,10.7f,Aim(0,3),21,51,22,28);
+                tiles[id].build=0;tiles[house].build=2;
+                yield return Shot("CottageRoof",Pos(49,59),3,27,34,26);
+                tiles[house].build=0;
+                yield return Shot("FinishedCottage",Pos(49,59),3,27,34,26);
+                Debug.Log($"Construction works review finished {frame} frames");
+                yield break;
             }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-machineryQA")>=0){
                 // Use a real street lot and fixed phases to compare both ends
@@ -158,12 +232,14 @@ namespace Haven
                     int peak=0;
                     var animated=new Geo{low=lod!=0};
                     for(t.build=Catalog.Duration(t);t.build>=0;t.build--){
-                        geo.Clear();geo.machine=null;geo.low=lod!=0;
+                        geo.Clear();geo.machine=null;geo.shift=null;geo.low=lod!=0;
+                        geo.openPit=Catalog.Stage(t)==0;
                         geo.origin=Pos(52,59);geo.yaw=90;
                         Architecture.Draw(geo,t,724);
                         int stage=Catalog.Stage(t);
                         if(geo.Count==0||geo.origin!=Pos(52,59)||geo.yaw!=90||
-                            stage>=3&&geo.machine.HasValue||stage==0&&!geo.machine.HasValue)
+                            stage>=3&&(geo.machine.HasValue||geo.shift.HasValue)||
+                            stage==0&&!geo.machine.HasValue&&!geo.shift.HasValue)
                             throw new InvalidOperationException("Construction transform or equipment "+t.kind+" day "+t.build);
                         if(stage==2&&t.wings.Custom){
                             if(!geo.machine.HasValue||geo.machine.Value.pivot.y<last)
@@ -178,13 +254,15 @@ namespace Haven
                                 empty.loaded||!empty.parked.HasValue||empty.parked.Value.y<last-8)
                                 throw new InvalidOperationException("Construction crane route");
                         }
-                        if(geo.machine.HasValue){
+                        if(geo.machine.HasValue||geo.shift.HasValue){
                             for(int sample=0;sample<18;sample++){
                                 animated.Clear();
-                                geo.machine.Value.Draw(animated,54+sample-SiteMachine.Offset(724));
+                                float seconds=54+sample-SiteMachine.Offset(724);
+                                geo.machine?.Draw(animated,seconds);
+                                geo.shift?.Draw(animated,seconds,sample%2);
                                 animated.Write(mesh);
                                 peak=Math.Max(peak,mesh.vertexCount);
-                                if(mesh.vertexCount==0||!float.IsFinite(mesh.bounds.size.sqrMagnitude))
+                                if(mesh.vertexCount==0&&geo.machine.HasValue||!float.IsFinite(mesh.bounds.size.sqrMagnitude))
                                     throw new InvalidOperationException("Construction machinery "+t.kind);
                             }
                         }
@@ -196,6 +274,18 @@ namespace Haven
                 }
             }finally{Destroy(mesh);}
             Debug.Log("Construction checked all days at both detail levels for "+t.kind+" design "+t.design);
+        }
+    }
+
+    public sealed partial class HarborView
+    {
+        internal int GroundTriangles(Footprint area){
+            int total=0;
+            for(int j=(area.Z-1)/32;j<=area.North/32;j++)
+                for(int i=(area.X-1)/32;i<=area.Right/32;i++)
+                    if(landPatches.TryGetValue(new Vector2Int(i,j),out var patch))
+                        total+=(int)patch.GetIndexCount(0)/3;
+            return total;
         }
     }
 }

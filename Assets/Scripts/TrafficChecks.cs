@@ -67,6 +67,16 @@ namespace Haven
         }
 
         static void ParkingTurns(){
+            var overnight=new ParkingBay();
+            overnight.calendar.Add(new ParkingVisit{arrival=1435,departure=1439,driveOut=3});
+            Check(!ParkingBook.Available(overnight,1,4)&&ParkingBook.Available(overnight,2,7),
+                "overnight bay clearance");
+            overnight.calendar.Clear();
+            overnight.calendar.Add(new ParkingVisit{arrival=0,departure=6,driveIn=2});
+            Check(!ParkingBook.Available(overnight,1437,1439)&&ParkingBook.Available(overnight,1410,1438),
+                "early manoeuvre overlaps prior evening");
+            Check(!ParkingBook.Available(overnight,-3,1)&&!ParkingBook.Available(overnight,9,1442),
+                "query crossing midnight");
             var map=new Tile[Grid.Count];
             int junction=Grid.Index(20,20),start=junction-2,bay=junction+2;
             var road=new Tile{kind=Kind.Road,design=Catalog.Avenue};

@@ -54,8 +54,24 @@ namespace Haven {
             offer=reviewTiles[rowIndex];reason="Unpin or retain the painted plan";
             if(FixedTitle(rowIndex))return false;
             reason="Check the permit before resizing";
-            return QuotePermit(rowIndex)==Permit.Size&&SmallerPlan(RowId(rowIndex),reviewTiles[rowIndex],
-                reviewSites[rowIndex],selectedRoom,out offer,out reason);
+            if(QuotePermit(rowIndex)!=Permit.Size||!SmallerPlan(RowId(rowIndex),reviewTiles[rowIndex],
+                reviewSites[rowIndex],selectedRoom,out offer,out reason))return false;
+            // Re-rank the candidate in the entire draft before offering the edit.
+            // Sorting by the previous footprint would overstate free places.
+            Tile pick=offer;
+            Tile Model(int i)=>i==rowIndex?pick:reviewTiles[i];
+            var order=new System.Collections.Generic.List<int>();
+            for(int i=0;i<reviewTiles.Count;i++)order.Add(i);
+            order.Sort((a,b)=>DraftRank(Model(a),RowId(a)).CompareTo(DraftRank(Model(b),RowId(b))));
+            drafts.Clear();
+            foreach(int j in order){
+                var t=Model(j);
+                var permit=DraftPermit(t,Footprint.At(RowId(j),t),out _,out _,out _,IncludesWorks,IncludesWorks);
+                if(j!=rowIndex)continue;
+                if(Eligible(permit))return true;
+                reason="Still blocked · "+Short(permit);return false;
+            }
+            return false;
         }
         void FitSheet(float x,float y){
             var t=reviewTiles[rowIndex];bool fit=DraftFit(out var next,out string reason);

@@ -10,6 +10,13 @@ namespace Haven
         internal const int Default=0b01_01_01_01_01;
         internal static int value=Default;
         internal static int Level(int row)=>Min(2,(value>>(row*2))&3);
+        internal static bool LensPressure(bool compact,float dt,ref int over,ref int under){
+            // Do not change quality on the first slow frame of a camera cut.
+            // Re-enable detail only after sustained headroom.
+            over=dt>.0115f?Min(24,over+1):Max(0,over-2);
+            under=dt<.0092f?Min(96,under+1):Max(0,under-3);
+            return compact?under<96:over>=24;
+        }
         static float Range(int row)=>Level(row) switch{0=>.54f,2=>1.28f,_=>1f};
         internal static float Shadows=>Range(0);
         internal static float Trees=>Range(1);
@@ -38,10 +45,26 @@ namespace Haven
         // use a pedestrian distance instead of the orbit camera's radius.
         float subjectDepth=5,focusTarget=5,focusSampleAt;
         static readonly int sunShafts=Shader.PropertyToID("_StreetSun");
-        void SetLens(bool steady){
+        int expensiveFrames,spareFrames;
+        bool compactLens;
+        float movingLens;
+        void SetLens(bool steady,bool moving){
             float focusDepth=onFoot?5:Max(2,Vector3.Dot(focus-cam.transform.position,cam.transform.forward));
             float slope=2*Tan(cam.fieldOfView*Deg2Rad*.5f);
             float budget=traffic?.StreetQuality??1;
+            // Count the actual render target, including off-screen captures.
+            // Keep native resolution and the full close-up contact filter.
+            if(cinematic&&!quick){
+                float pixels=(float)cam.pixelWidth*cam.pixelHeight;
+                compactLens=SceneDetail.LensPressure(compactLens,Time.unscaledDeltaTime,ref expensiveFrames,ref spareFrames);
+                float cap=Lerp(1f,.806f,InverseLerp(3840000,8294400,pixels));
+                if(compactLens)cap=Min(pixels>=3500000?.764f:.806f,cap);
+                // Ease back after a pan instead of alternating between lens
+                // kernels on immediately adjacent frames at the ends of a turn.
+                movingLens=moving?1:MoveTowards(movingLens,0,Time.unscaledDeltaTime*3);
+                float motionCap=Lerp(.806f,.705f,InverseLerp(3840000,8294400,pixels));
+                budget=Min(budget,Lerp(cap,Min(cap,motionCap),movingLens));
+            }
             // Sample the visible street index, never the entire population.
             // Reuse the orbit target outside the first-person camera.
             if(steady&&onFoot&&cinematic&&!quick&&SceneDetail.Lens>0&&traffic!=null){

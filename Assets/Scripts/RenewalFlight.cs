@@ -195,26 +195,37 @@ namespace Haven
                 if(z==71||z==76){Put(52,z,Kind.Road);Put(53,z,Kind.Road);}
                 Put(55,z,z==74?Kind.School:Kind.Homes,1);
             }
-            Put(50,72,Kind.Police,2);Put(50,73,Kind.Waste,2);
-            Put(50,74,Kind.Fire,1);Put(50,75,Kind.Power,5);Put(50,76,Kind.Water,3);
+            Put(50,72,Kind.Fire,2);Put(50,73,Kind.Waste,2);
+            Put(50,74,Kind.Police,1);Put(50,75,Kind.Power,5);Put(50,76,Kind.Water,3);
             ApplyEdit(new Edit{street=true});
-            int fire=Index(50,74),crash=Index(54,75);
+            int fire=Index(50,72),crash=Index(54,72);
             Check(Footprint.ValidMap(tiles),"valid service footprints");
             Debug.Log($"Renewal fire gate {fire} jobs {tiles[fire].jobs}, shift {sim.PresentAt(fire,600)}");
+            Check(sim.StaffedStation(fire,600),"crew available at the test fire station");
             sim.RenewalTestCrash(crash,600);
             traffic.Signals(FastRouteRevision);traffic.PlanCalls(FastRouteRevision,600);
-            Check(traffic.CallCount>0,"recorded incident assigned to staffed station");
-            if(traffic.CallCount>0){
-                var call=traffic.CallAt(0);
+            // The roster can include a routine police patrol at the
+            // same time. Check this incident throughout its lifetime.
+            int ResponseAt(int road){
+                for(int i=0;i<traffic.CallCount;i++){
+                    var unit=traffic.CallAt(i);
+                    if(!unit.Patrol&&unit.Incident==road)return i;
+                }
+                return -1;
+            }
+            int response=ResponseAt(crash);
+            Check(response>=0,"recorded incident assigned to staffed station");
+            if(response>=0){
+                var call=traffic.CallAt(response);
                 Debug.Log($"Renewal assigned {call.Response} from {call.ResponseBase-1} to {call.Incident}");
                 Check(call.Incident==crash&&call.ResponseBase==fire+1&&call.Response==ResponseKind.Fire,"engine leaves correct station");
             }
             Aim(fire,89);yield return shot("RenewalDispatch");
             Check(sim.CrashMinutes(crash,600)==36,"drawing dispatch leaves incident unchanged");
             traffic.PlanCalls(FastRouteRevision,637);
-            Check(traffic.CallCount==0,"dispatch clears with incident");
+            Check(ResponseAt(crash)<0,"dispatch clears with incident");
             foreach(var kind in new[]{Kind.School,Kind.Waste,Kind.Power,Kind.Water,Kind.Fire,Kind.Police,Kind.Clinic}){
-                int id=kind switch{Kind.Fire=>fire,Kind.Police=>Index(50,72),Kind.Waste=>Index(50,73),
+                int id=kind switch{Kind.Fire=>fire,Kind.Police=>Index(50,74),Kind.Waste=>Index(50,73),
                     Kind.Water=>Index(50,76),Kind.Power=>Index(50,75),Kind.School=>Index(55,74),_=>FindSite(kind)};
                 if(id<0){Debug.Log("Renewal missing starter fixture "+kind);continue;}
                 Check(sim.Frontage(id)>=0&&tiles[id].connected,"connected gate "+kind);
@@ -223,18 +234,68 @@ namespace Haven
             }
             // A separate powered street without homes has no labor pool.
             // Conversion must leave the connected city and its contracts alone.
-            for(int x=90;x<=96;x++)Put(x,74,Kind.Road);
-            Put(90,75,Kind.Power,1);Put(91,75,Kind.Water,1);Put(94,75,Kind.Shops);
+            // Stay on the flat east bank. Overwriting the land tag above
+            // the ridge does not flatten the actual rendered terrain.
+            for(int x=73;x<=79;x++){
+                Check(tiles[Index(x,73)].land==Land.Plain&&tiles[Index(x,74)].land==Land.Plain,
+                    "level ground for reuse "+x);
+                Put(x,73,Kind.Road);
+            }
+            Put(73,74,Kind.Power,1);Put(74,74,Kind.Water,1);Put(77,74,Kind.Shops);
             ApplyEdit(new Edit{street=true});
-            int vacant=Index(94,75);
+            int vacant=Index(77,74);
             var conversion=PriceWork(vacant,Intervention.Convert);
             int cash=wallet.Money,workers=sim.Stats.Employed;
             Check(conversion.error==null&&OrderWork(vacant,Intervention.Convert)&&tiles[vacant].kind==Kind.Offices&&
                 wallet.Money==cash-conversion.cost&&sim.Stats.Employed==workers,"vacant shop converts without displacing workers "+conversion.error);
             if(tiles[vacant].kind==Kind.Offices){
+                int beforeReuse=wallet.Money;
+                var reuse=PriceWork(vacant,Intervention.Homes);
+                bool reused=reuse.error==null&&OrderWork(vacant,Intervention.Homes);
+                Check(reused&&tiles[vacant].kind==Kind.Homes&&Catalog.Capacity(tiles[vacant])>0&&
+                    wallet.Money==beforeReuse-reuse.cost&&sim.Stats.Employed==workers,"reuse office "+reuse.error);
+                if(reused){
+                    UndoEdit();
+                    Check(wallet.Money==beforeReuse&&tiles[vacant].kind==Kind.Offices,"undo apartment reuse");
+                }
                 UndoEdit();
                 Check(wallet.Money==cash&&tiles[vacant].kind==Kind.Shops,"same-day conversion undo");
             }
+            Put(78,74,Kind.Industry);
+            ApplyEdit(new Edit{street=true});
+            int factory=Index(78,74);
+            var industrial=tiles[factory];
+            tiles[factory].retainShell=true;
+            Check(PriceWork(factory,Intervention.Homes).error!=null,"keep retained industrial shell");
+            tiles[factory]=industrial;
+            void FrameWorkshop(){
+                focus=goal=Footprint.At(factory,tiles[factory]).Center+Vector3.up*3.25f;
+                tilt=goalTilt=16;angle=goalAngle=-22;distance=goalDistance=28;
+                PlaceCamera();view.Rebuild(true);noticeEnd=0;
+            }
+            Close();hideUI=true;FrameWorkshop();yield return shot("FactoryBefore");
+            Check(view.heights[factory]>1,"factory mesh on level site");
+            var mixed=PriceWork(factory,Intervention.Homes);
+            int credit=wallet.Money;
+            wallet.Money=0;
+            Check(!OrderWork(factory,Intervention.Homes)&&tiles[factory].kind==Kind.Industry&&
+                wallet.Money==0,"unfunded reuse keeps the factory");
+            wallet.Money=credit;
+            int funds=wallet.Money;
+            bool changed=mixed.error==null&&OrderWork(factory,Intervention.Homes);
+            Check(changed&&Catalog.Mixed(tiles[factory])&&Catalog.Capacity(tiles[factory])>0&&
+                wallet.Money==funds-mixed.cost&&sim.Stats.Employed==workers,"industrial mixed conversion "+mixed.error);
+            if(changed){
+                var mill=tiles[factory];
+                Check(Catalog.JobCapacity(mill)>0&&mill.style.Valid&&mill.style.ground==Facade.Piers&&
+                    mill.style.wall==2&&mill.style.middle==Facade.Frames,"factory jobs and industrial finish");
+                FrameWorkshop();yield return shot("FactoryAfter");
+                Check(view.heights[factory]>1,"converted mesh on level site");
+                UndoEdit();
+                Check(wallet.Money==funds&&tiles[factory].kind==Kind.Industry&&
+                    tiles[factory].style.Key==industrial.style.Key,"undo mixed use");
+            }
+            hideUI=false;
             Begin(true);SetSpeed(0);wallet.Money=1000000;
             for(int day=1;day<=365;day++){
                 AdvanceCityDay();

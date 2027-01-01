@@ -73,7 +73,10 @@ namespace Haven
                 if(!edits.TryGetValue(key,out var h))edits[key]=h=ReadHouse(key);
                 return h;
             }
+            var appointments=new List<MovingDay>(Min(CityState.RemovalLimit,choices.Count));
             foreach(var m in choices){
+                if(appointments.Count<CityState.RemovalLimit)
+                    appointments.Add(Appointment(m.id,m.Count,m.from,m.to,moveDay));
                 Book.MovingBill(m.FromFlat,m.id,m.fee,m.paid);
                 var from=Edit(m.from);var to=Edit(m.to);
                 var src=from.With(m.id);
@@ -132,6 +135,7 @@ namespace Haven
             PublishTrades();sim.PostDisplaced(moveDay);
             foreach(var h in edits.Values)if(h.key<0)core.Add(h);else WriteOutside(h);
             if(core.Count>0)sim.Rehouse(core);
+            sim.State.PublishMoves(appointments,moveDay);
             Moved();
         }
 
@@ -182,8 +186,14 @@ namespace Haven
                     HoldParty(offer,round,false);active.Add(Post(offer,day,false));
                 }else{
                     // A tenant moves to save a tenth, and gives up no more of that.
-                    if(whole&&Person(id,out _,out var was))round.leases[offer.ToFlat]=(choices.Count,offer.rent,
-                        Min(Means(offer.settled),was.Homeless||Book.Leaving(-1L-was.Home)?int.MaxValue:was.Housing*9/10));
+                    if(whole&&Person(id,out _,out var was)){
+                        var next=offer.settled;
+                        int room=next.NetIncome-next.Essentials-next.Transport;
+                        if(sim.State.HousingAid&&next.NetIncome<5000&&room>=next.NetIncome*3/10)room+=450;
+                        int ceiling=Min(Means(next),room);
+                        if(!was.Homeless&&!Book.Leaving(-1L-was.Home))ceiling=Min(ceiling,was.Housing*9/10);
+                        round.leases[offer.ToFlat]=(choices.Count,offer.rent,Max(offer.rent,ceiling));
+                    }
                     choices.Add(offer);
                 }
                 return true;
@@ -249,14 +259,18 @@ namespace Haven
             // The highest offer chooses first, so it wins any home that others want
             // too. Whoever could pay 10% above the average rent is equal, and
             // equal offers keep ledger order. Tenants who make way for a new
-            // building choose before everyone, as the company promised.
+            // building choose first, then households in temporary lodging.
             int top=sim.Market.AverageRent*11/10;
             var offers=new int[rows.Count];
-            for(int i=0;i<offers.Length;i++){var h=At(rows[i]);offers[i]=Book.Leaving(-1L-h.Home)?int.MinValue:-Min(top,Means(h));}
+            for(int i=0;i<offers.Length;i++){
+                var h=At(rows[i]);
+                offers[i]=Book.Leaving(-1L-h.Home)?int.MinValue:h.Homeless?int.MinValue+1:-Min(top,Means(h));
+            }
             rows=Enumerable.Range(0,offers.Length).OrderBy(i=>offers[i]).Select(i=>rows[i]).ToList();
             // Search in batches on every core, then decide in that order.
             // Riders in Paris compete for seats, so they search one by one.
             const int batch=64;
+            var views=new MoveRound[batch*2];
             var seekers=new (int id,bool buy,EarlySearch first,EarlySearch second)[batch];
             for(int from=0;from<rows.Count;from+=batch){
                 int start=from,count=Min(batch,rows.Count-from);
@@ -265,7 +279,9 @@ namespace Haven
                     var h=At(rows[start+i]);
                     int id=Seeker(h,out bool buy);
                     EarlySearch Early(bool purchase){
-                        var e=new EarlySearch{view=new MoveRound(round)};
+                        var view=views[2*i+(purchase?1:0)]??=new MoveRound(round);
+                        view.ResetSearch();
+                        var e=new EarlySearch{view=view};
                         e.ok=SearchMove(id,false,Residence(id)>0,true,purchase,e.view,out e.offer,out _,true);
                         return e;
                     }

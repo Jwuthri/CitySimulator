@@ -102,6 +102,7 @@ namespace Haven
             water.SetTexture("_Mirror",reflections);
             Shader.SetGlobalFloat("_Lots",N);Shader.SetGlobalTexture("_Overlay",overlay);
             if(textured)InitPlanting();
+            if(!CityRendering.Reference)water.EnableKeyword("UNCUT_WATER");
             Terrain();
             if(earth.grades.Count>0)Regrade(earth.grades.Keys);
             DrawRunoff();
@@ -109,6 +110,11 @@ namespace Haven
             Architecture.Rotor(scratch);
             blades=scratch.Bake();statics.Add(blades);
             if(RealRegion.Active)region=new RegionView(root.transform,map,material,heights,urbanSurfaces,foliage);
+            if(!CityRendering.Reference&&region==null&&!pilotOnly){
+                int budget=RegionView.CacheLimit();
+                streetGroups=new CityBlocks(root.transform,Across,budget/2,blocks,filters,material,coarse);
+                if(plants!=null)treeGroups=new CityBlocks(root.transform,Across,budget/4,plantMeshes,plantFilters,foliage,coarse,true);
+            }
             Changed(true);
         }
         GameObject Node(string name){
@@ -298,7 +304,8 @@ namespace Haven
                 if(cached[i]<0)region.Invalidate(i);
                 int code=(int)t.kind*16+t.level;
                 int sig=t.busMask | (t.metroStop?1<<24:0) | (t.design<<8) | (t.income<<12) | (t.build<<16);
-                if(t.kind==Kind.Road)sig^=Streets.Driveways(map,i%N,i/N)<<27;
+                if(t.kind==Kind.Road)sig^=(Streets.Driveways(map,i%N,i/N)<<27)^
+                    unchecked(t.noTurns*7919)^(t.submergedRoad?0x5be031:0);
                 if(t.kind==Kind.Road)sig^=(t.Median<<22) | (t.turns<<16) | ((t.layout&3)<<20) | ((t.layout>>2)<<25);
                 if(t.kind==Kind.Road)unchecked{sig^=t.lanes*61987^(int)(t.furniture*2654435761u);}
                 // Choosing explicit controls can move the boundary of a shared junction.
@@ -342,6 +349,7 @@ namespace Haven
                 for(int i=0;i<Count;i++)if(map[i].kind==Kind.Park)InvalidateBlock((i%N)/Block+(i/N)/Block*Across,edit);
             }
             if(roads){
+                haulRevision++;
                 for(int i=0;i<Count;i++){
                     if(map[i].kind!=Kind.Road)continue;
                     int mask=Streets.Links(map,i%N,i/N);
@@ -580,7 +588,7 @@ namespace Haven
                 // cost of a detail transition even within a single dense block.
                 if(timed && nextCell!=0 && Time.realtimeSinceStartupAsDouble>=deadline)return false;
                 int cell=nextCell++,x=x0+cell%Block,z=z0+cell/Block;
-                stagedHeights[cell]=-1;blockOutlets[cell]=null;stagedMachines[cell]=null;
+                stagedHeights[cell]=-1;blockOutlets[cell]=null;stagedMachines[cell]=default;
                 int index=Index(x,z);
                 ref var t=ref map[index];
                 if(t.mapped || temporaryLot>=0 && temporarySite.Contains(index)&&(draftGarden==null||draftGarden.Includes(index)))continue;
@@ -613,8 +621,10 @@ namespace Haven
                     var model=VisibleDecks(index,t);
                     if(index==paintedLot)model.style=previewStyle;
                     if(HomeWorks.Contains(index)&&!model.mapped)model.condition.daysLeft=1; // Scaffold.
-                    g.machine=null;g.outlet=null;if(!DrawStudio(g,index))Architecture.Draw(g,model,StyleSeed(x,z),map);blockOutlets[cell]=g.outlet;
-                    stagedMachines[cell]=g.machine;
+                    g.openPit=CanOpenPit(index,model);
+                    g.shift=null;g.machine=null;g.outlet=null;if(!DrawStudio(g,index))Architecture.Draw(g,model,StyleSeed(x,z),map);blockOutlets[cell]=g.outlet;
+                    stagedMachines[cell]=new SiteBatch(g,index,model);
+                    g.openPit=false;g.shift=null;g.excavation=null;
                     if(t.benchCut!=0&&!t.mapped&&!t.retainShell&&!t.wings.Custom&&!Architecture.RegionalHome(t,Bay.World)){
                         g.origin=Pos(x,z);g.yaw=LotFacing(index,t);
                         float edge=Min(1.6f,Abs(t.benchCut)*.01f);
@@ -645,11 +655,11 @@ namespace Haven
                 }
                 if(Time.realtimeSinceStartupAsDouble>=deadline)return false;
             }
+            SplitBlock(i);
             staging=-1;
             for(int j=0;j<nextCell;j++){
                 int index=Index(x0+j%Block,z0+j/Block);
-                if(stagedMachines[j] is SiteMachine rig)machines[index]=rig;
-                else if(machines.Count!=0)machines.Remove(index);
+                CommitSite(index,stagedMachines[j]);
                 if(stagedHeights[j]<0)continue;
                 heights[index]=stagedHeights[j];
                 if(blockOutlets[j].HasValue){
@@ -661,6 +671,7 @@ namespace Haven
                 var box=Footprint.At(index,map[index]);
                 for(int cell=0;cell<box.Area;cell++)if(Footprint.Owner(map,box.Cell(cell))==index)heights[box.Cell(cell)]=heights[index];
             }
+            if(excavationPatches.Count!=0)ApplyOpenings();
             if(low!=coarse[i] && urbanSurfaces && !pilotOnly && filters[i])
                 filters[i].GetComponent<MeshRenderer>().sharedMaterial=BlockMaterial(i,low);
             if(dirty[i]||low!=coarse[i])DropAlternate(i);
@@ -676,6 +687,7 @@ namespace Haven
             if(dirty[i]){lastMirror=-1;dirtyBlocks--;}
             if(low!=coarse[i] && streetsByChunk[i]?.Count>0)streetDirty=true;
             immediate[i]=dirty[i]=false;coarse[i]=low;
+            if(waiting!=null)waiting[i]=false;
             if(!low)CommitModels(i);
             if(plants!=null){
                 if(low&&!alternate[i])plantingPlans[i]=null;
@@ -704,7 +716,61 @@ namespace Haven
             return distance>cutoff*cutoff;
         }
 
-        public void Rebuild(bool initial=false)
+        // Large saves can contain 16,384 blocks. Finish the camera's
+        // entire frustum plus a perimeter before releasing the loading screen.
+        // Unseen blocks use the normal mesh builder and upload budget.
+        readonly List<(float distance,int block)> distant=new();
+        bool[] waiting;
+        Vector3 lastWarmEye;
+        Quaternion lastWarmRotation;
+        float lastWarmFov,lastWarmAspect;
+        Vector3 BlockCenter(int i)=>Pos(i%Across*Block+Block/2,i/Across*Block+Block/2);
+        bool InOpeningView(int i,Vector3 eye){
+            var center=BlockCenter(i);
+            if((center-eye).sqrMagnitude<850*850)return true;
+            // Include tall roofs, broad footprints and space for a camera pan.
+            return GeometryUtility.TestPlanesAABB(motionPlanes,new Bounds(center+Vector3.up*180,
+                new Vector3(Block*Size+640,560,Block*Size+640)));
+        }
+        void RememberView(){
+            lastWarmEye=cam.transform.position;lastWarmRotation=cam.transform.rotation;
+            lastWarmFov=cam.fieldOfView;lastWarmAspect=cam.aspect;
+            GeometryUtility.CalculateFrustumPlanes(cam,motionPlanes);
+        }
+        internal void OpenView(Vector3 focus){
+            RememberView();
+            waiting=new bool[Chunks];
+            for(int i=0;i<Chunks;i++){
+                if(InOpeningView(i,lastWarmEye))continue;
+                distant.Add(((BlockCenter(i)-focus).sqrMagnitude,i));
+                waiting[i]=true;
+                InvalidateBlock(i,false);
+                immediate[i]=false;
+            }
+            distant.Sort((a,b)=>b.distance.CompareTo(a.distance));
+            Rebuild(true,true);
+        }
+        // A camera jump or edit takes priority over the original load order.
+        void PrioritizeCamera(Vector3 eye,Quaternion rotation){
+            if((eye-lastWarmEye).sqrMagnitude<64*64&&Quaternion.Angle(rotation,lastWarmRotation)<2&&
+               cam.fieldOfView==lastWarmFov&&cam.aspect==lastWarmAspect)return;
+            RememberView();
+            foreach(var item in distant)
+                if(waiting[item.block]&&InOpeningView(item.block,eye))waiting[item.block]=false;
+        }
+        internal int PendingViewBlocks=>distant.Count;
+        internal void CheckLoadedView(){
+            GeometryUtility.CalculateFrustumPlanes(cam,motionPlanes);
+            foreach(var item in distant){
+                int i=item.block;
+                if(dirty[i]&&GeometryUtility.TestPlanesAABB(motionPlanes,new Bounds(BlockCenter(i)+Vector3.up*120,
+                    new Vector3(Block*Size+96,320,Block*Size+96))))
+                    throw new InvalidOperationException("Visible block missing on load "+i);
+            }
+        }
+
+        public void Rebuild(bool initial=false)=>Rebuild(initial,false);
+        void Rebuild(bool initial,bool opening)
         {
             int budget=initial?Chunks:192/(Block*Block);
             Vector3 eye=cam.transform.position;
@@ -720,6 +786,7 @@ namespace Haven
             previousOrientation=orientation;
             travelling=!initial&&Time.unscaledTime<movingUntil;
             if(!initial&&!pending&&eye==previousEye&&quality==previousQuality)return;
+            if(!initial&&distant.Count!=0)PrioritizeCamera(eye,orientation);
             if(travelling)GeometryUtility.CalculateFrustumPlanes(cam,motionPlanes);
             // Pending off-screen detail changes used to force a complete grid
             // scan on every pan. Search the camera band while in motion, then
@@ -753,6 +820,7 @@ namespace Haven
             }
             for(int row=first;row<=last && budget>0;row++)
             for(int i=row*Across+left;i<=row*Across+right && budget>0;i++){
+                if(distant.Count!=0&&waiting[i]&&!immediate[i]&&(opening||!initial))continue;
                 if(region!=null&&!dirty[i]&&!blocks[i])continue;
                 int x0=i%Across*Block,z0=i/Across*Block;
                 bool low=NeedsCoarse(i,eye,out float distance);
@@ -777,6 +845,7 @@ namespace Haven
                     if(plants!=null)SwapPlanting(i);
                     var swap=blocks[i];blocks[i]=alternate[i];alternate[i]=swap;
                     if(streetsByChunk[i]?.Count>0)streetDirty=true;
+                    SplitBlock(i);
                     filters[i].sharedMesh=blocks[i];coarse[i]=low;
                     BlockCacheHits++;WeighAlternate(i);
                     // A quick sweep can restore dozens of cached meshes.
@@ -796,7 +865,21 @@ namespace Haven
                 budget--;
                 if(!initial&&Time.realtimeSinceStartupAsDouble>=deadline)budget=0;
             }
-            pending=deferred||budget==0;
+            // FinishBlock may yield partway through a dense mesh. Keep it
+            // queued until the complete block has actually been uploaded.
+            while(!opening&&distant.Count>0&&budget>0&&Time.realtimeSinceStartupAsDouble<deadline){
+                int lastIndex=distant.Count-1,i=distant[lastIndex].block;
+                if(dirty[i]){
+                    bool low=NeedsCoarse(i,eye,out float distance);
+                    StartBlock(i,low,PlantLevel(i,distance,low));
+                    if(!FinishBlock(deadline)){pending=true;return;}
+                    budget--;
+                }
+                waiting[i]=false;
+                distant.RemoveAt(lastIndex);
+            }
+            if(!travelling)JoinBlocks(initial);
+            pending=deferred||budget==0||distant.Count!=0||streetGroups?.Pending==true||treeGroups?.Pending==true;
         }
         void Wild(Geo g,int x,int z,Land land,uint overrides)
         {
@@ -959,7 +1042,7 @@ namespace Haven
             float fogStart=distance*(region!=null ? .94f:.79f);
             float fogRange=region!=null ? 585+distance*.76f:553+distance*.52f;
             fogRange*=1-.41f*rainfall;
-            RainCurtain(distance,inCabin);
+            RainCurtain(distance,inCabin,streetTraffic?.StreetQuality??1);
             float streetRange=1-SmoothStep(0,1,InverseLerp(9,91,distance));
             Shader.SetGlobalFloat("_StreetExposure",inCabin?0:streetRange*(.105f+.072f*overcast+.13f*night));
             Shader.SetGlobalFloat("_FogBase",fogStart);
@@ -996,7 +1079,8 @@ namespace Haven
             fairPhase=(fairPhase+seconds*6.6f)%360;fair.Animate(material,cam,fairPhase);
             phase=(phase+seconds*44)%360;
             Matrix4x4 spin=Matrix4x4.Rotate(Quaternion.AngleAxis(phase,Vector3.forward));
-            if(!inCabin){RunEquipment(seconds);DrawSiteMachines(seconds);}
+            if(!inCabin){RunEquipment(seconds);DrawSiteMachines(seconds,night,streetTraffic?.Conditions);}
+            else Shader.SetGlobalInt(siteLightCount,0);
             for(int i=0;i<turbines.Count;i++)
                 Graphics.DrawMesh(blades,turbines[i]*spin,material,0,cam);
             ReflectPaving(distance,night,inCabin,streetTraffic);
@@ -1056,6 +1140,7 @@ namespace Haven
         }
         public void Dispose()
         {
+            Shader.SetGlobalInt(siteLightCount,0);
             if(RenderSettings.skybox==sky)RenderSettings.skybox=null;
             Object.Destroy(sky);
             streetDispatch?.Dispose();
@@ -1064,6 +1149,7 @@ namespace Haven
             DisposePlanting();
             DisposeSelection();region?.Dispose();fair.Dispose();
             if(root){root.SetActive(false);Object.Destroy(root);}
+            streetGroups?.Dispose();treeGroups?.Dispose();
             foreach(var m in blocks)if(m)Object.Destroy(m);
             foreach(var m in alternate)if(m)Object.Destroy(m);
             if(vapor)Object.Destroy(vapor);
@@ -1071,7 +1157,7 @@ namespace Haven
             if(urbanSurfaces)Object.Destroy(urbanSurfaces);
             if(cuts)Object.Destroy(cuts);if(runoff)Object.Destroy(runoff);
             Object.Destroy(material);Object.Destroy(water);
-            Object.Destroy(shower);Object.Destroy(drops);Object.Destroy(roadCondition);
+            Object.Destroy(drops);Object.Destroy(roadCondition);
             Object.Destroy(streets);Object.Destroy(coast);Object.Destroy(overlay);
             ReleaseStreetMirror();
             reflections.Release();Object.Destroy(reflections);

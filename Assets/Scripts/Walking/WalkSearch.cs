@@ -55,16 +55,21 @@ namespace Haven
             return (uint)id<map.Length&&map[id].slip==0&&(map[id].land!=Land.Sea||map[id].kind==Kind.Road);
         }
 
-        bool ClearLink(Vector3 a,Vector3 b,bool crossing)
+        bool ClearLink(Vector3 a,Vector3 b,bool crossing,RainStreets avoid=null)
         {
-            if(!Free(a,b))return false;
+            if(!Free(a,b)||avoid!=null&&avoid.Blocks(a,b))return false;
             if(!crossing)return true;
             int n=CeilToInt(Vector3.Distance(a,b)*.5f);
             for(int j=1;j<n;j++)if(!Dry(Vector3.Lerp(a,b,j/(float)n)))return false;
             return true;
         }
 
-        bool Search(Vector3 a,Vector3 b,float step,int limit,bool crossing=false)
+        internal bool AroundWater(Vector3 a,Vector3 b,RainStreets avoid,List<Vector3> path){
+            result.Clear();result.Add(a);budget=700;
+            if(!Search(a,b,1.65f,700,true,avoid))return false;
+            path.Clear();path.AddRange(result);return true;
+        }
+        bool Search(Vector3 a,Vector3 b,float step,int limit,bool crossing=false,RainStreets avoid=null)
         {
             int pass=unchecked(++epoch);
             if(pass==0){Array.Clear(nodes,0,nodes.Length);pass=++epoch;}
@@ -74,14 +79,14 @@ namespace Haven
             while(queued>0 && limit-- > 0 && budget-- > 0){
                 int at=Pop();
                 ref var current=ref nodes[at];
-                if(at!=Middle&&ClearLink(current.point,b,crossing)){
+                if(at!=Middle&&ClearLink(current.point,b,crossing,avoid)){
                     int n=0;
                     for(int k=at;k!=Middle;k=nodes[k].parent)chain[n++]=k;
                     // Pull the path taut without ever cutting a corner.
                     Vector3 prev=a;
                     for(int k=n-1;k>=0;k--){
                         int front=Max(0,k-7);
-                        while(front<k&&!ClearLink(prev,nodes[chain[front]].point,crossing))front++;
+                        while(front<k&&!ClearLink(prev,nodes[chain[front]].point,crossing,avoid))front++;
                         k=front;
                         prev=nodes[chain[k]].point;
                         result.Add(prev);
@@ -98,7 +103,7 @@ namespace Haven
                     if(!fresh&&(node.slot<0||cost>=node.cost))continue;
                     float u=(x+i-Width/2)*step,v=(z+j-Width/2)*step;
                     var p=new Vector3(a.x+u,Lerp(a.y,b.y,(u*dx+v*dz)/length2),a.z+v);
-                    if(!Dry(p)||!ClearLink(current.point,p,crossing))continue;
+                    if(!Dry(p)||!ClearLink(current.point,p,crossing,avoid))continue;
                     node.point=p;node.parent=at;node.epoch=pass;node.cost=cost;
                     node.priority=cost+1.24f*Sqrt((dx-u)*(dx-u)+(dz-v)*(dz-v));
                     Bubble(k,fresh?queued++:node.slot);

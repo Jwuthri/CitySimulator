@@ -117,6 +117,9 @@ namespace Haven
             h.AgreedRent=offer.Rent;h.MonthsLeft=12;
             accounts[insert]=h;
             Tiles[old].people-=n;Tiles[lot].people+=n;
+            State.PublishMoves(new System.Collections.Generic.List<MovingDay>{
+                Homes.Appointment(h.Lead,n,-1L-old,-1L-lot,State.Day)
+            },State.Day);
             Refresh();
             return true;
         }

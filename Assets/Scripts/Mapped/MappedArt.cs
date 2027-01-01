@@ -85,8 +85,14 @@ namespace Haven
             uint seed=Hash((uint)f.seed+637u);
             switch(f.type)
             {
-                case 1: Building(g,f,world,lod,seed); break;
+                case 1:
+                    int start=g.IndexStart;
+                    Building(g,f,world,lod,seed);
+                    if(GeometryRegion?.openings.TryGetValue(f,out var arches)==true)
+                        foreach(var arch in arches)g.ClearPassage(start,arch);
+                    break;
                 case 3: Garden(g,f,lod,seed); break;
+                case 6: TunnelMouth(g,f,world,lod);break;
                 case 2: case 4: case 5:
                     Line(g,f,world,lod,seed);
                     if(lod==Close && f.type!=4 && f.height>=0)StreetDetails(g,f,seed);
@@ -164,6 +170,9 @@ namespace Haven
                 if(photo.BaseWall()!=null){PhotoBuilding(g,f,photo,lod);return;}
                 ShopOnly(g,f,photo);
             }
+            if(world==5 && photo==null && Vendome.Lookup(f) is Vendome.Site site){
+                Vendome.Draw(g,f,site,lod);return;
+            }
             if(world==6 && GeometryRegion?.unionSquare==true && (f.points[0]-UnionCenter).sqrMagnitude<320*320 && UnionBuilding(g,f,lod))return;
             Vector3[] p=f.points;
             int[] rings=f.rings;
@@ -175,7 +184,7 @@ namespace Haven
             GeometryRegion?.atlas?.facades.TryGetValue(f,out survey);
             // Preserve landmarks and tall or multi-part silhouettes. Only refine
             // low-rise buildings with a compatible survey height.
-            if(bottom==0 && top<40 && f.parts==null){
+            if(bottom==0 && top<40 && f.parts==null && !f.fitted){
                 float measured=survey.h>0?survey.h:survey.floors*3.13f;
                 if(measured>3 && Abs(measured-top)<Min(4,top*.32f))top=measured;
             }

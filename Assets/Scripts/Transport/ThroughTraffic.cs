@@ -46,6 +46,12 @@ namespace Haven
             internal readonly List<Vector3> points=new List<Vector3>(196);
             internal readonly List<float> meters=new List<float>(196);
             internal float cruise,length;
+            internal readonly List<(float start,float end)> tunnels=new();
+            internal bool InTunnel(){
+                foreach(var interval in tunnels)
+                    if(motion.progress>=interval.start&&motion.progress<interval.end)return true;
+                return false;
+            }
             internal readonly List<int> cells=new(56);
             internal readonly List<float> entries=new(56);
             internal int heading,exit,stream;
@@ -63,6 +69,7 @@ namespace Haven
         readonly ApproachLoad load=new();
         readonly Tile[] tiles;
         readonly MappedStreets mapped;
+        TrafficMonitor water;
         Vector3 seedCenter;
         int sequence,cursor,seeding,streetCapacity,reviewCursor;
         readonly List<int> alternate=new(80);
@@ -101,7 +108,7 @@ namespace Haven
                 for(int d=0;d<4;d++){
                     if((exits&(1<<d))==0)continue;
                     int to=cell+Delta[d];
-                    if(!Catalog.CanDrive(tiles[cell],tiles[to],d)||!TurnRules.Allowed(tiles[cell],incoming,d)||
+                    if(water?.Flooded(to,false)==true||!Catalog.CanDrive(tiles[cell],tiles[to],d)||!TurnRules.Allowed(tiles[cell],incoming,d)||
                        System.Array.IndexOf(routeCells,to,0,count)>=0)exits&=~(1<<d);
                 }
                 if(exits==0)break;
@@ -197,15 +204,24 @@ namespace Haven
         void RegionalRoute(Trip trip,int edge)
         {
             int back=-1;
-            for(int i=0;i<110 && trip.length<900;i++){
+            float clear=0,begin=-1;
+            for(int i=0;i<110&&trip.length<900||mapped.spans[edge>>1].underpass||trip.length<clear;i++){
                 ref var s=ref mapped.spans[edge>>1];
                 Vector3 dir=mapped.Dir(edge);
-                int chosen=-1;
+                int chosen=s.underpass?mapped.TunnelExit(edge):-1;
+                if(s.underpass){
+                    if(begin<0)begin=trip.length;
+                    clear=trip.length+s.length+24;
+                }else if(begin>=0){
+                    trip.tunnels.Add((begin,trip.length));
+                    begin=-1;
+                }
                 float best=-10;
-                for(int e=mapped.first[edge];e>=0;e=mapped.next[e]){
+                if(!s.underpass)for(int e=mapped.first[edge];e>=0;e=mapped.next[e]){
                     if((e>>1)==(edge>>1)||!mapped.CanDrive(e))continue;
                     ref var next=ref mapped.spans[e>>1];
-                    if(Abs(s.y-next.y)>.25f)continue;
+                    if(Abs(s.y-next.y)>.25f||next.underpass&&(i>=110||trip.length>=900||!mapped.HasExit(e)))continue;
+                    if(!next.underpass&&next.y<=.13f&&water?.Flooded(next.tile,false)==true)continue;
                     float dot=Vector3.Dot(dir,mapped.Dir(e));
                     if(dot<-.8f)continue;
                     float score=dot+RandomInt(190)*.01f;
@@ -216,7 +232,10 @@ namespace Haven
                     mapped.Sample(back,edge,chosen,s.length*j/steps,false,0,out var p,out _);
                     trip.Point(p);
                 }
-                if(chosen<0)break;
+                if(chosen<0){
+                    if(begin>=0)trip.tunnels.Add((begin,trip.length));
+                    break;
+                }
                 back=edge;edge=chosen;
             }
         }
@@ -236,12 +255,13 @@ namespace Haven
         {
             int population=sim.Stats.Population;
             if(population<30&&sequence==0)return;
+            water=local?.Conditions.ClosedRoads>0?local.Conditions:null;
             if(running&&local?.Routing!=null)Review(network,local.Routing,local.Conditions,hour*3600);
             int active=0;
             foreach(var t in trips){
                 if(!t.motion.live)continue;
                 if(t.motion.progress>=t.length-.01f ||
-                   (t.motion.pose.Id!=selected&&(t.motion.pose.Position-target).sqrMagnitude>254*254)){
+                   (t.motion.pose.Id!=selected&&(t.motion.pose.Position-target).sqrMagnitude>254*254&&!t.InTunnel())){
                     t.motion.live=false;continue;
                 }
                 active++;
@@ -296,7 +316,7 @@ namespace Haven
                 }
                 while(trips[cursor].motion.live)cursor=(cursor+1)%Limit;
                 var trip=trips[cursor];
-                trip.points.Clear();trip.meters.Clear();trip.length=0;
+                trip.points.Clear();trip.meters.Clear();trip.tunnels.Clear();trip.length=0;
                 trip.cells.Clear();trip.review=hour*3600+3;
                 if(edge<0)GridRoute(trip,cell,dir);
                 else RegionalRoute(trip,edge);

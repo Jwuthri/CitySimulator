@@ -243,7 +243,7 @@ namespace Haven
             int zone=ZoneNear(lot,group);
             return zone<0?ZoneDemand.Even:shares[zone];
         }
-        int ZoneNear(int lot,int group){
+        internal int ZoneNear(int lot,int group){
             if(group==0||!shares.IsCreated)return -1;
             int count=math.min(shares.Length,zones.Length),zone=zoneOf[lot]-1;
             if(zone>=0&&zone<count&&zones[zone].Group==group)return zone;

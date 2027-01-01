@@ -24,7 +24,7 @@ namespace Haven
         static readonly string[][] Files={
             new[]{"ParisTransit.bin"},new[]{"ParisMainline.bin"},new[]{"ParisBoats.json"},
             new[]{"ParisCounts.bin"},new[]{"ParisLayers.json"},new[]{"ParisVelib.bin","ParisVelibSample.bin"},
-            new[]{"5.city","ParisWorld.bin","ParisLife.bin","ParisLinks.bin","ParisSeine.json","Paris7.png","Paris9.png","Paris11.png"},new[]{"ParisFootfall.json"}
+            new[]{"5.city","ParisWorld.bin","ParisLife.bin","ParisLinks.bin","ParisSeine.json","Paris7.png","Paris9.png","Paris11.png","5.roads","5.fit"},new[]{"ParisFootfall.json"}
         };
         internal readonly string seed=Path.Combine(Application.streamingAssetsPath,"Regions");
         readonly string cache=Path.Combine(Application.persistentDataPath,"LiveParis","v1");
@@ -156,11 +156,16 @@ namespace Haven
                         if(id<0)throw new InvalidDataException("Unknown Live Paris dataset");
                         if(string.IsNullOrEmpty(row.folder)||trusted.Contains(row.folder))continue;
                         try{
+                            int count=Files[id].Length;
+                            // Accept either verified legacy layout while the
+                            // updater stages the missing map companions.
+                            while(row.id=="map"&&count>8&&row.sizes?.Length<count&&
+                                  !File.Exists(Path.Combine(cache,row.folder,Files[id][count-1])))count--;
                             if(!row.folder.StartsWith(row.id+"-",StringComparison.Ordinal)||
                                !long.TryParse(row.folder[(row.id.Length+1)..],NumberStyles.None,CultureInfo.InvariantCulture,out _)||
-                               row.sizes?.Length!=Files[id].Length||row.checks?.Length!=Files[id].Length)
+                               row.sizes?.Length!=count||row.checks?.Length!=count)
                                 throw new InvalidDataException();
-                            for(int j=0;j<Files[id].Length;j++){
+                            for(int j=0;j<count;j++){
                                 string file=Path.Combine(cache,row.folder,Files[id][j]);
                                 if(new FileInfo(file).Length!=row.sizes[j]||Checksum(file)!=row.checks[j])
                                     throw new InvalidDataException();

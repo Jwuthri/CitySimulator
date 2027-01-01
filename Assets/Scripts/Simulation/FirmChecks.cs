@@ -36,6 +36,17 @@ namespace Haven
         }
 
         public static void Run(){
+            var addresses=Enumerable.Range(0,512*512).Where(id=>id%7==0||id%31==0).ToList();
+            foreach(int lot in new[]{0,47,511,511*512,512*512-1,256*512+256,49*512+48}){
+                var expected=addresses.Where(id=>Math.Abs(id%512-lot%512)+Math.Abs(id/512-lot/512)<=48);
+                Check(expected.SequenceEqual(CitySim.BranchCandidates(addresses,lot,512)),"branch range or tie order at "+lot);
+            }
+            var weeks=Enumerable.Range(8,8).Select(w=>w*7).ToArray();
+            Check(CitySim.ExitBudget(200,56)==2&&CitySim.ExitBudget(200,63)==0,"small towns keep one review per cycle");
+            Check(weeks.Sum(day=>CitySim.ExitBudget(24000,day))==300&&weeks.Max(day=>CitySim.ExitBudget(24000,day))==38,
+                "weekly exits changed the cycle budget");
+            Check(Enumerable.Range(0,2048).All(lot=>weeks.Count(day=>CitySim.ReviewDue(lot,day))==1),
+                "each address must have exactly one competitive review per cycle");
             Names();Rival();
             var clock=System.Diagnostics.Stopwatch.StartNew();
             using var town=new CitySim(NewBuildingChecks.Plots(),n,new CityState{Money=50000000});
@@ -190,13 +201,25 @@ namespace Haven
             var shop=Reports(sim).Where(r=>r.Kind==Kind.Shops&&!r.Bankrupt).OrderByDescending(r=>r.Share).First();
             int zone=sim.NeighborhoodOf(shop.Lot);
             int bare=Enumerable.Range(0,n*n).First(id=>sim.NeighborhoodOf(id)==zone&&sim.Tiles[id].kind==Kind.Homes&&sim.Tiles[id].connected&&sim.Tiles[id].level>0&&sim.Tiles[id].build==0);
+            // Clear the same lot in both cities. Otherwise the comparison
+            // also changes the number and income of potential customers.
+            using var control=Load(sim);
             using var with=Load(sim);
+            control.Tiles[bare]=default;control.Refresh();
             with.Tiles[bare]=new Tile{kind=Kind.Shops,level=2};with.Refresh();
-            for(int day=0;day<21;day++){sim.Step();with.Step();}
-            var alone=sim.Report(shop.Lot);var pressed=with.Report(shop.Lot);var rival=with.Report(bare);
-            Check(rival.Demand>0&&pressed.Demand<alone.Demand&&pressed.Share<alone.Share,
-                $"A rival took nothing. Orders {alone.Demand} to {pressed.Demand}, share {alone.Share} to {pressed.Share}, rival {rival.Demand}");
-            Debug.Log($"Firm rival: orders {alone.Demand} to {pressed.Demand}, share {alone.Share/1000f:F1}% to {pressed.Share/1000f:F1}%, rival {rival.Share/1000f:F1}%");
+            Check(control.Stats.Population==with.Stats.Population,"different opening populations in rival test");
+            int baseline=0,competing=0;
+            for(int day=0;day<21;day++){
+                control.Step();with.Step();
+                baseline+=control.Report(shop.Lot).Demand;competing+=with.Report(shop.Lot).Demand;
+            }
+            var alone=control.Report(shop.Lot);var pressed=with.Report(shop.Lot);var rival=with.Report(bare);
+            // Demand is rounded to whole orders each day. Require a strict
+            // loss over the three weeks and in the final market share, even
+            // when the last day's order counts round to the same integer.
+            Check(competing<baseline&&pressed.Demand<=alone.Demand&&rival.Demand>0&&pressed.Share<alone.Share,
+                $"Rival comparison failed. Three weeks {baseline} to {competing}, final day {alone.Demand} to {pressed.Demand}, share {alone.Share} to {pressed.Share}, rival {rival.Demand}");
+            Debug.Log($"Firm rival: three weeks {baseline} to {competing}, last day {alone.Demand} to {pressed.Demand}, share {alone.Share/1000f:F1}% to {pressed.Share/1000f:F1}%, rival {rival.Share/1000f:F1}%");
             // A save from before firms had names.
             using var old=Load(sim,s=>{
                 for(int i=0;i<s.Businesses.Length;i++){

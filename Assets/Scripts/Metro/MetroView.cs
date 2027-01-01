@@ -308,6 +308,7 @@ namespace Haven
                 }
                 Instances(cam,badges[i],here?marker:background,labels,n);
             }
+            surfaceView.signals.Flush(cam);
             if(overlay && (uint)selected<Editable && (uint)hover<tiles.Length)
             {
                 Preview(selected,hover);

@@ -13,7 +13,7 @@ namespace Haven
             internal List<Vector3> path;
             internal List<float> meters;
             internal float goal,cruise;
-            internal bool selected,controlled;
+            internal bool selected,controlled,tunnelRoute;
         }
         struct Other
         {
@@ -79,6 +79,7 @@ namespace Haven
                 !(a.AtEntrance&&a.RouteMeter<.01f)&&
                 (a.Phase==RidePhase.None||a.Phase==RidePhase.ToStop||a.Phase==RidePhase.LastWalk||a.Phase==RidePhase.Transfer)){
                 j.walk.Stage(a,frame);
+                if(Conditions.HasFlood&&rainStreets!=null&&a.Phase==RidePhase.None)ReviewWalk(j);
                 others[otherCount++]=new Other{journey=j,goal=a,actor=j.walk.pose,
                     gait=j.walk.pose.RouteMeter*6.4f,selected=priority};
                 return;
@@ -146,6 +147,7 @@ namespace Haven
             }
             lastSecond=CitySecond;
             frame++;bodyCount=otherCount=0;
+            walkBudget=1;
             inspectBudget=streetQuality<.7f?5:12;routeBudget=1;
             if(selected>0 && sim.Traveler(selected,out var person)){
                 if(active.TryGetValue(selected,out var cached)&&cached.Sample(sim,hour,out var current,out float walk))
@@ -156,14 +158,14 @@ namespace Haven
             foreach(var j in pool)
                 if(j.id!=0 && j.id!=selected && j.SampleCrowd(sim,hour,out var a,out float gait))
                     Stage(j,a,gait,false);
-            StageCalls(routes,selected);StageFreight(selected,target);StageCollection(selected,target);StageSweepers(selected,target);
+            StageCalls(routes,selected);StageRemovals(selected);StageFreight(selected,target);StageCollection(selected,target);StageSweepers(selected,target);
             through.Populate(junctions,target,hour,sim,selected,elapsed>0,Street,this);
             foreach(var t in through.trips){
                 if(!t.motion.live)continue;
                 if(t.cells.Count==0&&Divert(t.motion,t.points,t.meters,t.points.Count-1))t.length=t.meters[^1];
                 if(bodyCount>=moving.Length)break;
                 moving[bodyCount++]=new Body{driver=t.motion,path=t.points,meters=t.meters,cruise=t.cruise,
-                    goal=t.length,selected=t.motion.pose.Id==selected};
+                    goal=t.length,selected=t.motion.pose.Id==selected,tunnelRoute=t.tunnels.Count>0};
             }
             // Cap cruising speed once per frame, including through traffic.
             // Keep the trip goal unchanged so a short queue can clear.
@@ -176,10 +178,18 @@ namespace Haven
                     ref var road=ref sim.Tiles[tile];
                     if(road.kind==Kind.Road&&!road.mapped)b.cruise*=Catalog.RoadSpeed(road.design)/30f;
                 }
+                if(rainStreets!=null)RainDriving(ref b);
                 if(workWindows.Count!=0)WorkTraffic(tile,ref b,a);
                 if(calls.Count!=0)ControlIncidents(ref b,a);
                 float lost=sim.QueueSeconds(tile,hour*60);
-                if(!a.Urgent)b.cruise*=1-.16f*Rain;
+                if(!a.Urgent){
+                    float load=Pack;
+                    if(load>.15f&&sim.Cleaning.Due!=null&&(uint)tile<Grid.Count&&sim.Cleaning.Due[tile]>0){
+                        float since=Repeat(hour*3600-sim.Cleaning.Due[tile],1800);
+                        load*=Lerp(.18f,1,InverseLerp(180,1800,since));
+                    }
+                    if(a.Special!=3)b.cruise*=1-.16f*(Rain-Snow)-.26f*load;
+                }
                 // A forecast describes the approach queue. Once at the bar,
                 // actual spacing and right of way control how fast it clears.
                 // A crash still slows vehicles even inside the intersection.
@@ -203,6 +213,8 @@ namespace Haven
                 }
                 if(curbEngine.FireRun)nearby.Add(curbEngine,0);
                 foreach(var unit in medicalStops)nearby.Add(unit,0,LoadingClearance);
+                for(int index=0;index<curbCount;index++)
+                    if(!curbStops[index].bay)nearby.Add(curbStops[index].van,0,1.05f);
                 for(int i=0;i<otherCount;i++)nearby.Add(others[i].actor,others[i].actor.Speed);
                 for(int i=0;i<bodyCount;i++){
                     var m=moving[i].driver;
@@ -227,7 +239,7 @@ namespace Haven
                 for(int i=0;i<otherCount;i++){
                     ref var b=ref others[i];var j=b.journey;
                     if(j==null)continue;
-                    j.walk.Advance(b.goal,j.path,j.meters,nearby,now,dt,tick>0);
+                    j.walk.Advance(b.goal,j.path,j.meters,nearby,now,dt,tick>0,rainStreets);
                     b.actor=j.walk.pose;b.gait=b.actor.RouteMeter*6.4f;
                 }
                 for(int i=0;i<bodyCount;i++){
@@ -263,7 +275,9 @@ namespace Haven
                     ref var b=ref moving[i];
                     if(b.selected==(pass==0)){
                         var car=b.driver.pose;
+                        if(b.tunnelRoute&&MappedStreets.BehindPortal(car.Position))continue;
                         if(b.controlled&&car.Speed<.14f&&car.Hold==TrafficHold.None)car.Hold=TrafficHold.Marshal;
+                        rainStreets?.Wake(car);
                         Draw(car,0,b.selected);
                     }
                 }

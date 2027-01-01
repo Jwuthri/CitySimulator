@@ -302,6 +302,7 @@ namespace Haven
 
         IEnumerator DenseFlight()
         {
+            if(CityRendering.Measure){yield return CityRenderFlight(false);yield break;}
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenTokyoProfile")>=0){yield return TokyoProfile();yield break;}
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenSkyline")>=0){yield return SkylineFlight();yield break;}
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenEvents")>=0){yield return VenueCalendar();yield break;}

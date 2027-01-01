@@ -1,0 +1,97 @@
+{
+  "364": {
+    "id": "dac70668-f9f6-47e7-a52b-90964e8cef66",
+    "collection": "da1fc442-983f-44b4-99ad-1a3679240fa0",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        2.3291096,
+        48.8670561
+      ]
+    },
+    "properties": {
+      "view:azimuth": 61,
+      "license": "etalab-2.0",
+      "datetime": "2023-09-15T10:27:14+00:00",
+      "geovisio:producer": "nitot",
+      "geovisio:image": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/main-pictures/da/c7/06/68/f9f6-47e7-a52b-90964e8cef66.jpg"
+    },
+    "sha256": "37320b07a300beac92ddab1b673c035890f17da6ed0db25e028445890c71fdbf"
+  },
+  "320": {
+    "id": "9b7bb104-d7c9-415a-92bc-a2e75a5efc71",
+    "collection": "da1fc442-983f-44b4-99ad-1a3679240fa0",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        2.329332,
+        48.8671858
+      ]
+    },
+    "properties": {
+      "view:azimuth": 50,
+      "license": "etalab-2.0",
+      "datetime": "2023-09-15T10:27:18+00:00",
+      "geovisio:producer": "nitot",
+      "geovisio:image": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/main-pictures/9b/7b/b1/04/d7c9-415a-92bc-a2e75a5efc71.jpg"
+    },
+    "sha256": "19153a3b10f7f4bee2815e5810b8af83e6051fad5595a50ad5fec50840dcd716"
+  },
+  "347": {
+    "id": "85689d4e-9521-4098-88f2-7f9a8f3dc14b",
+    "collection": "da1fc442-983f-44b4-99ad-1a3679240fa0",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        2.3294249,
+        48.8672617
+      ]
+    },
+    "properties": {
+      "view:azimuth": 46,
+      "license": "etalab-2.0",
+      "datetime": "2023-09-15T10:27:20+00:00",
+      "geovisio:producer": "nitot",
+      "geovisio:image": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/main-pictures/85/68/9d/4e/9521-4098-88f2-7f9a8f3dc14b.jpg"
+    },
+    "sha256": "314b47b33c18814b270e01ccb219976bc331a34cde413a20137c98f5e4fdbc89"
+  },
+  "628": {
+    "id": "5ae2f4f6-c02d-419d-b23f-250725133919",
+    "collection": "da1fc442-983f-44b4-99ad-1a3679240fa0",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        2.3298118,
+        48.8677303
+      ]
+    },
+    "properties": {
+      "view:azimuth": 32,
+      "license": "etalab-2.0",
+      "datetime": "2023-09-15T10:27:32+00:00",
+      "geovisio:producer": "nitot",
+      "geovisio:image": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/main-pictures/5a/e2/f4/f6/c02d-419d-b23f-250725133919.jpg"
+    },
+    "sha256": "31f5b921386e5e4f6b3b8e197e42891c5674b4647f91fe88efbcee80bee93475"
+  },
+  "593": {
+    "id": "5d607565-5848-4736-b430-7bae00d8e926",
+    "collection": "da1fc442-983f-44b4-99ad-1a3679240fa0",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        2.3298648,
+        48.8678149
+      ]
+    },
+    "properties": {
+      "view:azimuth": 34,
+      "license": "etalab-2.0",
+      "datetime": "2023-09-15T10:27:34+00:00",
+      "geovisio:producer": "nitot",
+      "geovisio:image": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/main-pictures/5d/60/75/65/5848-4736-b430-7bae00d8e926.jpg"
+    },
+    "sha256": "66b9a1ebf863039ccfeb4c14346da9eec2af3fea6d3b93f23dd26bff4a5aae05"
+  }
+}

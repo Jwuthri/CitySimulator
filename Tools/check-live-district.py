@@ -53,7 +53,7 @@ class DistrictTest(unittest.TestCase):
                     self.assertGreater(len(set(s[4+16384*j:4+16384*(j+1)])),1)
                 with gzip.open(out/f'Life{i}.bin') as f:
                     def n():return struct.unpack('<i',f.read(4))[0]
-                    self.assertEqual(f.read(4),b'LIF3')
+                    self.assertEqual(f.read(4),b'LIF4')
                     ways=n()
                     self.assertGreater(ways,500)
                     for _ in range(ways):
@@ -100,6 +100,14 @@ class DistrictTest(unittest.TestCase):
             f.read(2*m)
         self.assertTrue(expected<=kinds,expected-kinds)
         self.assertEqual(f.read(1),b'')
+    def test_carriageway(self):
+        from street_extract import road_details
+        flags,size=road_details({'width':'6,8 m','incline':'-5%','overtaking':'no',
+            'cycleway:left':'lane','sidewalk':'none','smoothness':'intermediate','parking:right':'lane'})
+        self.assertEqual(flags,sum(1<<i for i in (12,18,20,21,22)))
+        self.assertEqual(size,(6.8,-5))
+        self.assertEqual(road_details({'width':'8 ft','incline':'up'}),(0,(0,0)))
+        self.assertEqual(road_details({'width':'100m','incline':'97%'}),(0,(0,0)))
     def test_street_encoding(self):
         import street_extract,street_sources
         i=7
@@ -145,10 +153,10 @@ class DistrictTest(unittest.TestCase):
                 survey.update(7,root,out)
                 self.assertGreater(local.stat().st_mtime,1)
             old=root/'Life7.bin'
-            old.write_bytes(gzip.compress(b'LIF2'))
+            old.write_bytes(gzip.compress(b'LIF3'))
             with patch.object(survey,'survey'),patch.object(survey,'compile_city',return_value=(out/'Life7.bin').read_bytes()):
                 survey.update(7,root,out)
-                self.assertEqual(gzip.decompress(old.read_bytes())[:4],b'LIF3')
+                self.assertEqual(gzip.decompress(old.read_bytes())[:4],b'LIF4')
     def test_refresh(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

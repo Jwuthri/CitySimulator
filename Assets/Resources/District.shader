@@ -64,6 +64,22 @@ SubShader {
             return open*peak*sqrt(share);
         }
         float _Floodlight;
+        float _SiteLightCount;
+        float4 _SiteLights[6];
+        half3 workLight(float3 world,half3 n){
+            half3 light=0;
+            [loop] for(int lamp=0;lamp<(int)_SiteLightCount;lamp++){
+                float4 source=_SiteLights[lamp];
+                float3 delta=source.xyz-world;
+                float d2=dot(delta,delta);
+                bool welding=source.w<0;
+                float falloff=saturate(1-d2*(welding?.47:.036));
+                float face=.25+.75*saturate(dot(n,delta)*rsqrt(d2+.02));
+                float power=falloff*falloff*abs(source.w)*face;
+                light+=welding?half3(.29,.68,1.12)*power:half3(1,.81,.53)*power;
+            }
+            return light;
+        }
         float _MetroLighting;
         #include "Follow.cginc"
         struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; float owner:TEXCOORD1; float3 kit:TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID
@@ -83,9 +99,9 @@ SubShader {
                 float3 delta=o.wp-_WorldSpaceCameraPos;
                 float strength=1-dot(delta,delta)/14400;
                 UNITY_BRANCH if(strength>0){
-                    float phase=dot(o.wp.xz,float2(.56,.35))+_Time.y*1.78;
-                    float gust=sin(phase)+.32*sin(phase*2.31+o.wp.y*1.6);
-                    o.wp.xz+=float2(.046,.019)*gust*strength;
+                    float phase=dot(o.wp.xz,float2(.56,.35))+_GroveWind.z*1.7802358;
+                    float gust=sin(phase)+.32*sin(phase*2.31372549+o.wp.y*1.6);
+                    o.wp.xz+=_GroveWind.xy*.06*gust*strength;
                 }
                 v.color.a=0;
             }
@@ -470,6 +486,8 @@ SubShader {
                 half3 frost=half3(.74,.81,.89)*lerp(lit,indirect*half3(.18,.27,.45),_Night);
                 color=lerp(color,frost,snowCover*.78);
             }
+            UNITY_BRANCH if(_SiteLightCount>0 && _DataLayer<.5)
+                color+=workLight(i.wp,n)*(.14h+.77h*i.tint.rgb);
             color=planningLot(coastalGrade(color),i.wp,i.owner);
             if(_TrafficLightCount>0)color+=headlampSpill(i.wp,n)*(.12+min(color,.46));
             if(i.wp.y<5.7 && _ShopCount>0)

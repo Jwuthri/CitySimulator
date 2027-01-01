@@ -426,8 +426,19 @@ namespace Haven
         void Flag(float x, float y, float z, Color32 c)
         {
             B(x,y+1.9f,z,.09f,3.8f,.09f,White);
-            B(x+.68f,y+3.22f,z,1.36f,.88f,.045f,c);
-            if (Fine) B(x+.48f,y+3.22f,z,.2f,.87f,.064f,White);
+            if(!Fine){B(x+.68f,y+3.22f,z,1.36f,.88f,.045f,c);return;}
+            // Fix the hoist to the pole. Shared free edges flex in the same
+            // wind field as the nearby trees and balcony laundry.
+            for(int i=0;i<7;i++){
+                var paint=i==2?White:c;
+                var loose=paint;loose.a=1;
+                var anchor=i==0?paint:loose;
+                var a=V(x+i*.194f,y+3.66f,z+.047f*Mathf.Sin(i*1.44f));
+                var b=V(x+(i+1)*.194f,y+3.66f,z+.047f*Mathf.Sin((i+1)*1.44f));
+                var h=Vector3.up*.88f;
+                g.Quad(a,b,b-h,a-h,anchor,loose,loose,anchor);
+                g.Quad(b,a,a-h,b-h,loose,anchor,anchor,loose);
+            }
         }
     }
 }

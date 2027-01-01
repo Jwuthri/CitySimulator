@@ -9,6 +9,7 @@ namespace Haven {
         public SchoolEstimate school;
         public int plannedStarts,supplied,places,upkeep,scenario,quoted,monthly,shared,sharedMonthly,direct;
         public long housing;
+        public long[] cashForecast;
         public long HousingNet(CityState city)=>known?city.HousingRevenue-city.HousingSpending-housing:0;
     }
     [Serializable] public struct BlockFamilies {
@@ -61,7 +62,7 @@ namespace Haven {
                 bool infrastructure=edit.street;
                 for(int j=0;j<edit.ids.Count;j++){
                     int id=edit.ids[j];var t=tiles[id];
-                    if(t.kind==Kind.Power||t.kind==Kind.Water)infrastructure=true;
+                    if(t.kind==Kind.Power||t.kind==Kind.Water||t.kind==Kind.Waste)infrastructure=true;
                     if(!Zoned(edit.before[j].kind))continue;
                     for(int i=0;i<wallet.rows.Length;i++){
                         var r=wallet.rows[i];
@@ -130,7 +131,7 @@ namespace Haven {
                     var first=Array.Find(r.changes,c=>c.age>0);
                     if(first.age>0)LineAt(9,"First change · Lot "+(first.title+1),"Day "+first.age+" · "+first.permit);
                 }
-                if(Button(R(x,y+385,380,34),linkBlock==r.number?"Cancel next shared purchase":"Link next road, power or water edit",linkBlock==r.number))
+                if(Button(R(x,y+385,380,34),linkBlock==r.number?"Cancel next shared purchase":"Link next road or utility edit",linkBlock==r.number))
                     linkBlock=linkBlock==r.number?0:r.number;
             }else{
                 if(!r.HasHomes){

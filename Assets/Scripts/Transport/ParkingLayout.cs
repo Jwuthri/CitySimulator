@@ -11,6 +11,7 @@ namespace Haven
         internal readonly List<Vector3> points=new List<Vector3>();
         readonly List<float> meters=new List<float>();
         internal float Length=>meters.Count==0?0:meters[meters.Count-1];
+        internal void Reset(){points.Clear();meters.Clear();}
         internal Vector3 First=>points[0];
         internal Vector3 Last=>points[points.Count-1];
         internal void Add(Vector3 p){

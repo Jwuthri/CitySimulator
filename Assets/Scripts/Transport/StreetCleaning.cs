@@ -30,6 +30,9 @@ namespace Haven
             internal int Key;
             internal ThroughTraffic.Trip trip;
             internal int frame;
+            // In snow the same crew does another circuit every half hour.
+            // Keep normal sweeping accounts and timetable unchanged.
+            internal float RouteTime(float now,bool winter)=>winter?start+Repeat(now-start,1800):now;
             internal int Step(int second)=>Clamp((second-start)/Seconds,0,cells.Count-1);
             internal int Pass(int step)=>start+Seconds*(step+1);
         }
@@ -232,16 +235,16 @@ namespace Haven
     {
         void StageSweepers(int selected,Vector3 target){
             var book=sim.Cleaning;
-            int now=(int)(hour*3600);
             for(int i=0;i<book.CountRuns&&bodyCount<moving.Length;i++){
                 var r=book.Route(i);
-                if(now<r.start||now>=r.end)continue;
-                int step=r.Step(now),cell=r.cells[step];
+                float at=r.RouteTime(hour*3600,Pack>.15f);
+                if(at<r.start||at>=r.end)continue;
+                int step=r.Step((int)at),cell=r.cells[step];
                 if(selected!=r.Key&&(Pos(cell%N,cell/N)-target).sqrMagnitude>480*480)continue;
                 if(r.frame<0)book.Sample(r,through);
                 var trip=r.trip;
                 if(trip.length<1)continue;
-                float fraction=(hour*3600-r.start)/CleaningBook.Seconds-step;
+                float fraction=(at-r.start)/CleaningBook.Seconds-step;
                 float goal=Lerp(trip.entries[step],trip.entries[step+1],fraction);
                 var motor=trip.motion;
                 if(r.frame!=frame-1||!motor.live||motor.progress>goal+2){
@@ -251,6 +254,7 @@ namespace Haven
                     motor.Position(trip.points,trip.meters);
                 }
                 r.frame=frame;
+                motor.pose.Plow=Pack>.15f;
                 motor.pose.PickupProgress=Clamp01(motor.progress/trip.length);
                 moving[bodyCount++]=new Body{driver=motor,path=trip.points,meters=trip.meters,goal=goal,
                     cruise=Clamp((trip.entries[step+1]-trip.entries[step])/CleaningBook.Seconds+.42f*(goal-motor.progress),.5f,3.4f),selected=selected==r.Key};

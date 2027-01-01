@@ -260,10 +260,22 @@ namespace Haven
         // next waits until it would. Meanwhile the building stands empty and declines.
         void Relet(int lot,ref Tile t,ref Operations firm){
             int posts=Catalog.JobCapacity(t);
-            bool taken=(!firm.Barred(t.level,Day)||Viability.Protected(t))&&
-                t.connected&&t.power&&t.water&&ZoneOf[lot]!=0&&
-                (firm.LastLayoffs*2>=posts||Economies[ZoneOf[lot]-1].Staffed(posts,0)*2>=posts)&&
-                Economies[ZoneOf[lot]-1].CanRelet(firm.Kind,posts,Demand(lot,t));
+            bool taken=false;
+            if((!firm.Barred(t.level,Day)||Viability.Protected(t))&&
+               t.connected&&t.power&&t.water&&ZoneOf[lot]!=0&&
+               (firm.LastLayoffs*2>=posts||Economies[ZoneOf[lot]-1].Staffed(posts,0)*2>=posts)){
+                var zone=Economies[ZoneOf[lot]-1];
+                taken=zone.CanRelet(firm.Kind,posts,Demand(lot,t));
+                // Give an independent tenant a month to observe sales.
+                // An established branch can rely on its own books sooner.
+                if(!taken&&firm.Kind==Kind.Shops&&t.condition.damage==0&&
+                   zone.RetailRecovery(posts,Networks[t.group])){
+                    taken=Day-firm.FailedDay>=30||
+                        firm.Lease>0&&Reports.TryGetValue(firm.Lease-1,out var parent)&&
+                        !parent.Bankrupt&&parent.Kind==Kind.Shops&&parent.LastMonth.Profit>0&&
+                        parent.Capital>=posts*1700L*CitySim.BranchReserve/100;
+                }
+            }
             if(taken){
                 if(t.declineCause!=Viability.NoTenant)return;
                 t.declineCause=0;

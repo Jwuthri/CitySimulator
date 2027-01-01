@@ -97,9 +97,24 @@ namespace Haven
                 var a=roof[i];var b=roof[i+1];var c=roof[i+2];
                 var center=(a+b+c)/3;
                 if(!Inside(center)&&Clearance(center)>.002f)return false;
+                if(!SupportedEdge(a,b)||!SupportedEdge(b,c)||!SupportedEdge(c,a))return false;
                 plate+=Abs(Cross(b-a,c-a));
             }
             return roof.Count>0&&System.Math.Abs(plate-System.Math.Abs(skin))<.15;
+        }
+        // A supported centroid alone can miss a diagonal crossing a court.
+        bool SupportedEdge(Vector2 a,Vector2 b){
+            var mid=(a+b)*.5f;
+            if(!Inside(mid)&&Clearance(mid)>.005f)return false;
+            // Endpoints and coincident seams within the weld tolerance are legal.
+            static bool Straddles(Vector2 p,Vector2 q,Vector2 r,Vector2 s){
+                var axis=(q-p).normalized;
+                float l=Cross(axis,r-p),h=Cross(axis,s-p);
+                return Min(l,h)<-.001f&&Max(l,h)>.001f;
+            }
+            foreach(var w in walls)
+                if(Straddles(a,b,w.a,w.b)&&Straddles(w.a,w.b,a,b))return false;
+            return true;
         }
         static float Cross(Vector2 a,Vector2 b)=>a.x*b.y-a.y*b.x;
         static Vector2Int Key(Vector2 p)=>Vector2Int.RoundToInt(p*1000);
@@ -154,6 +169,7 @@ namespace Haven
             // Using identical cuts on both sides makes internal edges cancel
             // exactly, even along a shared diagonal across a courtyard.
             var edges=new Dictionary<(Vector2Int,Vector2Int),Edge>();
+            var vertices=new Dictionary<Vector2Int,Vector2>();
             var a=new Vector3[16];var b=new Vector3[16];
             float sum=0;
             int Clip(Vector3[] input,Vector3[] output,int n,int axis,float line,bool positive){
@@ -179,6 +195,15 @@ namespace Haven
                 n=Clip(a,b,n,2,z0,true);
                 n=Clip(b,a,n,2,z1,false);
                 if(n<3)return;
+                // Adjacent clips can reach a corner by different paths. Reuse
+                // the same coordinates for each welded vertex so even a ray
+                // through the exact corner cannot slip between two walls.
+                for(int l=0;l<n;l++){
+                    var key=Key(a[l]);
+                    if(vertices.TryGetValue(key,out var point)){
+                        a[l].x=point.x;a[l].y=point.y;
+                    }else vertices.Add(key,a[l]);
+                }
                 float signed=0;
                 for(int l=2;l<n;l++)signed+=Cross(a[l-1]-a[0],a[l]-a[0]);
                 if(Abs(signed)<.00001f)return;
@@ -230,6 +255,9 @@ namespace Haven
                     if(i==j)continue;
                     var p=walls[i];var q=walls[j];
                     if(p.front!=q.front||Key(p.b)!=Key(q.a)||Vector2.Dot((p.b-p.a).normalized,(q.b-q.a).normalized)<.999999f)continue;
+                    // A shallow bend can still put a long roof edge beyond
+                    // the wall. Keep the joint if straightening moves it.
+                    if(Distance(p.a,q.b,p.b)>.00025f)continue;
                     walls[i]=new Edge(p.a,q.b,p.front);
                     walls.RemoveAt(j);if(j<i)i--;j=-1;
                 }

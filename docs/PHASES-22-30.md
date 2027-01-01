@@ -1,5 +1,7 @@
 # Tidehaven regional compact
 
+For housing, hiring and the five million resident stress test, see [phases 31–33](PHASES-31-33.md).
+
 Open the city report with **G**, then choose **City Hall**. You can inspect transit before signing. Signing starts a second campaign in the current save, alongside the city charter. It also enables severe weather, repair bills and economic disruption. Save your city first if you want to keep the original starting point.
 
 ## What each phase adds

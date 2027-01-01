@@ -97,6 +97,12 @@ internal sealed class ResidentRig
             float pit=scan switch{39=>.088f,59=>.083f,81=>.103f,58=>.084f,_=>.093f};
             edge=Lerp(wrist,pit,InverseLerp(.525f,scan==81||scan==67?.635f:scan==49?.714f:scan==58?.65f:.666f,p.y));
         }
+        if(scan==57){
+            // Measured gap between the loose black T-shirt and each arm.
+            // The neutral torso on this scan extends beyond the generic
+            // cut at the waist and was being extended with an arm lining.
+            edge=Lerp(.131f,.102f,InverseLerp(.535f,.663f,p.y));
+        }
         if(scan==39){
             // The visible hand lies against the front of the cardigan.
             float wrist=.116f-.026f*SmoothStep(0,1,InverseLerp(.014f,.062f,p.z));
@@ -135,6 +141,7 @@ internal sealed class ResidentRig
             if(i!=a)continue;
             var p=v/h;
             float offset=Abs(p.x)-SleeveEdge(p);
+            if(scan==57&&p.y>.4f&&p.y<.66f)offset*=2;
             float floor=WristFloor;
             bool fixedPoint=p.y<floor-.012f||p.y>.735f||Pocket(Side(p))||
                 scan==52&&p.y<.495f||scan==74&&p.y<.48f;
@@ -326,7 +333,11 @@ internal sealed class ResidentRig
                 int Lining(int i){
                     int idx=v.Count;
                     float arm=Arm(weights[i]);
+                    // A generic interior pivot can protrude through thin short sleeves.
+                    // Taper the lining from the elbow towards the shoulder.
                     float width=scan==39||scan==59?.117f:scan==52?.16f:armWidth[style];
+                    if(scan is 49 or 57 or 58 or 67)
+                        width=Lerp(.134f,.107f,InverseLerp(.56f,.708f,v[i].y/h));
                     float x=Lerp(.084f,width,arm);
                     var interior=new Vector3(side*x*h,v[i].y,0);
                     v.Add(interior);

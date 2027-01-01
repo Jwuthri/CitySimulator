@@ -254,7 +254,7 @@ namespace Haven
         public int Id, Home, BirthDay, Work, Health, Leisure, ParisName,ParisTier,ParisTrip;
         public Career Career;
         public long Trips,Trouble; // CommuteMemory. Zero in saves from before it existed.
-        internal CitizenRecord(Citizen person)
+        internal CitizenRecord(in Citizen person)
         {
             Trips=person.Memory.Low;Trouble=person.Memory.High;
             Career = person.Career;ParisName=person.ParisName;ParisTier=person.ParisTier;ParisTrip=person.ParisTrip;

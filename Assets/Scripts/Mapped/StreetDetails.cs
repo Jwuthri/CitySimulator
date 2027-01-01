@@ -97,8 +97,9 @@ namespace Haven
                     float head=corners?.Across(p[j-1],dir)??0,tail=corners?.Across(p[j],dir)??0;
                     if(length<14+(head+tail)*.5f)continue;
                     var site=Planting.Nearby(f);
-                    if(head>0)Crossing(g,a,dir,half,head);
-                    if(tail>0)Crossing(g,b,-dir,half,tail);
+                    var life=GeometryRegion?.atlas?.life;
+                    if(head>0&&life?.NearCrossing(a+dir*(head*.5f+2),7.9f,dir)!=true)Crossing(g,a,dir,half,head);
+                    if(tail>0&&life?.NearCrossing(b-dir*(tail*.5f+2),7.9f,dir)!=true)Crossing(g,b,-dir,half,tail);
                     // Widen the pedestrian strip under the street trees.
                     var from=a+dir*(head*.5f+.3f)-Vector3.up*.031f;
                     var to=b-dir*(tail*.5f+.3f)-Vector3.up*.031f;

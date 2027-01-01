@@ -30,7 +30,7 @@ FILES = dict(boats=["ParisBoats.json"], trains=["ParisMainline.bin"], transit=["
              counts=["ParisCounts.bin"], layers=["ParisLayers.json"], footfall=["ParisFootfall.json"],
              bikes=["ParisVelib.bin","ParisVelibSample.bin"],
              map=["5.city","ParisWorld.bin","ParisLife.bin","ParisLinks.bin","ParisSeine.json",
-                  "Paris7.png","Paris9.png","Paris11.png"])
+                  "Paris7.png","Paris9.png","Paris11.png","5.roads","5.fit"])
 
 
 def checksum(file):
@@ -53,9 +53,14 @@ def previous(state, seed, key):
 
 def valid(folder, job, row):
     try:
-        return all((folder/name).stat().st_size==row["sizes"][i] and
-                   checksum(folder/name)==row["checks"][i] for i,name in enumerate(FILES[job]))
-    except (KeyError,IndexError,OSError):
+        files=FILES[job]
+        # Validate legacy sets against their original checksums. A present
+        # companion without its checksum is never accepted.
+        while job=="map" and len(files)>8 and len(row["sizes"])<len(files) and not (folder/files[-1]).exists():
+            files=files[:-1]
+        return len(row["checks"])==len(row["sizes"])==len(files) and all((folder/name).stat().st_size==row["sizes"][i] and
+                   checksum(folder/name)==row["checks"][i] for i,name in enumerate(files))
+    except (KeyError,IndexError,OSError,TypeError):
         return False
 
 
@@ -208,6 +213,12 @@ def run(root,seed,force=(),refresh_transit=False):
         if force and job not in force:
             continue
         stamp=dt.date.fromisoformat(row["stamp"]) if row.get("stamp") else dt.date.min
+        # A current tunnel-aware survey can be upgraded completely offline.
+        # Preserve its actual map date when publishing the new geometry.
+        backfill=(not force and job=="map" and row.get("folder") and
+                  len(row["sizes"])==len(FILES[job])-1 and 0<=(today-stamp).days<period)
+        if job=="map" and row.get("folder") and len(row["sizes"])<len(FILES[job]):
+            stamp=dt.date.min
         if not force and not (refresh_transit and job in ("trains","transit")) and (0<row.get("retry",0)-time.time()<3601 or 0<=(today-stamp).days<period):
             continue
         publish(job)
@@ -219,7 +230,15 @@ def run(root,seed,force=(),refresh_transit=False):
                 work=Path(temp)
                 out=work/"data"
                 out.mkdir()
-                note=compile_job(job,work,out,previous(path,seed,row),seed,today)
+                old=previous(path,seed,row)
+                if backfill:
+                    from fit_blocks import prepare
+                    for name in FILES[job][:-1]:
+                        shutil.copyfile(old/name,out/name)
+                    prepare(out,5)
+                    note=row.get("note","")
+                else:
+                    note=compile_job(job,work,out,old,seed,today)
                 sizes=[(out/name).stat().st_size for name in FILES[job]]
                 if min(sizes)<=0:
                     raise ValueError("Empty output")
@@ -228,7 +247,7 @@ def run(root,seed,force=(),refresh_transit=False):
                     folder=job+"-"+str(time.time_ns())
                     out.rename(root/folder)
                     row.update(folder=folder,checks=checks,sizes=sizes)
-                row.update(stamp=str(today),retry=0,issue="",note=note)
+                row.update(stamp=row["stamp"] if backfill else str(today),retry=0,issue="",note=note)
                 print("Ready",job,note,flush=True)
         except Exception as exc:
             traceback.print_exc()

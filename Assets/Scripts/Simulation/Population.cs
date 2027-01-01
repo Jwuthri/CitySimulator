@@ -45,6 +45,7 @@ namespace Haven
         public int Frontage(int tile) => (uint)tile < (uint)sites.Length ? sites[tile].Front : -1;
 
         /// <summary>Current day's schedule by population index. Member is the zero-based slot at home.</summary>
+        internal ReadOnlySpan<Citizen> ScheduledRoster=>Roster(0,living);
         public bool TryScheduled(int index, out Citizen c, out int member)
         {
             if ((uint)index >= (uint)living)
@@ -125,8 +126,9 @@ namespace Haven
             var cases=new System.Collections.Generic.List<Handover>();
             var commuters=new System.Collections.Generic.List<int>();
             var shifts=new System.Collections.Generic.List<int>();
-            for(int i=0;i<living;i++){
-                var c=residents[i];
+            var roster=ScheduledRoster;
+            for(int i=0;i<roster.Length;i++){
+                ref readonly var c=ref roster[i];
                 snapshot.Citizens[i]=new CitizenRecord(c);
                 if(c.RegionalJob!=0)commuters.AddRange(new[]{i,c.RegionalJob,c.StartMinute,c.EndMinute});
                 // Clinics here assign their own shifts again. Anyone else keeps the last one.
@@ -148,10 +150,12 @@ namespace Haven
             return snapshot;
         }
 
+        static int RestorePartitions(int count)=>math.max(1,math.min(count/100000,math.min(12,System.Environment.ProcessorCount-2)));
+
         void InitCitizens()
         {
             RestoreReports();
-            InitFamilies();
+            InitFamilies();MidnightProbe.Mark("familiesInit");
             InitInterchanges();
             InitCommutes();
             people = world.EntityManager.CreateEntityQuery(ComponentType.ReadWrite<Resident>());
@@ -179,21 +183,33 @@ namespace Haven
             busTrips = new NativeArray<int>(BusTrips.Length, Allocator.Persistent);
             route = new NativeArray<ushort>((int)math.min(1L << 20, (long)n * n), Allocator.Persistent);
             living = State.Citizens?.Length ?? 0;
-            EnsureRoom(living);
+            EnsureRoom(living);MidnightProbe.Mark("roomInit");
             int next = math.max(1, State.NextCitizen);
-            for (int i = 0; i < living; i++)
-            {
-                var saved = State.Citizens[i];
-                if(saved.Career.Field==Kind.Shops && (uint)saved.Work<Tiles.Length && Tiles[saved.Work].kind==Kind.Offices)
-                    saved.Career.Field=Kind.Offices;
-                residents[i] = new Citizen
-                {
-                    Id = saved.Id, ParisName=saved.ParisName,ParisTier=saved.ParisTier,ParisTrip=saved.ParisTrip,BirthDay = saved.BirthDay, Home = saved.Home, Career = saved.Career,
-                    Work = saved.Work, Health = saved.Health, Leisure = saved.Leisure,
-                    Memory = new CommuteMemory{Low=saved.Trips,High=saved.Trouble}
-                };
-                if(saved.Id<ParisRegion.SuburbId)next = math.max(next, saved.Id + 1);
+            // Disjoint writes into a new roster. Join before applying sparse
+            // hospital cases, commuter records or previous shifts by slot.
+            int[] ids=new int[RestorePartitions(living)];
+            void RestorePeople(int part){
+                int start=(int)((long)living*part/ids.Length);
+                int end=(int)((long)living*(part+1)/ids.Length);
+                var target=residents.AsSpan();
+                int last=0;
+                for(int i=start;i<end;i++){
+                    var saved = State.Citizens[i];
+                    if(saved.Career.Field==Kind.Shops && (uint)saved.Work<Tiles.Length && Tiles[saved.Work].kind==Kind.Offices)
+                        saved.Career.Field=Kind.Offices;
+                    target[i] = new Citizen
+                    {
+                        Id = saved.Id, ParisName=saved.ParisName,ParisTier=saved.ParisTier,ParisTrip=saved.ParisTrip,BirthDay = saved.BirthDay, Home = saved.Home, Career = saved.Career,
+                        Work = saved.Work, Health = saved.Health, Leisure = saved.Leisure,
+                        Memory = new CommuteMemory{Low=saved.Trips,High=saved.Trouble}
+                    };
+                    if(saved.Id<ParisRegion.SuburbId)last = math.max(last, saved.Id + 1);
+                }
+                ids[part]=last;
             }
+            if(ids.Length==1)RestorePeople(0);
+            else System.Threading.Tasks.Parallel.For(0,ids.Length,RestorePeople);
+            foreach(int id in ids)next=math.max(next,id);
             if(State.HospitalCases!=null)foreach(var h in State.HospitalCases){
                 if((uint)h.Slot>=living)continue;
                 var c=residents[h.Slot];
@@ -332,6 +348,7 @@ namespace Haven
             var routines = new RoutineJob
             {
                 Residents = world.EntityManager.GetComponentTypeHandle<Resident>(false),
+                Delays=delays,Headways=serviceHeadways,RepriceServices=serviceCostChanged,RepriceRoads=roadCostChanged,
                 Map = map, Plans = plans, Output = residents, Population = population, Advance = advance,
                 Rescue=State.civic.rescue,
                 Clinics = queue, ClinicQueue=clinicQueue, Outreach = State.Outreach, CarePlan=State.clinicOrder,

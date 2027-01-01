@@ -34,8 +34,9 @@ namespace Haven
 
         // Work backwards so inserting a pair of curb points never invalidates
         // an earlier walking leg. Ride segments and station interiors stay put.
-        internal void Route(JunctionNetwork net,WalkField field,List<Vector3> path,RideSpan[] rides,int legs){
-            Clear();clearance=field;
+        internal void Route(JunctionNetwork net,WalkField field,List<Vector3> path,RideSpan[] rides,int legs,bool reroute=false){
+            if(reroute)marks.Clear();else Clear();
+            clearance=field;
             for(int leg=legs;leg>=0;leg--){
                 int first=leg==0?0:rides[leg-1].alight;
                 int last=leg==legs?path.Count-1:rides[leg].board;
@@ -67,7 +68,7 @@ namespace Haven
                     var middle=signal.center-signal.approach*(signal.stop-Junction.CrossingInset);
                     var from=middle-side*width;var to=middle+side*width;
                     from.y=path[left].y;to.y=path[rightIndex].y;
-                    if(signal.mapped||!field.Check(path[left],from)||!field.Check(from,to)||!field.Check(to,path[rightIndex])){
+                    if(reroute||signal.mapped||!field.Check(path[left],from)||!field.Check(from,to)||!field.Check(to,path[rightIndex])){
                         // Retain the original verified path around street furniture.
                         from=path[left];to=path[rightIndex];
                         if((to-from).sqrMagnitude>15*15)continue;
@@ -95,6 +96,13 @@ namespace Haven
             }
         }
 
+        internal void Rejoin(List<float> meters){
+            Distances(meters);next=0;
+            while(next<marks.Count&&marks[next].end<=progress)next++;
+            crossing=next<marks.Count&&progress>marks[next].start;
+            lastGoal=progress;
+        }
+
         internal void Stage(StreetActor goal,int frame){
             if(stamp!=frame-1||goal.RouteMeter<lastGoal-.1f){
                 progress=goal.RouteMeter;next=0;crossing=false;initial=true;
@@ -105,7 +113,7 @@ namespace Haven
             stamp=frame;lastGoal=goal.RouteMeter;
         }
 
-        internal void Advance(in StreetActor goal,List<Vector3> path,List<float> meters,TrafficProximity index,float seconds,float dt,bool sameFrame=false){
+        internal void Advance(in StreetActor goal,List<Vector3> path,List<float> meters,TrafficProximity index,float seconds,float dt,bool sameFrame=false,RainStreets rain=null){
             // A new local journey can first be sampled halfway into a
             // blocked crossing. Join the queue on the near side instead.
             if(initial){
@@ -151,6 +159,13 @@ namespace Haven
                         throw new System.InvalidOperationException("Pedestrian pose mismatch");
                 }
                 position=p;heading=f;
+            }
+            if(rain!=null&&target>before){
+                float here=rain.Depth(position);
+                RoadMotion.Sample(path,meters,Min(meters[^1],target+.6f),out var ahead,out _);
+                if(here<StreetFlood.Crossing&&rain.Depth(ahead)>=StreetFlood.Crossing){
+                    reason=TrafficHold.Crossing;target=before;
+                }else if(here>.01f)target=Lerp(before,target,Lerp(.86f,.35f,InverseLerp(.01f,.12f,here)));
             }
             if(target>before){
                 RoadMotion.Sample(path,meters,target,out var there,out var forward);

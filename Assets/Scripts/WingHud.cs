@@ -125,12 +125,19 @@ namespace Haven
                 PaintingSite?"Release to keep the stroke. Right-click to undo it.":
                 AccessHint(DraftAccess())??
                 "Drag on the map or diagram to paint open cells.";
-            Txt(R(x,y+307,440,24),error??hint,13,error!=null?Rose:Muted,false,1);
+            if(returnBlockSite==null&&error==null&&pendingParcel!=null&&!paintingRow&&Linkable(model.kind)){
+                if(LotTab(R(x,y+302,440,30),"Hold for a block purchase · no charge")){
+                    heldServices[model.kind]=(pendingParcel,model);
+                    pendingParcel=null;PickTool(2);
+                    (goal,goalAngle,goalTilt,goalDistance)=prePaintView;
+                    Notify("Plan held · choose Costs → Utility sites to include it");return;
+                }
+            }else Txt(R(x,y+307,440,24),error??hint,13,error!=null?Rose:Muted,false,1);
             Txt(R(x,y+337,199,39),Output(model),14,Mint,true);
             if(LotTab(R(x+200,y+337,80,39),"Cancel")){FinishPlan(false);return;}
             var apply=R(x+286,y+337,154,39);
             Fill(apply,error==null?Gold:Soft,7);
-            Txt(apply,(paintingRow?"Keep":Grid.Zoned(model.kind)?"Zone":"Build")+"   ·   $"+cost.ToString("N0"),14,error==null?Ink:Muted,true,1);
+            Txt(apply,(returnBlockSite!=null?"Include":paintingRow?"Keep":Grid.Zoned(model.kind)?"Zone":"Build")+"   ·   $"+cost.ToString("N0"),14,error==null?Ink:Muted,true,1);
             if(error==null && Action(apply))FinishPlan(true);
         }
         void WingSheet(float x,float y){
@@ -260,7 +267,7 @@ namespace Haven
             var apply=R(x+110,y+88,201,39);
             if(Placing){
                 if(Button(R(x,y+88,100,39),"Cancel")){FinishPlan(false);return;}
-                string place=(paintingRow?"Keep":Grid.Zoned(model.kind)?"Zone":"Build")+"   ·   $"+cost.ToString("N0");
+                string place=(returnBlockSite!=null?"Include":paintingRow?"Keep":Grid.Zoned(model.kind)?"Zone":"Build")+"   ·   $"+cost.ToString("N0");
                 if(error!=null){Fill(apply,Soft,9);Txt(apply,place,14,Muted,true,1);}
                 else if(PrimaryButton(apply,place))FinishPlan(true);
                 return;

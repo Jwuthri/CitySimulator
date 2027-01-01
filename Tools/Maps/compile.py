@@ -58,6 +58,32 @@ def record_seams(seams,i,corners,height,base,bounds):
             a,b=sorted(((round(x,3),round(z,3)),(round(u,3),round(v,3))))
             if a!=b:seams[(a,b,height,base)].append(i)
 
+# Keep subsurface links out of surface zoning, parcel ownership, road labels
+# and the building seed stream. This file can also upgrade existing surveys.
+def add_bore(bores,p,g,local,bounds):
+    c=p.get('class')
+    if c not in roads or c=='service' or p.get('indoor') or g['type'] not in ('LineString','MultiLineString'):
+        return
+    direction=int(p.get('oneway') or 0)
+    width=roads[c]*(.74 if direction else 1)
+    if width<4:return
+    seqs=[g['coordinates']] if g['type']=='LineString' else g['coordinates']
+    for seq in seqs:
+        if len(seq)<2:continue
+        line=shp.LineString(local(seq))
+        for part in shapes(shp.clip_by_rect(line,*bounds),'LineString'):
+            if part.length<.13:continue
+            # Preserve intermediate nodes. A ramp can branch at a bend.
+            pts=list(part.coords)
+            bores.append((width,direction,int(p.get('layer') or -1),pts))
+
+def write_bores(folder,key,bores):
+    with (folder/f'{key}.roads').open('wb') as f:
+        f.write(struct.pack('<4sii',b'TUN1',key,len(bores)))
+        for width,direction,layer,pts in bores:
+            f.write(struct.pack('<fiiI',width,direction,layer,len(pts)))
+            f.write(np.asarray(pts,dtype='<f4').tobytes())
+
 def convert(key):
     t0=time.time()
     name,lat,lon,flat,flon,angle,tilt,dist=regions[key]
@@ -99,14 +125,8 @@ def convert(key):
                 if layer.startswith('transportation'):
                     if shape not in ('LineString','MultiLineString') or p.get('indoor'):continue
                     if p.get('brunnel')=='tunnel':
-                        # Keep short, two-ended Central Park transverse road tunnels.
-                        # Append after normal features to preserve existing building seeds.
-                        if key==7 and layer=='transportation' and c=='secondary':
-                            for seq in ([coords] if shape=='LineString' else coords):
-                                pts=local(seq)
-                                if len(pts)==2 and all(4090<x<6730 and 6050<z<8184 for x,z in pts) and 12<math.dist(*pts)<60:
-                                    bores.append([2,ix(*pts[-1]),-1,0,roads[c],pts,[],[]])
-                                    count[2]+=1
+                        if layer=='transportation':
+                            add_bore(bores,p,g,local,(left,bottom,right,top))
                         continue
                     label=''
                     if layer=='transportation_name':
@@ -225,20 +245,22 @@ def convert(key):
         w('i',len(subset))
         for k,v in subset:
             value=v.encode('utf8')[:180];w('iB',k,len(value));f.write(value)
-        w('i',len(features)+len(buildings)+len(bores))
+        w('i',len(features)+len(buildings))
         for typ,k,h,base,width,points,rings,faces in features+buildings:
             w('Bii3fHHi',typ,k,rng.randrange(1,2**30),h,base,width,len(points),len(rings),len(faces))
             f.write(np.asarray(points,dtype='<f4').tobytes())
             if rings:f.write(np.asarray(rings,dtype='<u2').tobytes())
             if len(faces):f.write(faces.astype('<u2').tobytes())
-        for j,(typ,k,h,base,width,pts,_,_) in enumerate(bores):
-            w('Bii3fHHi4f',typ,k,911000+j,h,base,width,2,0,0,*pts[0],*pts[1])
         groups=selection_groups(bodies,outlines,seams)
         w('4sI',b'BLD1',len(groups))
         for group in groups:
             w('I',len(group))
             f.write(np.asarray(group,dtype='<u4').tobytes())
-    stats=dict(name=name,buildingGroups=len(groups),city=key,buildings=len(buildings),roadLines=count[2],railLines=count[4],parks=count[3],footpaths=count[5],occupiedLots=len(occupied),roadLots=len(streets),roadLabels=len(set(names.values())),residents=int(people.sum()),bytes=file.stat().st_size,center=[lat,lon],maxHeight=float(height.max()))
+    write_bores(out,key,bores)
+    if key in range(5,12):
+        from fit_blocks import prepare
+        prepare(out,key)
+    stats=dict(tunnelLines=len(bores),name=name,buildingGroups=len(groups),city=key,buildings=len(buildings),roadLines=count[2],railLines=count[4],parks=count[3],footpaths=count[5],occupiedLots=len(occupied),roadLots=len(streets),roadLabels=len(set(names.values())),residents=int(people.sum()),bytes=file.stat().st_size,center=[lat,lon],maxHeight=float(height.max()))
     print(stats,round(time.time()-t0,1),flush=True);return stats
 if __name__=='__main__':
     with ProcessPoolExecutor(max_workers=4) as pool:

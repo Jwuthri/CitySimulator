@@ -18,17 +18,36 @@ namespace Haven
             float yaw=Atan2(-dir.z,dir.x)*Rad2Deg;
             var masonry=paris ? C(0xd7bd96):C(0x5b997e);
             var iron=paris ? Dark:C(0x1a614f);
-            g.Box(center,new Vector3(length+2,1.05f,width),masonry,yaw);
+            int sections=paris?1:CeilToInt(length/5f);
+            Vector3 Point(Vector3 p)=>paris?p:p+up*RealRegion.WestminsterRise(p);
+            if(paris)g.Box(center,new Vector3(length+2,1.05f,width),masonry,yaw);
+            else for(int j=0;j<sections;j++){
+                var a=Point(start+dir*(length*j/sections))+up*.052f;
+                var b=Point(start+dir*(length*(j+1)/sections))+up*.052f;
+                var span=right*(width*.5f);var drop=up*1.05f;
+                g.Quad(a-span,b-span,b+span,a+span,masonry);
+                g.Quad(a+span-drop,b+span-drop,b-span-drop,a-span-drop,iron);
+                for(int side=-1;side<=1;side+=2){
+                    var l=a+side*span;var r=b+side*span;
+                    if(side<0)(l,r)=(r,l);
+                    g.Quad(l-drop,l,r,r-drop,masonry);
+                }
+            }
             if(lod==Far)return;
             int bays=paris ? 5:7;
             for(int s=-1;s<=1;s+=2){
                 var basePoint=At(start,.06f)+right*(s*(width*.5f-.26f));
                 var tip=basePoint+dir*length;
-                g.Beam(basePoint+up*.62f,tip+up*.62f,1.18f,masonry);
-                g.Beam(basePoint+up*1.23f,tip+up*1.23f,.27f,Trim);
+                for(int j=0;j<sections;j++){
+                    var a=Point(Vector3.Lerp(basePoint,tip,(float)j/sections));
+                    var b=Point(Vector3.Lerp(basePoint,tip,(float)(j+1)/sections));
+                    g.Beam(a+up*.62f,b+up*.62f,1.18f,masonry);
+                    g.Beam(a+up*1.23f,b+up*1.23f,.27f,Trim);
+                }
                 for(int j=0;j<=bays;j++){
-                    var p=Vector3.Lerp(basePoint,tip,(float)j/bays);
-                    g.Cylinder(p-up*2.1f,1.45f,3.48f,masonry,8,1.04f);
+                    var p=Point(Vector3.Lerp(basePoint,tip,(float)j/bays));
+                    float pier=2.1f+p.y-.06f;
+                    g.Cylinder(p-up*pier,1.45f,pier+1.38f,masonry,8,1.04f);
                     g.Cylinder(p+up*1.38f,1.15f,.32f,Trim);
                     g.Cylinder(p+up*1.7f,.26f,4.21f,iron,6,.142f);
                     var lantern=p+up*5.73f;

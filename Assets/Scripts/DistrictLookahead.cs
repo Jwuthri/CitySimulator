@@ -41,6 +41,7 @@ namespace Haven
         // A first visit may need an upload. A return can show the parked mesh
         // immediately while a different requested LOD is still being built.
         void ParkDistrict(int i){
+            grouped?.Split(i);
             shown[i]=false;
             filters[i].gameObject.SetActive(false);
             filters[i].sharedMesh=null;
@@ -51,6 +52,7 @@ namespace Haven
             ShowPlants(i,null);
         }
         void RestoreDistrict(int i){
+            grouped?.Split(i);
             var savedWalls=cachedWalls[i];cachedWalls[i]=null;
             var restore=previous[i];previous[i]=null;
             var plants=previousLeaves[i];previousLeaves[i]=null;

@@ -24,6 +24,52 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(update_boats.pdf_days("Du 1 décembre 2026 au 1 janvier 2027 "
                          "Départs tous les jours : 10h00 11h00 12h00 13h00",day)[day],[600,660,720,780])
 
+    def test_tunnel_survey(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            files=updater.FILES["map"]
+            self.assertEqual(files[-2:],["5.roads","5.fit"])
+            row=dict(sizes=[],checks=[])
+            for name in files:
+                if name in ("5.roads","5.fit"):
+                    self.assertTrue(updater.valid(folder,"map",row))
+                path=folder/name
+                path.write_bytes(name.encode())
+                if name in ("5.roads","5.fit"):
+                    self.assertFalse(updater.valid(folder,"map",row))
+                row["sizes"].append(path.stat().st_size)
+                row["checks"].append(updater.checksum(path))
+            self.assertTrue(updater.valid(folder,"map",row))
+            path.write_bytes(b"corrupt")
+            self.assertFalse(updater.valid(folder,"map",row))
+            path.unlink()
+            self.assertFalse(updater.valid(folder,"map",row))
+
+    def test_current_map_upgrades_offline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            old=root/"map-123"
+            old.mkdir()
+            stamp=str(dt.datetime.now(updater.ZONE).date()-dt.timedelta(days=1))
+            row=dict(id="map",folder=old.name,stamp=stamp,sizes=[],checks=[])
+            for name in updater.FILES["map"][:-1]:
+                path=old/name
+                path.write_bytes(name.encode())
+                row["sizes"].append(path.stat().st_size)
+                row["checks"].append(updater.checksum(path))
+            state=root/"state.json"
+            state.write_text(json.dumps(dict(entries=[row])))
+            def fit(folder,city):
+                self.assertEqual((folder/"5.city").read_bytes(),b"5.city")
+                (folder/f"{city}.fit").write_bytes(b"geometry")
+            with patch.object(updater,"JOBS",{"map":30}),patch("fit_blocks.prepare",fit),patch.object(updater,"compile_job") as fetch:
+                updater.run(root,root)
+                fetch.assert_not_called()
+            result=json.loads(state.read_text())["entries"][0]
+            self.assertEqual(result["stamp"],stamp)
+            self.assertNotEqual(result["folder"],old.name)
+            self.assertTrue(updater.valid(root/result["folder"],"map",result))
+
     def test_atomic(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

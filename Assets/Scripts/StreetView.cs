@@ -519,16 +519,23 @@ namespace Haven
             }
             if(a.Through){
                 bool unloaded=a.Freight && localTime*60>=a.FreightArrival;
-                if(a.Freight)Row("Cargo",a.FreightCases+" cases  ·  "+(a.FreightCases*5)+" items",Mint);
+                bool removal=a.Activity is StreetActivity.MovingVan or StreetActivity.Removal;
+                if(removal)Row("Household",a.Load==1?"1 resident":a.Load+" residents",Mint);
+                else if(a.Freight)Row("Cargo",a.FreightCases+" cases  ·  "+(a.FreightCases*5)+" items",Mint);
                 else if(a.FireRun)Row("Fire "+a.orderId,wallet.civic.order.OnScene?wallet.civic.CrewStage(localTime*60):(a.Returning?"Returning":"En route")+"   ·   Route "+a.routeVersion,Gold);
                 else if(a.Urgent)Row("Journey",a.Incident>0?"Crash response":"Emergency call",Gold);
-                else if(a.Special==3)Row("Sweeping",RoundToInt(a.PickupProgress*100)+"% of route",Mint);
+                else if(a.Special==3)Row(a.Plow?"Ploughing":"Sweeping",RoundToInt(a.PickupProgress*100)+"% of route",Mint);
                 else if(a.Collecting)Row("Collected",a.FreightCases+" / "+Transit.Payload+(a.Returning?"   ·   Return":"   ·   Next +"+a.FreightArrival),Mint);
+                else if(a.Activity==StreetActivity.FoodTruck)Row("Service",Location(a.VisitLot),Mint);
                 else Row("Journey", "Through traffic");
                 if(!unloaded)Row("Road",!subjectVisible?"Out of view":sim.CrashMinutes(a.Tile,localTime*60)>0?"Accident ahead":a.TrafficStatus,a.Hold==TrafficHold.None?Mint:Gold);
+                if(removal)Row(a.Activity==StreetActivity.MovingVan?"Route progress":"Move",a.Activity==StreetActivity.MovingVan?
+                    RoundToInt(100*a.PickupProgress)+"%":a.Returning?"Loading":"Unloading",Mint);
                 if(a.Freight)Row(unloaded?"Delivered":"Due at shop",ClockText(a.FreightArrival),Mint);
                 Row("Movement",unloaded?"Unloaded":!subjectVisible?"Out of view":Pace==0?"Paused":a.Speed<.09f?"Stopped":a.Braking?"Braking":"Driving");
                 if(a.Special==3)Row("Crew",a.CollectionDepot>=0?Location(a.CollectionDepot):"Public works");
+                else if(removal)Row("Route",(a.FreightFrom<0?"Mapped home":Location(a.FreightFrom))+" → "+
+                    (a.FreightTo<0?"Mapped home":Location(a.FreightTo)));
                 else if(a.Freight||a.Collecting)Row("Route",Location(a.FreightFrom)+" → "+Location(a.FreightTo));
                 else if(a.FireRun)Row("Destination",Location(a.Returning?a.ResponseBase-1:a.callDestination));
                 else Row("Location", (a.Tile%N)+" / "+(a.Tile/N));

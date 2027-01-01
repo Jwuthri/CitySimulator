@@ -25,6 +25,7 @@ namespace Haven
         // Selection follows the car owner across a commute, including parking.
         // Never substitute an ordinary car for a cab or service vehicle.
         internal static int Select(in StreetActor a){
+            if(a.Activity is StreetActivity.Removal or StreetActivity.Refit or StreetActivity.MovingVan or StreetActivity.FoodTruck)return -1;
             if(a.Special!=0||!CityKits.Active||!a.Vehicle||a.Bicycle||a.Taxi)return -1;
             if(a.Collecting)return 10;
             if(a.Response==ResponseKind.Fire)return -1;

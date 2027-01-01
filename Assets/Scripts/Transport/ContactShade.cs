@@ -12,9 +12,10 @@ namespace Haven
         Material sprayInk;
         readonly Matrix4x4[] spray=new Matrix4x4[96];
         void TireMist(in StreetActor a,float sq){
-            if(Rain<.16f||a.Kind!=StreetKind.Driver||sq>72*72||a.Speed<2||
+            if(Mathf.Max(Film,Snow)<.16f||a.Kind!=StreetKind.Driver||sq>72*72||a.Speed<2||
                a.Position.y<-.1f||sprayCount+2>spray.Length||Cutaway>=0)return;
-            float strength=Rain*Mathf.InverseLerp(2,11,a.Speed);
+            // Powder lifts closer to the wheel than a fan of standing water.
+            float strength=Mathf.Max(Film,.55f*Snow)*Mathf.InverseLerp(2,11,a.Speed);
             if(strength<.04f)return;
             var f=a.Forward;
             var right=new Vector3(f.z,0,-f.x);
@@ -36,6 +37,19 @@ namespace Haven
             m.m00*=w;m.m20*=w;m.m02*=d;m.m22*=d;
             m.m13=Mathf.Max(.102f,a.Position.y+.021f);
             contacts[contactCount++]=m;
+        }
+        // Reuse the pedestrian ground pass for outdoor furniture. Furniture
+        // sits in pairs of soft footprints under the legs, never on a roof.
+        void FurnitureFeet(Vector3 basePoint,Quaternion rotation,float spacing,float depth){
+            if(contactCount+2>contacts.Length||basePoint.y<-.05f||basePoint.y>.37f||Cutaway>=0)return;
+            float sq=(basePoint-eye).sqrMagnitude;
+            float fade=Mathf.InverseLerp(42*42,24*24,sq);
+            if(fade<=0)return;
+            var delta=rotation*Vector3.right*spacing;
+            basePoint.y=Mathf.Max(.099f,basePoint.y+.017f);
+            var scale=new Vector3(.44f*fade,1,depth*fade);
+            contacts[contactCount++]=Matrix4x4.TRS(basePoint-delta,rotation,scale);
+            contacts[contactCount++]=Matrix4x4.TRS(basePoint+delta,rotation,scale);
         }
         void DrawContacts(Camera camera){
             if(contactCount==0||!SystemInfo.supportsInstancing)return;

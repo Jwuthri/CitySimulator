@@ -82,9 +82,9 @@ namespace Haven
     {
         int utilityMask=-1;
         void CheckUtilityLimits(){
-            var s=sim.Stats;var p=sim.Pipeline;
+            var s=sim.Stats;
             static bool Tight(int used,int cap)=>used>0&&(long)used*10>=9L*cap;
-            int active=(Tight(s.PowerUsed,s.PowerCapacity)?1:0)|(Tight(s.WaterUsed,s.WaterCapacity)?2:0)|(Tight(p.demand,p.capacity)?4:0);
+            int active=(Tight(s.PowerUsed,s.PowerCapacity)?1:0)|(Tight(s.WaterUsed,s.WaterCapacity)?2:0)|(Tight(s.wasteDemand,s.wasteCapacity)?4:0);
             int crossed=utilityMask<0?active:active&~utilityMask;
             utilityMask=active;
             if(crossed==0)return;

@@ -110,11 +110,13 @@ namespace Haven
                 parentEdges[edge]=previous;
                 ref var s=ref measured.spans[edge>>1];
                 cost+=s.length*(walk&&!s.path&&!s.sidewalk?1.17f:1);
-                if(!walk&&streets!=null&&streets.Restricted&&previous>=0&&(edge>>1)!=(goal>>1)){
+                if(streets!=null&&(walk?streets.HasFlood:streets.Restricted)&&previous>=0&&(edge>>1)!=(goal>>1)){
                     // Imported edges may span several simulation cells.
                     int samples=Clamp(CeilToInt(s.length/8),1,64);
                     for(int j=0;j<samples;j++){
-                        if(!streets.Avoid(MappedStreets.TileAt(s.origin+s.dir*(s.length*(j+.5f)/samples))))continue;
+                        int cell=MappedStreets.TileAt(s.origin+s.dir*(s.length*(j+.5f)/samples));
+                        if(!s.underpass&&s.y<=.13f&&streets.Flooded(cell,walk)){cost+=20000;break;}
+                        if(walk||!streets.Avoid(cell))continue;
                         cost+=2000;break;
                     }
                 }
@@ -157,7 +159,7 @@ namespace Haven
         {
             int slot=(int)(Geo.Hash(unchecked((uint)source*2654435761u^(uint)target^(walk?0x80000000u:0)))&1023);
             ref var plan=ref journeys[slot];
-            int restrictions=walk?0:streets?.Restrictions??0;
+            int restrictions=walk?streets?.WalkRestrictions??0:streets?.Restrictions??0;
             if(plan.restrictions!=restrictions||plan.route==null||plan.version!=streetVersion||plan.source!=source||plan.target!=target||plan.walk!=walk)
             {
                 plan.route??=new List<int>(48);

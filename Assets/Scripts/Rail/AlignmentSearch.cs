@@ -94,6 +94,9 @@ namespace Haven
                         // Keep the same bounded search and heap. Cyclists accept
                         // short detours to spend less time in mixed traffic.
                         if(bike&&!LaneLayout.BikeFor(map[next],d))g+=4;
+                        // Keep an inaccessible destination in the search. A
+                        // local traveller waits at the water if no dry way exists.
+                        if(commuter&&conditions!=null&&conditions.HasFlood&&next!=b&&conditions.Flooded(next,!driving))g+=20000;
                         if(driving&&conditions!=null){
                             int from=tile==a?(route.Count>1?route[^2]:-1):previous[tile];
                             if(from>=0&&!TurnRules.Allowed(map[tile],TurnRules.Heading(tile-from),d))continue;

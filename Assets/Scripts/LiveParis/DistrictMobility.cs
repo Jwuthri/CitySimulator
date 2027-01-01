@@ -114,12 +114,16 @@ namespace Haven
             return preference;
         }
         internal readonly List<Matrix4x4> parked=new();
+        internal readonly List<int> parallel=new();
         internal void Park(int k){
             ref var s=ref graph.spans[k];
-            if(parked.Count>=360||s.underpass||s.y>1||s.length<12||s.half<4.35f||s.half>7||rules[k].limit>55||rules[k].allowed==2)return;
+            if(parked.Count>=360||s.underpass||s.y>.14f||s.length<12||s.half<5.06f||s.half>7||rules[k].limit>55||rules[k].allowed==2)return;
             var b=blocks[Cell(s.origin)];
-            if(b.parking==0&&b.meter==0)return;
-            float chance=.11f+.25f*Clamp01(b.parking)+.22f*Clamp01(b.visits)+.32f*Clamp01(b.meter)*(day?1:.35f);
+            int tags=Features(k);
+            if((tags&(Cycle|Express|Circle|Link|1024|64))!=0)return;
+            bool signed=(tags&CurbLane)!=0;
+            if(!signed&&b.parking==0&&b.meter==0)return;
+            float chance=(signed?.43f:.11f)+.25f*Clamp01(b.parking)+.22f*Clamp01(b.visits)+.32f*Clamp01(b.meter)*(day?1:.35f);
             for(int e=k*2;e<=k*2+1;e++){
                 if(!graph.CanDrive(e)||!Permitted(e))continue;
                 Vector3 dir=graph.Dir(e);
@@ -127,9 +131,11 @@ namespace Haven
                     uint key=Geo.Hash((uint)(e*83+j));
                     if(Geo.Hash(key+(uint)(slot/2))%1000>chance*1000)continue;
                     var p=graph.Origin(e)+dir*(6.5f+j*6)+MappedStreets.Right(dir)*(graph.side*(s.half-1));
-                    if(bays.Contains(MappedStreets.TileAt(p))||NoParking(k,p))continue;
+                    if(bays.Contains(MappedStreets.TileAt(p))||NoParking(k,p)||Crossing(p)||InBuilding(p))continue;
                     p.y=s.y+.01f;
+                    if((tags&CurbLane)!=0&&j==0&&s.length>16&&key%4==0)parallel.Add(parked.Count);
                     parked.Add(Matrix4x4.TRS(p,Quaternion.LookRotation(dir),Vector3.one));
+                    if(parked.Count>=360)return;
                 }
             }
         }

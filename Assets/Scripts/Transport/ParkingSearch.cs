@@ -193,28 +193,44 @@ namespace Haven
         // pass may fill any gap, including between two daytime appointments.
         // Deliveries may use a legal lay-by only when no reserved manoeuvre
         // overlaps their full unloading interval. Do not create parking demand.
-        internal bool LoadingSpace(int road,int arrival,Vector3 door,out Vector3 van,out Vector3 heading){
+        internal bool CanStopAlongside(int road){
+            if(railway!=null&&railway.BlocksCurb(road))return false;
+            var tile=sim.Tiles[road];
+            return tile.lanes==0&&!CycleTracks.Active(tile)&&Streets.CurbDirection(sim.Tiles,road)>=0;
+        }
+        internal bool LoadingSpace(int road,int arrival,Vector3 door,out Vector3 van,out Vector3 heading,int duration=4){
             van=heading=default;
             int dir=Streets.CurbDirection(sim.Tiles,road);
             if(dir<0||railway!=null&&railway.BlocksCurb(road))return false;
             if(lots.TryGetValue(road,out var site)&&(!site.curb||site.bays.Count==0||
-               !Available(site.bays[0],arrival,arrival+4)))return false;
-            var rot=Quaternion.Euler(0,90*dir,0);
+               !Available(site.bays[0],arrival,arrival+duration)))return false;
+            // These bays are cardinal. Avoid a native Euler call on each
+            // visible delivery and keep the curb and road axes identical.
             var center=Pos(road%N,road/N);
-            if(Vector3.Dot(door-center,rot*Vector3.right)<5.9f)return false;
-            van=center+rot*new Vector3(4.8f,Streets.Surface,0);
-            heading=rot*Vector3.forward;
+            var forward=dir switch{0=>Vector3.forward,1=>Vector3.right,2=>Vector3.back,_=>Vector3.left};
+            var right=MappedStreets.Right(forward);
+            if(Vector3.Dot(door-center,right)<5.9f)return false;
+            van=center+right*4.8f+Vector3.up*Streets.Surface;
+            heading=forward;
             return true;
         }
+        static float ClockMinute(float minute)=>minute>=0&&minute<1440?minute:minute-1440*Floor(minute/1440);
         internal static bool Available(ParkingBay bay,float start,float end){
-            // A stay may cross midnight at home or at a night shift.
+            // Include manoeuvres before minute zero or after 1440. Compare
+            // half-open intervals on the same daily clock as overnight stays.
+            if(bay.calendar.Count==0)return true;
+            if(end-start>=1440)return false;
+            start=ClockMinute(start);end=ClockMinute(end);
             bool night=start>end;
             foreach(var prior in bay.calendar){
+                float a=prior.Approach,b=prior.Clear;
+                if(b-a>=1440)return false;
+                a=ClockMinute(a);b=ClockMinute(b);
                 if(night){
-                    if(prior.Approach>prior.Clear || prior.Approach<end || prior.Clear>start)return false;
-                }else if(prior.Approach>prior.Clear){
-                    if(start<prior.Clear || end>prior.Approach)return false;
-                }else if(start<prior.Clear && end>prior.Approach)return false;
+                    if(a>b||a<end||b>start)return false;
+                }else if(a>b){
+                    if(start<b||end>a)return false;
+                }else if(start<b&&end>a)return false;
             }
             return true;
         }

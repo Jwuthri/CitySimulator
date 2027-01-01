@@ -84,10 +84,19 @@ namespace Haven
         // ---- Titles ----------------------------------------------------
         int Default(long flat){
             long address=Flat.Address(flat);
-            if(buildings.TryGetValue(address,out var b)&&b.owner!=0)return b.owner;
-            if(Geo.Hash((uint)(address^(address>>32))^0x51u)%100<13)return Authority;
-            uint f=Flat.Hash(flat);
-            return f%100<12?Institutions-(int)((f>>8)%3):f%100<24?-1-(int)((f>>10)%Companies):HousingMarket.Freeholder(address);
+            buildings.TryGetValue(address,out var b);
+            if(b.owner!=0)return b.owner;
+            if(PublicBuilding(address))return Authority;
+            return PrivateOwner(Flat.Hash(flat),HousingMarket.Freeholder(address));
+        }
+        static bool PublicBuilding(long address)=>Geo.Hash((uint)(address^(address>>32))^0x51u)%100<13;
+        static int DefaultOwner(int owner,bool authority,uint f,int freeholder){
+            if(owner!=0)return owner;
+            if(authority)return Authority;
+            return PrivateOwner(f,freeholder);
+        }
+        static int PrivateOwner(uint f,int freeholder){
+            return f%100<12?Institutions-(int)((f>>8)%3):f%100<24?-1-(int)((f>>10)%Companies):freeholder;
         }
         // The title holder, ignoring an owner-occupier's household record.
         internal int Landlord(long flat)=>titles.TryGetValue(flat,out var t)?t.owner:Default(flat);

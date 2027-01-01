@@ -51,6 +51,14 @@ namespace Haven {
             Road(61,59,61,64);Road(57,64,60,64);
             var left=TraceFace(seed,out _);var right=TraceFace(Index(59,60),out _);
             Check(left!=null&&right!=null&&!left.land.Overlaps(right.land),"144 independent neighbours");
+            // A physically open street can still have a continuous chain of road cells.
+            int slit=Index(50,64);var originalRoad=tiles[slit];
+            tiles[slit].curveA=tiles[slit].curveC=Index(49,64);tiles[slit].curveB=Index(51,64);
+            tiles[slit].curveFrom=.48f;tiles[slit].curveTo=.52f;tiles[slit].corridor=6;
+            Check(TraceFace(seed,out _)==null&&faceBreak!=default,"152 broken curb");
+            tiles[slit]=originalRoad;tiles[slit].corridor=6;tiles[slit].design=Catalog.Pedestrian;
+            Check(TraceFace(seed,out _)!=null,"152 pedestrian edge");
+            tiles[slit]=originalRoad;
             int deck=Index(50,60);tiles[deck].spanRoot=Index(50,58)+1;
             Check(TraceFace(seed,out _)?.land.Contains(deck)==true,"144 deck does not split land");tiles[deck].spanRoot=0;
             int shop=Index(47,59);tiles[shop]=new Tile{kind=Kind.Shops,level=1,design=1};sim.Refresh();
@@ -83,6 +91,13 @@ namespace Haven {
                 // Independently vary lending and cost coverage in an isolated
                 // developer quote. Neither observation writes to the parcel book.
                 var model=reviewTiles[0];var builder=new Builders{Rate=400};
+                var applicant=model;applicant.connected=applicant.power=applicant.water=true;
+                applicant.income=0;applicant.rules.bands=0;
+                var grid=new Haven.Network{Generation=100,Supply=100};int capacity=CitySim.OpeningSize(applicant);
+                var pool=new ZoneDemand{Homes=new Unity.Mathematics.int3(capacity,0,0)};
+                int room=pool.Reserve(applicant,10,false),second=pool.Reserve(applicant,11,false);
+                Check(room==capacity&&second==0&&CitySim.CheckPermit(applicant,3,grid,54,second,Permit.Ready)==Permit.Size,
+                    "154 one opening cannot be promised twice");
                 var pending=new BlockSale{deferred=new[]{new DeferredTitle{plan=model},new DeferredTitle{plan=model}}};
                 bool Observe(){
                     builder.Social=0;
@@ -93,6 +108,9 @@ namespace Haven {
                 }
                 Check(!Observe()&&pending.lastOffers[0]==(int)Permit.Credit,"148 legacy comparison silent");
                 builder.Credit=10000000;
+                var narrow=model;narrow.rules.minFloors=1;
+                Check(builder.Ask(narrow,10,default,default,default,out int low)==Permit.Costs&&
+                    builder.Ask(model,10,default,default,default,out int prior)==Permit.Costs&&low==prior,"154 shrinking does not fix costs");
                 Check(Observe()&&!Observe()&&pending.lastOffers[1]==(int)Permit.Costs,"148 recovered credit only once");
                 pinnedLots.Add(RowId(0));pinnedLots.Add(RowId(1));
                 Check(!YardEdit()&&!YardEdit(side:1),"145 pinned neighbours stay fixed");
@@ -146,7 +164,7 @@ namespace Haven {
                     Road(56,45,56,68);Road(43,58,55,58);Road(46,59,46,64);Road(47,64,55,64);
                 }
                 var face=TraceFace(seed,out string problemFace);
-                Check(face!=null,"144 face "+arm+" "+problemFace);
+                Check(face!=null,"144 face "+arm+" "+problemFace+" "+faceBreak);
                 if(face==null)continue;
                 tiles[Index(57,58)]=new Tile{kind=Kind.Parking,level=1,design=1,decks=1,parkingFee=2};
                 tiles[Index(57,53)]=new Tile{kind=Kind.Power,level=1};
@@ -181,7 +199,31 @@ namespace Haven {
                 Check(InsideAll(face),"144 interior doors "+reviewDoors);
                 Aim(arm==1?854:819,988,arm==1?325:286,-10,70);
                 yield return shot("144-Face"+arm);
+                if(arm==1){
+                    Check(InsideAll(face),"152 linked inner curb");
+                    yield return shot("152-Curbs");
+                    int refused=permitList.IndexOf(Permit.Costs);
+                    Check(refused>=0,"154 cost refusal");
+                    if(refused>=0){
+                        rowIndex=refused;ReviewQuote();blockTab=11;
+                        yield return shot("154-Bid");
+                    }
+                }
                 PickTool(0);
+                if(arm==0){
+                    // A separate purchase is discarded before the controlled comparisons.
+                    FillPlan(seed,seed);blockTab=4;
+                    works.waste=Index(39,50);ReviewQuote();
+                    Check(orderQuote.error!=null,"156 disconnected service refused");
+                    works.waste=Index(57,60);ReviewQuote();
+                    Check(orderQuote.error==null&&orderQuote.wasteFull>orderQuote.wasteNow,"156 collection with staff "+orderQuote.error+" "+orderQuote.wasteFull);
+                    works.active=true;ReviewQuote();Aim(852,978,315);yield return shot("156-Services");
+                    int charged=wallet.Money-rowBill-orderQuote.price,site=works.waste;
+                    ApplyRow();Check(!reviewingRow&&tiles[site].kind==Kind.Waste&&wallet.Money==charged,"156 linked yard charged once "+rowError);
+                    for(int day=0;day<90;day++){sim.Step();if(day%15==0)yield return null;}
+                    Check(tiles[site].build==0&&tiles[site].coverage.x>0&&tiles[site].coverage.x<=Catalog.ReadyCapacity(tiles[site]),"156 service delivered "+tiles[site].coverage.x+" units, "+tiles[site].jobs+" staff");
+                    StartBlock(true);
+                }
                 int start=Index(face.lo.x,face.lo.y),end=Index(face.hi.x,face.hi.y);
                 FillPlan(start,end);
                 if(!reviewingRow)continue;
@@ -215,6 +257,12 @@ namespace Haven {
                             SwitchMix();Check(reviewTiles[rowIndex].kind==Kind.Shops&&rowBill==amount&&wallet.Money==basis.cash,"147 no charges");
                             if(mode==4){
                                 Aim(845,976,280);yield return shot("147-Mix"+arm);
+                                if(arm==1){
+                                    Check(mixBase[store].use==Kind.Homes&&reviewTiles[rowIndex].kind==Kind.Shops,"153 shop highlighted");
+                                    yield return shot("153-Plan");
+                                    blockTab=13;yield return shot("157-Outlook");
+                                    Check(wallet.Money==basis.cash,"157 alternatives did not spend");
+                                }
                                 QuoteSchool();blockTab=10;
                                 Check(schoolQuote.site==school+1,"149 reachable school "+schoolReach);
                                 yield return shot("149-School"+arm);
@@ -251,7 +299,25 @@ namespace Haven {
                             tiles[id]=original;
                             // Repeat through the live board on a temporary obstruction.
                             tiles[id]=new Tile{kind=Kind.Park,level=1};CheckDeferred();OpenProjects();accountTab=0;Aim();
-                            yield return shot("148-Changed"+arm);DismissOffers(0);Close();tiles[id]=original;
+                            yield return shot("148-Changed"+arm);
+                            Check(!wallet.rows[0].stageNotice.Contains("$"),"155 lost frontage has no price");
+                            DismissOffers(0);Close();
+                            if(arm==1){
+                                string temp=save+".notice";
+                                tiles[id]=original;WriteSave(temp,SnapshotNow());tiles[id]=new Tile{kind=Kind.Park,level=1};
+                                if(ResumeStage(wallet.rows[0])){
+                                    Aim();yield return shot("155-Review");
+                                    int before=wallet.Money,expected=Catalog.Price(reviewTiles[rowIndex]);
+                                    FirstStage(true);ApplyRow();
+                                    Check(!reviewingRow&&wallet.Money==before-expected&&wallet.rows[0].lots.Length==1&&wallet.rows[0].deferred?.Length==r.deferred.Length-1,"155 selected only, blocked preserved");
+                                    tiles[id]=original;
+                                    string next=temp+".later";WriteSave(next,SnapshotNow());Begin(false,ReadSave(next));Close();SetSpeed(0);File.Delete(next);
+                                    Check(ResumeStage(wallet.rows[0])&&reviewTiles.Count==r.deferred.Length-1,"155 reload and recover");
+                                    if(reviewingRow){FirstStage(true);ApplyRow();Check(wallet.rows[0].parentBlock==wallet.rows[1].number,"155 linked third purchase");}
+                                }else Check(false,"155 resume");
+                                Begin(false,ReadSave(temp));Close();SetSpeed(0);File.Delete(temp);
+                            }
+                            tiles[id]=original;
                             CheckDeferred();DismissOffers(0);Check(wallet.Money==cash,"148 unreserved");
                         }
                     }
@@ -270,6 +336,14 @@ namespace Haven {
                         if(store>=0){
                             visits+=sim.Report(store).Today.Customers;
                             for(int j=0;sim.TryWorker(store,j,out var c);j++)if(!c.Absent&&c.Daytime==store&&c.Travel==TravelMode.Walk)walks++;
+                        }
+                        if(mode==4&&arm==1&&day<=90&&day%30==0){
+                            var row=wallet.rows[0];
+                            Check(row.budget.cashForecast?.Length==3&&wallet.MonthlyAccounts[^1].day==wallet.Day,"157 close "+day+" actual "+wallet.Money+" vs "+row.budget.cashForecast?[day/30-1]);
+                            if(day==90){
+                                OpenProjects();streetFocus=false;accountTab=3;blockPage=0;compareCloses=true;
+                                Aim(843,965,228);yield return shot("157-Closes");compareCloses=false;Close();
+                            }
                         }
                         if(day!=30&&day!=90&&day!=360&&day!=720)continue;
                         int lots=0,occupied=0,front=0,homes=0,jobs=0,families=0,enrolled=0,present=0;
@@ -292,7 +366,13 @@ namespace Haven {
                         Check(gap==0&&wallet.Day==basis.day+day,$"150 {arm}/{mode} day {day} residual {gap}");
                         if(mode==4&&(day==30||day==720)){
                             OpenProjects();streetFocus=false;accountTab=4;blockPage=0;Aim(843,965,228);
-                            yield return shot($"149-Day{day}-{arm}");accountTab=3;yield return shot($"150-Day{day}-{arm}");Close();
+                            yield return shot($"149-Day{day}-{arm}");accountTab=3;yield return shot($"150-Day{day}-{arm}");
+                            if(arm==1&&day==720){
+                                Check(m.day==wallet.Day&&wallet.Day-wallet.rows[0].day==720&&basis.Unexplained(wallet)==0,"151 close "+m.day+" net "+(m.paid-m.service));
+                                yield return shot("151-Accounts");
+                            }
+                            Close();
+                            if(arm==1){Aim(845,976,280);yield return shot("153-Day"+day);}
                         }
                     }
                 }

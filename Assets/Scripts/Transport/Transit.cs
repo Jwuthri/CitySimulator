@@ -144,6 +144,14 @@ namespace Haven
                             (minute-ride.start)/(ride.queue-ride.start));
                         dx=(start%N+(end%N-start%N)*u)*Size-focus.x;
                         dz=(start/N+(end/N-start/N)*u)*Size-focus.y;
+                        // Reserve close candidate priority for real ticket
+                        // holders in the first or last 20 seconds at the stairs.
+                        float since=last?minute-ride.clear:ride.queue-minute;
+                        if(ride.network>=Passengers.M&&ride.network<Passengers.R&&since>=0&&since<.33334f&&
+                           dx*dx+dz*dz<80*80){
+                            float priority=math.lerp(.53f,1f,since*3f);
+                            dx*=priority;dz*=priority;
+                        }
                     }
                 }
                 int band=Band(dx,dz);
@@ -189,7 +197,7 @@ namespace Haven
         public const int Limit=3;
         internal int board,alight;
         internal Ticket ride;
-        internal Vector3 door,platform,landing,queueStep;
+        internal Vector3 door,platform,landing,queueStep,shelter;
         internal Color32 color;
     }
 
@@ -336,9 +344,15 @@ namespace Haven
                     ref var leg=ref rides[i];
                     leg.door=riders.Pose(leg.ride,leg.ride.aboard).door;
                     leg.platform=riders.Platform(leg.ride,false);
-                    leg.queueStep=Vector3.zero;
+                    leg.shelter=leg.queueStep=Vector3.zero;
                     if(leg.ride.network<Passengers.M && leg.ride.queuePlace%13>0){
                         var bus=riders.Pose(leg.ride,leg.ride.aboard);
+                        if(leg.ride.queuePlace>=3&&leg.ride.queuePlace<=4){
+                            var side=new Vector3(bus.forward.z,0,-bus.forward.x);
+                            var step=side*(.68f*Sign(Vector3.Dot(side,bus.door-bus.center)));
+                            var spot=leg.platform+step;
+                            if(owner.sim.Geometry.Dry(spot)&&owner.sim.Geometry.Check(leg.platform,spot))leg.shelter=step;
+                        }
                         float ahead=Vector3.Dot(leg.door-leg.platform,bus.forward);
                         var end=leg.platform+bus.forward*Clamp(ahead,-.66f,.66f);
                         if(owner.sim.Geometry.Dry(end)&&owner.sim.Geometry.Check(leg.platform,end))
@@ -564,8 +578,11 @@ namespace Haven
                     Ambulance=c.Visit.Emergency && minute<c.StartMinute,
                     Model=c.Visit.Emergency&&minute<c.StartMinute?6:!c.SchoolDrive(outing)&&c.Travel==TravelMode.Taxi?4:StreetVehicles.PrivateModel(id,c.IncomeTier),
                     Tile=Index(Clamp(RoundToInt(p.x/Size),0,N-1),Clamp(RoundToInt(p.z/Size),0,N-1)),
+                    StationDistance=!booked?0:phase==RidePhase.LastWalk?d-meters[alight]:
+                        phase==RidePhase.ToStop?meters[board]-d:0,
                     Phase=phase,Network=booked?ticket.network:-1,SeatNumber=booked?ticket.seat+1:0,
                     VehicleIndex=booked?ticket.vehicle:-1,Load=riding?riders.lines[ticket.network].load[ticket.vehicle]:fare.Number>0&&minute>=fare.Pickup?1:0,
+                    ShelterOffset=phase==RidePhase.Waiting?leg.shelter*SmoothStep(0,1,Min(rideMinute-ticket.queue,ticket.doors-rideMinute)*36):default,
                     Position=p,Forward=dir.normalized,Speed=speed,ResumeMinute=resumeMinute,RouteMeter=d
                 };
                 if(family){
@@ -764,7 +781,7 @@ namespace Haven
             // Fill a larger street view faster when there is headroom, but
             // never extend the route planning time slice to meet the quota.
             int searches=budget>BaseCapacity&&frameCost<.021f?32:18;
-            double due=Time.realtimeSinceStartupAsDouble+.0016;
+            double due=CityRendering.Replay?double.PositiveInfinity:Time.realtimeSinceStartupAsDouble+.0016;
             for(int k=0;k<searches&&cursor<requested;k++){
                 if(!sim.TravelPlan(want[cursor++],out var c,out var slot)||!StreetTrip(ref c,hour,out _,out var to,out _,out var visit))continue;
                 while(free<Capacity&&pool[free].id!=0)free++;
@@ -804,6 +821,8 @@ namespace Haven
             if(actor.FireRun&&EngineOnSite(out var engine)&&actor.orderId==engine.orderId){
                 actor=engine;return true;
             }
+            if(actor.Through&&(actor.Activity is StreetActivity.MovingVan or StreetActivity.Removal or StreetActivity.FoodTruck))
+                return FindRemoval(ref actor);
             if(actor.Through){
                 if(!PhysicalPose(actor.Id,out var car))return false;
                 actor=car;return true;
@@ -818,7 +837,9 @@ namespace Haven
         {
             chosen=default;float best=float.MaxValue;
             if(kind!=StreetKind.Driver&&kind!=StreetKind.Walker)return false;
-            foreach(var j in pool){
+            // When the nearby pool is dormant an explicit tour still
+            // searches current trips using the full schedule below.
+            if(scannedHour>=0)foreach(var j in pool){
                 if(j.id==0||j.id==skip||!j.Sample(sim,hour,out var a,out _)||a.Kind!=kind||a.AtEntrance)continue;
                 float score=(a.Position-focus).sqrMagnitude+(a.Speed<.03f?1e9f:0);
                 if(score<best){best=score;chosen=a;}
@@ -866,7 +887,7 @@ namespace Haven
                visibleLastFrame.TryGetValue(a.Id,out var prev) && prev.kind==a.Kind &&
                (prev.position-a.Position).sqrMagnitude<Size*Size){
                 Submit(a,gait,priority,false);
-            }else if(a.Kind!=StreetKind.Passenger && !a.AtEntrance)
+            }else if(a.Kind!=StreetKind.Passenger && !a.AtEntrance && arrivalCount<arrivals.Length)
                 arrivals[arrivalCount++]=new Other{actor=a,gait=gait};
         }
 
@@ -914,7 +935,7 @@ namespace Haven
 
         void Submit(StreetActor a,float gait,bool priority,bool entering)
         {
-            if(a.Kind==StreetKind.Passenger || (!priority && a.AtEntrance)||a.Bay>0&&a.Position.y< -1.8f)return;
+            if(occupancy>=DrawCapacity||a.Kind==StreetKind.Passenger || (!priority && a.AtEntrance)||a.Bay>0&&a.Position.y< -1.8f)return;
             if(a.Activity==StreetActivity.Escort&&!a.Bicycle&&!a.Returning&&!a.GardenStop){
                 var offset=new Vector3(a.Forward.z,0,-a.Forward.x)*.88f;
                 var side=a.Position+offset;
@@ -922,10 +943,12 @@ namespace Haven
                 if(sim.Geometry.Dry(side)&&sim.Geometry.Check(a.Position,side))a.Position=side;
             }
             bool walk=a.Person;
+            bool serviceHand=walk&&a.Home<0&&(a.Activity is StreetActivity.Receiving or StreetActivity.Refit or StreetActivity.Removal);
             if(walk&&curbEngine.FireRun)a.Position=BypassEngine(a);
             // Distant traffic and newly sampled arrivals can skip the local
             // queue simulation on a clock jump. Reserve the same footprint.
-            if(!walk&&(entering||!LocalTraffic||a.Kind==StreetKind.Parked)&&InLoadingArea(a))return;
+            if(!walk&&(entering||!LocalTraffic||a.Kind==StreetKind.Parked)&&
+               (InLoadingArea(a)||curbCount>0&&!a.FireRun&&!a.Ambulance&&IntersectsStop(a)))return;
             Vector3 pos=a.Position;
             float sq=(eye-pos).sqrMagnitude;
             float reach=RealRegion.Active ? (walk?780:1900) : (walk?360:1100);
@@ -951,6 +974,13 @@ namespace Haven
             if(platform && a.Network!=Cutaway)return;
             // Use ordinary traffic spacing while drivers search or manoeuvre.
             // A stationary car always remains visible in its assigned stall.
+            if(walk&&a.Phase==RidePhase.Waiting&&Rain>.12f&&a.ShelterOffset.sqrMagnitude>.0001f){
+                var shift=a.ShelterOffset*InverseLerp(.12f,.54f,Rain);
+                if(!Blocked(pos+shift,false,entering)){
+                    a.Position=pos+=shift;
+                    if(shift.sqrMagnitude>.17f)Sheltered++;
+                }else a.ShelterOffset=default;
+            }
             if(walk&&!platform&&!priority&&sq<44*44&&(occupancy>0||neighbourCount>0)){
                 PassingSpace(ref a);pos=a.Position;
             }
@@ -958,7 +988,9 @@ namespace Haven
             int model=a.Model;
             // Match the baked length of two steps to the size of the figure.
             if(walk)gait/=StreetPeople.StrideScale(a.Style);
-            float detailSq=sq*StreetModels.DistanceFactor/(walk?SceneDetail.Crowds*SceneDetail.Crowds:1);
+            float crowdFactor=walk&&!a.Bicycle&&!priority&&!platform?
+                StreetDetailBudget.CrowdDistance(sq,StreetQuality,a.Id):1;
+            float detailSq=sq*StreetModels.DistanceFactor*crowdFactor/(walk?SceneDetail.Crowds*SceneDetail.Crowds:1);
             if(walk&&!platform&&!a.Bicycle&&a.Style!=6&&a.Id>0&&propBudget>0&&sq<54*54&&detailSq<60*60&&
                !a.AtEntrance&&Rain<.17f&&(a.Phase==RidePhase.Waiting&&a.Activity==StreetActivity.None||a.Activity==StreetActivity.ClinicQueue||a.Activity==StreetActivity.FoodQueue||
                a.Activity==StreetActivity.Park&&a.GardenStop&&!a.GardenSeat)){
@@ -995,6 +1027,12 @@ namespace Haven
                 m.m00*=size;m.m02*=size;m.m11=size;m.m20*=size;m.m22*=size;
             }
             m.m03=pos.x;m.m13=pos.y;m.m23=pos.z;
+            // Vary the stride length, keeping feet, handheld props and both
+            // levels of detail on the same distance clock.
+            if(walk&&!a.Bicycle&&a.Id>0&&a.Activity!=StreetActivity.Running&&a.Partner==0){
+                float stride=a.Style==6?1.155f:a.Style==7?1.09f:.958f;
+                gait*=stride+(Geo.Hash((uint)a.Id+135u)&31)*.0027f;
+            }
             int cycle=walk && (a.Phase!=RidePhase.Waiting||a.Speed>.05f) && !a.AtEntrance && a.Hold==TrafficHold.None?(int)(gait*6)%48:-1;
             Vector4 motion=walk?StreetModels.Stride(cycle):Vector4.zero;
             if(model==TransitModels.Fire||model==TransitModels.Ambulance){
@@ -1026,7 +1064,7 @@ namespace Haven
                 a.Response==ResponseKind.None&&sq<24*24&&eye.y-pos.y<9)VehicleSeats(a,cabinPose);
             if(!walk&&a.DoorFraction!=0&&detailSq<47*47)
                 motion=a.Boot?new Vector4(Cos(Abs(a.DoorFraction)*1.1f),Sin(Abs(a.DoorFraction)*1.1f),0,7):
-                    a.Freight?new Vector4(a.DoorFraction,0,0,4):CarDoors.Motion(a.DoorFraction,
+                    (a.Freight||a.Activity is StreetActivity.Removal or StreetActivity.Refit)?new Vector4(a.DoorFraction,0,0,4):CarDoors.Motion(a.DoorFraction,
                         a.RearDoor&&CarDoors.Rear(fleet>=0?fleet:a.Model,fleet>=0));
             if(a.Stroller&&walk&&!platform&&detailSq<94*94){
                 model=TransitModels.PersonDetail+a.Style*StreetPeople.WalkFrames;
@@ -1123,9 +1161,10 @@ namespace Haven
                 m*=Matrix4x4.Rotate(Quaternion.AngleAxis(-a.Lean*Rad2Deg*SmoothStep(0,1,Clamp01(a.Speed/1.5f)),Vector3.forward));
             }
             if(a.Activity==StreetActivity.Running&&a.Speed>2&&cycle>=0)motion.w=1;
-            if(walk&&!a.Bicycle&&a.Id>0){
+            if(walk&&!a.Bicycle&&(a.Id>0||serviceHand)){
                 bool female=a.Style is 1 or 2 or 5;
                 int uniform=a.Activity switch{
+                    StreetActivity.Refit=>female?78:77,
                     StreetActivity.Construction when a.GardenStop=>female?78:77,
                     StreetActivity.Sanitation or StreetActivity.Sweeping=>79,
                     StreetActivity.Serving or StreetActivity.TakingOrder or StreetActivity.Clearing when female=>80,
@@ -1134,6 +1173,9 @@ namespace Haven
                     _=>0
                 };
                 motion=StreetModels.OnShift(motion,a.Id,uniform);
+                if(sq<29*29&&a.Id>0&&a.Style!=6&&a.Home>=0&&a.Slot>=0&&
+                   sim.TryResident(a.Home,a.Slot,out var wearer)&&wearer.Id==a.Id)
+                    motion.w+=StreetModels.Maturity(wearer.Age);
             }
             if(a.Special!=0||a.CargoCycle){
                 int special=a.CargoCycle?3:a.Special-1;
@@ -1155,8 +1197,8 @@ namespace Haven
             }else if(platform){
                 platformCrowd[model]??=new Matrix4x4[Capacity+1];
                 platformCrowd[model][platformCounts[model]++]=m;
-            }else if(walk&&!a.Bicycle&&a.Id>0&&model>=TransitModels.PersonDetail&&
-                     sq*StreetModels.DistanceFactor<94*94&&counts[TransitModels.Riders+a.Style]<DrawCapacity){
+            }else if(walk&&!a.Bicycle&&(a.Id>0||serviceHand)&&model>=TransitModels.PersonDetail&&
+                     sq*StreetModels.DistanceFactor*crowdFactor<94*94&&counts[TransitModels.Riders+a.Style]<DrawCapacity){
                 // This batch survives indirect culling of the distant crowd.
                 Extra(TransitModels.Riders+a.Style,m,motion);
             }else{
@@ -1184,7 +1226,7 @@ namespace Haven
                 if(actorDispatch!=null && a.Kind!=StreetKind.Parked && !a.Urgent && !a.Bicycle){
                     int style=walk?8+a.Style:a.Model;
                     int proxy=walk?TransitModels.Pedestrian+2*a.Style+((int)(gait*.25f)&1):a.Model;
-                    actorDispatch.Add(m,style,proxy,motion,a.Id,walk);
+                    actorDispatch.Add(m,style,proxy,motion,a.Id,walk,crowdFactor);
                 }
             }
             if(a.Outing&&a.Activity==StreetActivity.None&&walk&&!a.Shopping&&!a.GardenStop&&!a.Bicycle&&a.Style!=6&&a.Id>0&&HashDog(a.Id))
@@ -1216,20 +1258,29 @@ namespace Haven
             int desired=close?BaseCapacity+RoundToInt((Capacity-BaseCapacity)*InverseLerp(.032f,.018f,frameCost)):BaseCapacity;
             bool resize=Abs(desired-budget)>=48||desired==BaseCapacity&&budget!=BaseCapacity;
             float moved=(target-center).sqrMagnitude;
-            if(scannedHour<0||Abs(scannedHour-hour)>.12f||Cutaway!=lastCutaway||
+            // Only the nearby render pool uses these polylines. Submit
+            // rejects even the longest-range Paris cars beyond 1,900 m.
+            // Start preparing well before they enter range. Keep timetable,
+            // day indexing, fleet, parking and local physics on their usual
+            // paths, including when following a traveller or viewing a line.
+            bool overview=!CityRendering.PriorOverview&&eye.y>5000&&
+                !LocalTraffic&&Cutaway<0&&selected==0&&RealRegion.Active&&RealRegion.Current.world==5;
+            if(overview)scannedHour=-1;
+            else if(scannedHour<0||Abs(scannedHour-hour)>.12f||Cutaway!=lastCutaway||
                Time.unscaledTime>=nextScan&&(resize||Abs(scannedHour-hour)>.003f||moved>(close?576:1600))){
                 if(resize)budget=desired;
                 Nearby(target);
             }
-            Prepare();
+            if(!overview)Prepare();
             GeometryUtility.CalculateFrustumPlanes(camera,planes);
-            poolCount=contactCount=sprayCount=0;
+            Sheltered=poolCount=contactCount=sprayCount=0;
             lampsOn=Rain>.35f || Shader.GetGlobalFloat("_Night")>.01f || Shader.GetGlobalFloat("_Dusk")>.01f;
             if(actorDispatch!=null)actorDispatch.count=0;
             Array.Clear(counts,0,counts.Length);Array.Clear(platformCounts,0,counts.Length);occupied.Clear();occupancy=0;trackedDepth=0;
             arrivalCount=0;
             EngineOnSite(out curbEngine);
             PrepareMedicalStops();
+            PrepareStops(target,routes,selected);
             if(LocalTraffic)TrafficFrame(camera,target,selected,routes);
             else{
                 if(curbEngine.FireRun)Submit(curbEngine,0,true,false);
@@ -1240,14 +1291,15 @@ namespace Haven
                 // to street scale. No actor, light or clock is advanced here.
                 if((target-eye).sqrMagnitude<720*720 && passengers!=null){
                     var signals=passengers.RoadSignals;
-                    double until=Time.realtimeSinceStartupAsDouble+.00125;
+                    double until=CityRendering.Replay?double.PositiveInfinity:Time.realtimeSinceStartupAsDouble+.00125;
                     foreach(var j in pool)
                         if(j.PrepareStops(signals)&&Time.realtimeSinceStartupAsDouble>=until)break;
                 }
                 if(selected>0&&sim.Traveler(selected,out var c)&&SampleAt(c,hour,routes,out var actor,out float gait))
                     Draw(actor,gait,true);
-                foreach(var j in pool)
+                if(!overview)foreach(var j in pool)
                     if(j.id!=0&&j.id!=selected&&j.Sample(sim,hour,out var a,out float step))Draw(a,step,false);
+                DrawScheduledRemovals(selected);
                 AdmitArrivals();
             }
             activeShops=0;
@@ -1268,6 +1320,7 @@ namespace Haven
                 Shader.SetGlobalVectorArray(glowPositions,shopLights);
                 Shader.SetGlobalVectorArray(glowNormals,shopNormals);
             }
+            StreetPrints(camera);
             PublishBrushes();
             ShowProps(camera);
             SubmitActors(camera);
@@ -1373,6 +1426,8 @@ namespace Haven
         public void Dispose()
         {
             CompleteStreetIndex();
+            prints?.Dispose();SnowPrints.Hide();
+            rainStreets?.Dispose();gauge?.Dispose();
             Shader.SetGlobalInteger(glowCount,0);
             Shader.SetGlobalInteger(sweepCount,0);
             Shader.SetGlobalVector(roomArea,Vector4.zero);

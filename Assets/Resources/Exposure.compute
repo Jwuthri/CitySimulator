@@ -1,0 +1,34 @@
+// The same 7x7 kernel and row-major address order as StreetNetworks.
+// Gather into one output per thread. No atomics, splats or changing weights.
+#pragma kernel Exposure
+StructuredBuffer<int> _Samples;
+RWTexture2D<float4> _Field;
+int _Size;
+float4 _Weights[3],_Scale[5];
+
+[numthreads(8,8,1)]
+void Exposure(uint3 id:SV_DispatchThreadID)
+{
+    int2 p=id.xy;
+    if(any(p>=_Size))return;
+    float sum=0,weight=0;
+    [loop] for(int dz=-3;dz<=3;dz++){
+        int z=p.y+dz;
+        if(z<0||z>=_Size)continue;
+        [unroll] for(int dx=-3;dx<=3;dx++){
+            int x=p.x+dx,d=dx*dx+dz*dz;
+            if(d>=12||x<0||x>=_Size)continue;
+            int sampleValue=_Samples[x+z*_Size];
+            if(sampleValue<0)continue;
+            float w=_Weights[d>>2][d&3];
+            sum+=w*sampleValue;
+            weight+=w;
+        }
+    }
+    if(weight<=0){_Field[p]=0;return;}
+    float f=clamp(sum/weight*.05-.5,0.,4.);
+    int k=(int)f;
+    float3 baseColor=_Scale[k].rgb;
+    float3 rgb=floor(baseColor+(_Scale[min(k+1,4)].rgb-baseColor)*(f-k));
+    _Field[p]=float4(rgb,round(209*saturate(weight*3)))/255.;
+}

@@ -123,13 +123,14 @@ namespace Haven {
                     }
                 }
             }
+            QuoteWaste(o);
         }
         void WorksForecast(float x,float y){
             Txt(R(x,y,300,23),$"Power {pAfter:+#;-#;0}   ·   Water {wAfter:+#;-#;0}   after build",13,pAfter<0||wAfter<0?ErrorInk:TypeInk,true);
             Txt(R(x,y+25,300,23),$"Eligible   {likelyStarts} now   /   {committedCount} funded   /   {afterCount} with works",13,AccentInk,true);
             string reason=QuotePermit(rowIndex) switch{
                 Permit.Review=>"2-day review",Permit.Size=>"Too large",Permit.Both=>"No utilities",_=>Short(QuotePermit(rowIndex))};
-            Txt(R(x,y+50,300,23),$"Lot {rowIndex+1} · {reason}   ·   Works {orderQuote.delay} days",13,TypeInk);
+            Txt(R(x,y+46,300,22),$"Lot {rowIndex+1} · {reason}   ·   Staffed {Money(orderQuote.monthly+orderQuote.extraStaff)}/mo",13,TypeInk);
         }
     }
 }

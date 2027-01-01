@@ -34,6 +34,7 @@ namespace Haven
             internal const int Width=N*4;
             const int BlockSize=8, PaletteSize=Width/BlockSize+1;
             const float Top=-.035f;
+            readonly RealRegion region;
             readonly short[] field=new short[Width*Width];
             readonly Color32[] stone=new Color32[PaletteSize*PaletteSize];
             readonly Geo g=new Geo();
@@ -42,6 +43,7 @@ namespace Haven
 
             public RegionalBanks(RealRegion data,Texture2D coast,int[] wet,bool paved)
             {
+                region=data;
                 const int w=Width;
                 byte[] source=data.CoastField;
                 var horizontal=new short[field.Length];
@@ -148,8 +150,9 @@ namespace Haven
             void Pavement(int x,int z,int right,int top)
             {
                 var a=Point(x,z);var b=Point(x,top);var c=Point(right,top);var d=Point(right,z);
-                if(earth.grades.Count>0){
-                    bool edit=false;
+                bool cut=region.AtCut((a+c)*.5f);
+                if(cut||earth.grades.Count>0){
+                    bool edit=cut;
                     for(int j=z/4;j<=top/4&&!edit;j++)
                     for(int i=x/4;i<=right/4;i++)if(earth.grades.ContainsKey(Index(i,j))){edit=true;break;}
                     if(edit){

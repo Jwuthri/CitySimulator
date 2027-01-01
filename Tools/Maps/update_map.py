@@ -38,7 +38,7 @@ def survey(work,out,seed):
         for x,y in regions.config(5)[3]:
             regions.path(x,y).symlink_to((street.source/f"{x}-{y}.pbf").absolute())
         stats=central.convert(5)
-        if stats["buildings"]<20000 or stats["roadLines"]<1000:
+        if stats["buildings"]<20000 or stats["roadLines"]<1000 or stats["tunnelLines"]<1:
             raise ValueError("Incomplete central survey")
         # live_seine initialises from the new 5.city on import.
         import live_seine

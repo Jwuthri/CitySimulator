@@ -6,17 +6,19 @@ SubShader {
         ZWrite Off Cull Off
         Offset -1,-1
         CGPROGRAM
+        #pragma target 3.0
         #pragma vertex vert
         #pragma fragment frag
         #pragma multi_compile_instancing
         #include "UnityCG.cginc"
+        #include "LiveRelief.cginc"
         float4 _CityWeather;
         float _Night,_Dusk,_DataLayer,_TransitPlan;
         struct app { float4 vertex:POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
         struct vary { float4 pos:SV_POSITION; float3 local:TEXCOORD0; };
         vary vert(app v){
             UNITY_SETUP_INSTANCE_ID(v);
-            vary o;o.pos=UnityObjectToClipPos(v.vertex);
+            vary o;o.pos=liveClip(mul(unity_ObjectToWorld,v.vertex).xyz);
             o.local=float3(v.vertex.xz,unity_ObjectToWorld._m11<.2?0:.66);
             return o;
         }

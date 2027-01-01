@@ -220,7 +220,21 @@ namespace Haven
             Check(!back.Homeless && back.AgreedRent==810 && back.Savings==590,"return at a rent they can carry");
             var sitting=back;sitting.Deposit=810;
             new HousingJob().Renew(ref back,810,q.Rent);new HousingJob().Renew(ref sitting,810,q.Rent);
-            Check(back.Rent==810 && sitting.Rent==1205,"renewal after lodging");
+            Check(back.Rent==810 && sitting.Rent==810 && sitting.Deposit==810,"cash-poor renewal protects the deposit");
+            sitting.Savings=5000;
+            new HousingJob().Renew(ref sitting,810,q.Rent);
+            Check(sitting.Rent==1205,"ordinary renewal with reserves");
+            var working=new Household{Tenure=2,Workers=1,Unit=1,Income=2400,Tax=200,Essentials=1800,
+                Housing=200,Members=2,Arrears=100};
+            HousingJob.SupportRent(ref working,1600);
+            Check(working.Benefit==340&&working.Income==2740,"working household allowance");
+            HousingJob.SettleAccount(ref working,1600,false);
+            Check(working.Homeless&&working.Arrears==0&&working.Savings==440,"arrears settled before deposit");
+            HousingJob.SettleAccount(ref working,1600,false);
+            Check(!working.Homeless&&working.Rent==740&&working.Savings==240,"working household regained lease");
+            var stable=new Household{Workers=1,Unit=1,Income=5000,Essentials=4800};
+            HousingJob.SupportRent(ref stable,1600);
+            Check(stable.Benefit==0,"allowance stops at income ceiling");
             back=new Household{Tenure=2,Income=1800,Essentials=1200,Housing=200,Members=2,Savings=5000};
             HousingJob.SettleAccount(ref back,q.Rent,false);
             Check(back.Homeless,"no home below 40% of the asking rent");
@@ -237,6 +251,28 @@ namespace Haven
             Check(Choose(HousingChoice.AskFive) && h.MonthsLeft==1 && h.AgreedRent==0,"landlord resists discounts");
             market.Units=125; h.MonthsLeft=0;
             Check(Choose(HousingChoice.AskFive) && h.AgreedRent==1520,"vacancy lever");
+            var highCost=new Household{Unit=1,Members=1,Income=1200,Essentials=1200,Transport=150};
+            HousingJob.SupportRent(ref highCost,2500);
+            Check(highCost.Benefit==1150&&highCost.NetIncome-highCost.Essentials-highCost.Transport==1000,
+                "floor supplement covers only the gap after transport");
+            var capped=new Household{Unit=1,Members=1,Income=1200,Essentials=1200,Transport=900};
+            HousingJob.SupportRent(ref capped,2500);
+            Check(capped.Benefit==1350,"floor supplement cannot cover an unlimited fare");
+            var large=new Household{Members=4,Unit=1,Income=1800,Essentials=1800};
+            HousingJob.SupportRent(ref large,3000);
+            Check(large.Benefit==1200&&large.Income==3000,"large household support cap");
+            var early=new Household{Members=2,Unit=1,Income=2600,Essentials=1700,Housing=1600,
+                Rent=1600,AgreedRent=1600,Deposit=1200,Arrears=600,MonthsLeft=3};
+            var notice=early;notice.Missed=2;
+            Check(!HousingJob.TryPrevention(ref notice,1600)&&notice.Missed==2&&notice.Rent==1600,
+                "prevention cannot reset an existing eviction notice");
+            Check(HousingJob.TryPrevention(ref early,1600)&&early.Rent==750&&early.Arrears==600&&
+                early.Deposit==1200,"affordable lease before default");
+            early.Housing=early.Rent;
+            for(int k=0;k<6;k++)HousingJob.SettleAccount(ref early,1600,false);
+            Check(early.Arrears==0&&early.Missed==0&&early.Savings==300&&early.Paid==750,"prevented default cash flow");
+            early.Essentials=2200;early.Savings=0;
+            Check(!HousingJob.TryPrevention(ref early,1600),"no unfunded rent discount");
             var atRisk=new Household{Unit=1,Members=1,Income=2000,Essentials=1000,Housing=1300,
                 AgreedRent=1300,Rent=1300,Deposit=1300,MonthsLeft=9};
             HousingJob.SettleAccount(ref atRisk,1300,false);
@@ -247,6 +283,12 @@ namespace Haven
             Check(!atRisk.Insecure&&atRisk.Arrears==0&&atRisk.Savings==0,"lease repays arrears");
             atRisk.Missed=1;atRisk.Arrears=6000;
             Check(!HousingJob.TryHardshipLease(ref atRisk,1300),"unsustainable lease rejected");
+            atRisk.Arrears=4800;
+            Check(HousingJob.TryHardshipLease(ref atRisk,1300)&&atRisk.MonthsLeft==12&&atRisk.Rent==600&&
+                atRisk.Arrears==4800,"long repayment plan must preserve principal");
+            atRisk.Housing=atRisk.Rent;
+            for(int k=0;k<12;k++)HousingJob.SettleAccount(ref atRisk,1300,false);
+            Check(atRisk.Arrears==0&&!atRisk.Homeless&&atRisk.Savings==0,"twelve payments settle the balance");
             UnityEngine.Debug.Log("Housing terms checks passed. Leases, purchases, missed bills, foreclosure and rehousing.");
         }
 #endif
@@ -287,7 +329,14 @@ namespace Haven
                     unpriced |= p.Area == 0;
                 }
             }
-            for (int i = 0; i < n; i++) households[i] = State.Accounts[i].Restore();
+            int parts=RestorePartitions(n);
+            void LoadAccounts(int part){
+                var target=households.AsSpan();
+                int first=(int)((long)n*part/parts),end=(int)((long)n*(part+1)/parts);
+                for(int i=first;i<end;i++)target[i]=State.Accounts[i].Restore();
+            }
+            if(parts==1)LoadAccounts(0);
+            else System.Threading.Tasks.Parallel.For(0,parts,LoadAccounts);
             ledgerCount = n;
             if (State.HousingHistory != null)
                 System.Array.Copy(State.HousingHistory, history, math.min(12,State.HousingHistory.Length));
@@ -309,9 +358,8 @@ namespace Haven
         // streets are due for a new measurement. Null in older saves.
         byte[] savedForecast;
 
-        // Loading evaluates the saved day twice, before and after transit is
-        // connected. Both keep the saved prices, jobs and traffic. Any later
-        // refresh is an edit and appraises homes as usual.
+        // Keep saved prices, jobs and traffic through any transit attachment
+        // during loading. A later edit appraises homes as usual.
         void ReopenDay(bool advance)
         {
             bool restored = !propertyQuotes.IsCreated && State.Properties != null, attaching = Attaching;
@@ -458,7 +506,8 @@ namespace Haven
             Book.Capture(snapshot);gridMarket.SaveRecent(snapshot);
             snapshot.RoadTraffic=SaveTraffic();
             snapshot.Accounts=new HouseholdRecord[ledgerCount];
-            for (int j=0;j<ledgerCount;j++) snapshot.Accounts[j]=new HouseholdRecord(households[j]);
+            var source=Ledger;
+            for(int j=0;j<source.Length;j++)snapshot.Accounts[j]=new HouseholdRecord(source[j]);
             int n=0;
             for (int j=0;j<counts[4];j++) if(map[buildings[j]].kind==Kind.Homes)n++;
             snapshot.Properties=new PropertyRecord[n];

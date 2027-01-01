@@ -326,6 +326,10 @@ namespace Haven
                         if(!bridge)
                         {
                             Flat(g,5.85f*s-.055f,-8,5.85f*s+.055f,8,.071f,Curb);
+                            if(tile.design!=1&&!CycleTracks.Active(tile)){
+                                float gutter=s*(Edge-.125f);
+                                Flat(g,gutter-.115f,-8,gutter+.115f,8,Surface+.004f,C(0x49525a));
+                            }
                             if(tile.design!=1&&(seed&3)==(s<0?1u:2u)){
                                 // Inlet flush with the asphalt, inside the kerb.
                                 float u=s*(Edge-.126f);
@@ -434,7 +438,21 @@ namespace Haven
                 g.Box(Edge+.12f,.066f,z,.24f,.03f,1.91f,Curb);
                 Flat(g,Edge+.24f,z-.87f,Edge+.82f,z+.87f,.083f,C(0xc29b54));
                 for(int j=-4;j<5;j++)Flat(g,Edge+.285f,z+j*.185f-.025f,Edge+.78f,z+j*.185f+.025f,.089f,C(0xe5c481));
-                g.Box(Edge+.12f,.111f,side*7.62f,.24f,.142f,.76f,Curb);
+                // Continuous sloping wings join the tactile pad to the
+                // full-height kerb. Keep the stripe and clear width unchanged.
+                for(int end=-1;end<=1;end+=2){
+                    float low=z+end*.955f,high=low+end*.29f;
+                    var l=new Vector3(Edge,.081f,low);
+                    var h=new Vector3(Edge,.182f,high);
+                    var w=Vector3.right*.24f;
+                    if(end>0)g.Quad(l,h,h+w,l+w,Curb);
+                    else g.Quad(h,l,l+w,h+w,Curb);
+                    var baseLow=new Vector3(Edge,.047f,low);
+                    var baseHigh=new Vector3(Edge,.047f,high);
+                    if(end>0)g.Quad(baseLow,baseHigh,h,l,Curb);else g.Quad(baseHigh,baseLow,l,h,Curb);
+                }
+                float remain=8-Abs(z)-1.245f;
+                if(remain>0)g.Box(Edge+.12f,.111f,side*(8-remain*.5f),.24f,.142f,remain,Curb);
             }
             g.yaw=yaw;
         }
@@ -487,6 +505,12 @@ namespace Haven
 
         static void Boulevard(Geo g,uint seed,int drives,byte edge)
         {
+            // Blend planting and street furniture finishes over several
+            // blocks without changing the obstacle or navigation footprint.
+            var point=g.origin;
+            float mix=.5f+.24f*Sin(point.x*.016f+Bay.World)+.24f*Cos(point.z*.019f-point.x*.007f);
+            var lawn=Color32.Lerp(C(0x688454),C(0xa5b278),mix);
+            var enamel=Color32.Lerp(C(0x314940),C(0x775847),mix);
             // Alternate shade trees, small planted beds and lanterns. Keep the
             // inner two metres of pavement free of obstacles for foot traffic.
             float yaw=g.yaw;
@@ -504,7 +528,7 @@ namespace Haven
                 }
                 if(props.bed)
                 {
-                    Flat(g,5.99f,offset-2.36f,7.78f,offset+2.36f,.073f,C(0x91b764));
+                    Flat(g,5.99f,offset-2.36f,7.78f,offset+2.36f,.073f,lawn);
                     if(!g.low&&(k&3)==1){
                         var iron=C(0x394443);
                         for(int rail=-1;rail<=1;rail+=2){
@@ -537,7 +561,7 @@ namespace Haven
                     if(utility)MappedArt.ServiceBox(g,at-Vector3.forward*.72f,Vector3.forward,k);
                     var center=utility?at+Vector3.forward*.45f:at;
                     float span=utility?1.36f:2.26f;
-                    g.Box(center+Vector3.up*.2f,new Vector3(.91f,.4f,span),Metal);
+                    g.Box(center+Vector3.up*.2f,new Vector3(.91f,.4f,span),enamel);
                     g.Box(center+Vector3.up*.405f,new Vector3(.97f,.06f,span+.06f),C(0x515953));
                     MappedArt.HedgeRow(g,center+Vector3.up*.435f,.83f,.62f,span-.09f,k);
                 }

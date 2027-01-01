@@ -34,7 +34,7 @@ namespace Haven
         Mesh guideway,tunnelBase,travellerMark;
         Vector3 lastGuide=new Vector3(999999,0,0);
         int lastLine=-2;
-        readonly MaterialPropertyBlock stride=new();
+        readonly InstanceStream streetBatches=new();
         readonly HashSet<Vector2Int> laid=new();
         internal Vector3 Station(int line,int id){
             var p=region.hubs[id].point;
@@ -209,12 +209,12 @@ namespace Haven
         }
         void Person(Camera cam,StreetModels people,Vector3 p,Vector3 direction,int seed,int frame){
             var model=people.Citizen(seed&7,seed);
-            stride.SetVector("_Stride",StreetModels.Resident(frame,seed));
-            Graphics.DrawMesh(model.near,Matrix4x4.TRS(p,Quaternion.LookRotation(direction),Vector3.one),
-                model.material,0,cam,0,stride);
+            streetBatches.Add(cam,model.near,model.material,Matrix4x4.TRS(p,Quaternion.LookRotation(direction),Vector3.one),
+                StreetModels.Resident(frame,seed));
         }
         internal void Traffic(Camera cam,Material city,StreetModels people,Vector3 center,float time,int track,int walker,Vector3 foot,Vector3 facing,ParisRail rail,bool car,bool indoors,Mesh[] fleet,bool unit){
             Commuters(cam,people,city,fleet,center,time,walker);
+            streetBatches.Flush(cam);
             int sec=(int)time;
             if(runSecond!=sec){
                 running.Clear();runSecond=sec;
@@ -247,7 +247,7 @@ namespace Haven
                     var b=TrainPoint(i,time,pitch*k+pitch*.46f);
                     if((a-b).sqrMagnitude<.2f)continue;
                     var rot=Quaternion.LookRotation(k==-3?a-b:b-a);
-                    Graphics.DrawMesh(Coach(t.line,Abs(k)==3?1:0,tint),(a+b)*.5f+Vector3.up*.23f,rot,city,0,cam);
+                    streetBatches.Add(cam,Coach(t.line,Abs(k)==3?1:0,tint),city,Matrix4x4.TRS((a+b)*.5f+Vector3.up*.23f,rot,Vector3.one));
                 }
                 int j=at;
                 if(j+1<t.calls.Length&&t.Clock(sec)>t.calls[j].dep)j++;
@@ -274,6 +274,7 @@ namespace Haven
                 }
                 Graphics.DrawMesh(travellerMark,foot+Vector3.up*.2f,Quaternion.identity,city,0,cam);
             }
+            streetBatches.Flush(cam);
         }
         void DisposeTrack(){
             lamps?.Dispose();

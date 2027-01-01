@@ -9,9 +9,10 @@ namespace Haven
     // Counter polylines are directed, sometimes offset substantially from
     // the map. Keep unassigned counters visible, but never animate a car
     // along a survey line cutting through buildings in the central grid.
-    internal sealed class ParisFlow : IDisposable
+    internal sealed partial class ParisFlow : IDisposable
     {
         internal CityPulse pulse;
+        StreetFlood flood;
         DistrictLife life=>pulse?.atlas?.life;
         int localVersion=-1;
         float SpeedFor(int e,float pace)=>life?.Pace(e,sensor[e],pace)??Speed(sensor[e])*pace;
@@ -60,7 +61,7 @@ namespace Haven
             internal int point;
             internal readonly List<int> edges=new();
             internal bool scooter;
-            internal float pace;
+            internal float pace,passAt;
         }
         internal ParisFlow(ParisFeeds data,CitySim sim,Passengers passengers,Material material){
             feeds=data;tiles=sim.Tiles;map=MappedStreets.For(RealRegion.Current);
@@ -183,7 +184,7 @@ namespace Haven
         // Expected vehicles on an edge = vehicles/second × crossing time.
         // A cap keeps impossible single-lane densities out of the close view.
         void LocalSources(Vector3 center){
-            life?.parked.Clear();life?.DetailParking(center);sources.Clear();mass=0;anchor=center;
+            life?.parallel.Clear();life?.parked.Clear();parkingMoves.Clear();life?.DetailParking(center);sources.Clear();mass=0;anchor=center;
             float intensity=1;
             if(feeds.volumes!=null){
                 float weight=0,total=0;
@@ -203,18 +204,28 @@ namespace Haven
             for(int a=Max(0,x-25);a<=Min(Grid.N-1,x+25);a++)
             for(int k=map.streets[Grid.Index(a,b)];k>=0;k=map.spans[k].link){
                 ref var span=ref map.spans[k];
-                if(span.path||(span.origin-center).sqrMagnitude>370*370)continue;
+                if(span.path||span.underpass||(span.origin-center).sqrMagnitude>370*370)continue;
                 if((span.origin-center).sqrMagnitude<192*192)life?.Park(k);
                 for(int e=k*2;e<k*2+2;e++){
                     if(!map.CanDrive(e)||life?.Permitted(e)==false)continue;
                     var road=sensor[e];
                     float visitors=1+.38f*(pulse?.Demand(span.origin)??0);
-                    if(!feeds.place.Paris){
+                    // During a storm use the other cities’ local traffic estimate
+                    // on Paris streets with no counter at this hour.
+                    if(!feeds.place.Paris||flood!=null&&sensor[e]?.current.Valid!=true){
                         // Only a road-class and local-time estimate on maps without counters.
                         int h=feeds.local.Hour;
                         bool commute=(int)feeds.local.DayOfWeek is >=1 and <=5&&(h is 7 or 8 or 9 or 16 or 17 or 18);
                         mass+=visitors*intensity*span.length*(life?.Capacity(e)??Clamp(span.half/3,.5f,2))*(life?.Volume(e)??1)*(h<6?.003f:commute?.023f:.012f);
                         sources.Add((e,mass));continue;
+                    }
+                    if(road?.current.Valid!=true){
+                        // An uninstrumented approach may still feed a measured
+                        // bore. Use only its actual directional counter.
+                        for(int j=map.first[e];j>=0;j=map.next[j]){
+                            if(!map.spans[j>>1].underpass||!OpenBore(e,j)||sensor[j]?.current.Valid!=true)continue;
+                            road=sensor[j];break;
+                        }
                     }
                     if(road?.current.Valid!=true||road.Closed||road.current.count==0)continue;
                     mass+=visitors*span.length*Min(.132f,road.current.count/(3600*Max(.5f,SpeedFor(e,1))));
@@ -256,24 +267,62 @@ namespace Haven
             Seed(edge,Max(0,at-12));
         }
         void Seed(int e,float start=-1){
+            if(life?.Obstacle(e)==true||obstructed.Contains(e)||flood!=null&&flood.Depth(e)>=StreetFlood.Closed)return;
             bool selected=start>=0;
             if(start<0)start=map.spans[e>>1].length*(float)rng.NextDouble();
             var car=pool.Count>0?pool.Pop():new Car();
-            car.edges.Clear();car.scooter=false;
+            car.passAt=-100;car.edges.Clear();car.scooter=false;
             int model=life?.Fleet(map.Origin(e),-20000-serial,out car.scooter)??StreetVehicles.PassingModel(-20000-serial);
             car.path.Clear();car.meters.Clear();car.roads.Clear();
-            int back=-1;
-            float length=0;
             float initial=SpeedFor(e,pulse?.roadFactor??1);
-            for(int n=0;n<110&&length<940;n++){
+            float length=BuildPath(car,e,model);
+            if(length<50){pool.Push(car);return;}
+            var actor=new StreetActor{Kind=StreetKind.Driver,Id=-20000-serial,Key=-20000-serial,Home=-1,Slot=-1,Network=-1,
+                Model=model,Speed=initial*.82f};
+            serial++;
+            start=Min(length-10,start);
+            RoadMotion.Sample(car.path,car.meters,start,out actor.Position,out actor.Forward);
+            actor.Tile=MappedStreets.TileAt(actor.Position);
+            car.motor.Start(signals,car.path,car.meters,actor,start);
+            if((!selected&&inbound.Full(car.motor,signals))||!car.motor.Enter(nearby,car.path,car.meters)){pool.Push(car);return;}
+            inbound.Add(car.motor);
+            nearby.Add(car.motor.pose,car.motor.speed);
+            car.point=0;car.pace=.86f+.25f*(float)rng.NextDouble();
+            cars.Add(car);
+        }
+
+        bool OpenBore(int previous,int edge){
+            if(!map.CanDrive(edge)||!map.HasExit(edge))return false;
+            while(true){
+                if(sensor[edge]?.Closed==true||life?.Permitted(edge,previous)==false)return false;
+                if(!map.spans[edge>>1].underpass)return true;
+                previous=edge;edge=map.TunnelExit(edge);
+                if(edge<0)return map.Destination(previous)==MappedStreets.Outlet.Boundary;
+            }
+        }
+        float BuildPath(Car car,int e,int model,int preferred=-1){
+            int back=-1;
+            float length=0,clear=0;
+            for(int n=0;n<110&&length<940||map.spans[e>>1].underpass||length<clear;n++){
                 ref var span=ref map.spans[e>>1];
-                int next=-1;
+                // Commit to a complete through movement. The ordinary
+                // planning horizon must never truncate a car inside a tube.
+                int next=span.underpass?map.TunnelExit(e):-1;
+                if(span.underpass)clear=length+span.length+24;
                 float best=-10;
-                for(int j=map.first[e];j>=0;j=map.next[j]){
+                if(!span.underpass)for(int j=map.first[e];j>=0;j=map.next[j]){
                     if((j>>1)==(e>>1)||!map.CanDrive(j)||sensor[j]?.Closed==true||life?.Permitted(j,e)==false)continue;
                     float dot=Vector3.Dot(map.Dir(e),map.Dir(j));
                     if(dot<-.73f||Abs(map.spans[j>>1].y-span.y)>.25f)continue;
+                    if(map.spans[j>>1].underpass&&(!OpenBore(e,j)||length>=940||n>=110))continue;
+                    float depth=flood?.Depth(j)??0;
+                    if(j==preferred&&depth<StreetFlood.Closed){next=j;break;}
                     float score=dot+(life?.Preference(j,model)??0)+(float)rng.NextDouble()*.97f+(sensor[j]?.current.Valid==true?.65f:0);
+                    // Prefer a dry turn. Keep the only exit in the path so a
+                    // driver can queue at its edge until it drains.
+                    if(life?.Obstacle(j)==true)continue;
+                    if(obstructed.Contains(j))score-=6;
+                    score-=depth>=StreetFlood.Closed?5:depth*9;
                     if(score>best){next=j;best=score;}
                 }
                 int steps=Max(1,CeilToInt(span.length/4));
@@ -289,26 +338,46 @@ namespace Haven
                 if(next<0)break;
                 back=e;e=next;
             }
-            if(length<50){pool.Push(car);return;}
-            var actor=new StreetActor{Kind=StreetKind.Driver,Id=-20000-serial,Key=-20000-serial,Home=-1,Slot=-1,Network=-1,
-                Model=model,Speed=initial*.82f};
-            serial++;
-            start=Min(length-10,start);
-            RoadMotion.Sample(car.path,car.meters,start,out actor.Position,out actor.Forward);
-            actor.Tile=MappedStreets.TileAt(actor.Position);
-            car.motor.Start(signals,car.path,car.meters,actor,start);
-            if((!selected&&inbound.Full(car.motor,signals))||!car.motor.Enter(nearby,car.path,car.meters)){pool.Push(car);return;}
-            inbound.Add(car.motor);
-            nearby.Add(car.motor.pose,car.motor.speed);
-            car.point=0;car.pace=.86f+.25f*(float)rng.NextDouble();
-            cars.Add(car);
+            return length;
         }
-        void Local(Camera cam,StreetModels models,Material material,Vector3 center,float dt,float seconds,bool reset){
+
+        float FloodLimit(Car c,ref float speed){
+            var m=c.motor;
+            float goal=c.meters[^1];
+            float here=flood.Depth(c.edges[c.point]);
+            bool affected=here>=.01f;
+            // Vehicles caught by a rising pool clear it at walking pace.
+            // Those still approaching brake to a stop with room for the nose.
+            if(affected)speed=Min(speed,Lerp(5.4f,1.05f,InverseLerp(.01f,.12f,here)));
+            for(int j=c.point+1;j<c.edges.Count;j++){
+                float ahead=c.meters[j-1]-m.progress;
+                if(ahead>Max(26,m.speed*m.speed/3+6))break;
+                float depth=flood.Depth(c.edges[j]);
+                if(depth<.01f)continue;
+                float room=Max(0,ahead-(c.scooter?1.5f:3.2f));
+                bool closed=depth>=StreetFlood.Closed&&here<StreetFlood.Closed;
+                float target=closed?0:Lerp(5.4f,1.05f,InverseLerp(.01f,.12f,depth));
+                float limit=Sqrt(target*target+3*room);
+                if(limit<speed){speed=limit;affected=true;}
+                if(closed){
+                    goal=Min(goal,m.progress+room);
+                    if(room<.2f&&m.speed<.3f)flood.stopped++;
+                    break;
+                }
+            }
+            if(affected)flood.cars++;
+            if(here>=.01f)flood.Wake(m.pose.Position,m.pose.Forward,m.speed);
+            return goal;
+        }
+
+        bool InsideTunnel(Car c)=>c.edges.Count>0&&map.spans[c.edges[c.point]>>1].underpass;
+        void Local(Camera cam,StreetModels models,Material material,Vector3 center,float dt,float seconds,bool reset,SnowPrints prints){
             if(reset||(center-anchor).sqrMagnitude>45*45)LocalSources(center);
             nearby.Clear();
+            PrepareStreet(center,seconds,reset);
             for(int k=cars.Count-1;k>=0;k--){
                 var c=cars[k];var m=c.motor;
-                if(m.progress>=c.meters[^1]-.05f||m.wait>105||(m.pose.Position-center).sqrMagnitude>416*416){
+                if(m.progress>=c.meters[^1]-.05f||!InsideTunnel(c)&&(m.wait>105||(m.pose.Position-center).sqrMagnitude>416*416)){
                     cars.RemoveAt(k);pool.Push(c);
                 }else nearby.Add(m.pose,m.speed);
             }
@@ -333,7 +402,15 @@ namespace Haven
                 while(c.point+1<c.path.Count&&c.meters[c.point]<m.progress)c.point++;
                 var road=c.roads[c.point];
                 float before=m.progress;
-                if(dt>0)m.Advance(signals,nearby,c.path,c.meters,dt,seconds,Min(c.scooter?5.5f:55,SpeedFor(c.edges[c.point],c.pace*(pulse?.roadFactor??1))),c.meters[^1],tiles);
+                float speed=SpeedFor(c.edges[c.point],c.pace*(pulse?.roadFactor??1));
+                float goal=flood!=null?FloodLimit(c,ref speed):c.meters[^1];
+                if(dt>0){
+                    // Let vehicles already inside clear a newly closed bore.
+                    if(speed<=0&&InsideTunnel(c))speed=4;
+                    Drive(c,ref speed,goal);
+                    m.Advance(signals,nearby,c.path,c.meters,dt,seconds,Min(c.scooter?5.5f:55,speed),goal,tiles,rain:pulse?.exposure??0);
+                    if(goal<c.meters[^1]&&goal-m.progress<.2f)m.pose.Braking=true;
+                }
                 Traveled+=Max(0,m.progress-before);
                 if(m.speed<.3f)queued++;
             }
@@ -343,22 +420,25 @@ namespace Haven
                 int count=0;
                 foreach(var c in cars){
                     var p=c.motor.pose;
-                    if(c.scooter||p.Model!=slot||p.Forward.sqrMagnitude<.01f)continue;
-                    state[count]=CarMotion.State(slot,c.motor.progress,p.Braking);
-                    batch[count++]=Matrix4x4.TRS(p.Position,Quaternion.LookRotation(p.Forward),Vector3.one);
+                    if(c.scooter||p.Model!=slot||p.Forward.sqrMagnitude<.01f||MappedStreets.BehindPortal(p.Position))continue;
+                    prints?.Trace(p.Id,p.Position,p.Forward,false);
+                    state[count]=CarMotion.State(slot,c.motor.progress,p.Braking,p.Steering);
+                    VehicleDetail(c,p,cam,seconds);
+                    batch[count++]=Matrix4x4.TRS(p.Position,Quaternion.LookRotation(p.Forward+Vector3.up*p.Grade),Vector3.one);
                 }
                 if(life!=null)for(int j=slot;j<life.parked.Count&&count<batch.Length;j+=4){
                     if(slot>=4)break;
                     state[count]=CarMotion.State(slot,0,false);
-                    batch[count++]=life.parked[j];
+                    batch[count++]=parkingMoves.TryGetValue(j,out var pose)?pose:life.parked[j];
                 }
+                DrawService(slot,ref count,seconds);
                 if(count>0)models.Actors(draw,TransitModels.CarDetail+slot,batch,count,state);
             }
             int riders=0;
             foreach(var c in cars)if(c.scooter){
                 var p=c.motor.pose;
-                if(p.Forward.sqrMagnitude<.01f)continue;
-                batch[riders++]=Matrix4x4.TRS(p.Position,Quaternion.LookRotation(p.Forward),Vector3.one);
+                if(p.Forward.sqrMagnitude<.01f||MappedStreets.BehindPortal(p.Position))continue;
+                batch[riders++]=Matrix4x4.TRS(p.Position,Quaternion.LookRotation(p.Forward+Vector3.up*p.Grade),Vector3.one);
             }
             if(riders>0){
                 if(!scooterMesh){var geo=new Geo();RoadBicycle.Scooter(geo);scooterMesh=geo.Bake();}
@@ -376,6 +456,7 @@ namespace Haven
                 models.Actors(draw,TransitModels.PersonDetail,batch,riders,state);
             }
             lights.Draw(cam,signals,seconds);
+            FinishStreet(cam,material);
         }
 
         void Overview(Camera cam,float range,Vector3 center,float seconds){
@@ -420,20 +501,24 @@ namespace Haven
             DrawFlow(cam,range);
         }
         static float CounterWidth(float range)=>range>5500?8:range>2200?4.8f:range>850?2.75f:range>320?1.65f:.65f;
-        internal void Draw(Camera cam,StreetModels models,Material material,Vector3 center,float range,float dt,float seconds,bool colors){
+        internal void Draw(Camera cam,StreetModels models,Material material,Vector3 center,float range,float dt,float seconds,bool colors,StreetFlood streetFlood=null,SnowPrints prints=null){
+            if(flood!=streetFlood){
+                anchor=new Vector3(-50000,0,0);
+                flood=streetFlood;
+            }
             bool reset=revision!=feeds.revision||localVersion!=(life?.revision??0);
             localVersion=life?.revision??0;
             float size=CounterWidth(range);
             if(reset||size!=width)Rebuild(size);
             if(reset){
                 // Drop paths through a newly reported closure before rendering.
-                for(int i=cars.Count-1;i>=0;i--)if(cars[i].roads.Exists(a=>a?.Closed==true)||life?.congestion.Count>0&&cars[i].edges.Exists(e=>life.State(e)==6)){
+                for(int i=cars.Count-1;i>=0;i--)if(!InsideTunnel(cars[i])&&(cars[i].roads.Exists(a=>a?.Closed==true)||life?.congestion.Count>0&&cars[i].edges.Exists(e=>life.State(e)==6))){
                     pool.Push(cars[i]);cars.RemoveAt(i);
                 }
                 revision=feeds.revision;
             }
             if(colors)DrawFlow(cam,range);
-            if(range<=850&&!ParisWorld.Outside(center))Local(cam,models,material,center,dt,seconds,reset);
+            if(range<=850&&!ParisWorld.Outside(center))Local(cam,models,material,center,dt,seconds,reset,prints);
             else{
                 if(reset)anchor=new Vector3(-50000,0,0);
                 if(colors)Overview(cam,range,center,seconds);
@@ -442,6 +527,7 @@ namespace Haven
         public void Dispose(){
             if(courierMesh)UnityEngine.Object.Destroy(courierMesh);
             if(scooterMesh)UnityEngine.Object.Destroy(scooterMesh);
+            if(equipment)UnityEngine.Object.Destroy(equipment);
             lights.Dispose();UnityEngine.Object.Destroy(ink);
             UnityEngine.Object.Destroy(overlay);UnityEngine.Object.Destroy(sparks);
         }

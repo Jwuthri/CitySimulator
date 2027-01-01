@@ -287,6 +287,32 @@ namespace Haven
             Check(zone.CanRelet(Kind.Shops,20,30),"normal demand path blocked");
             zone.ReachSeekers=20;zone.ReachOrders=0;
             Check(!zone.CanRelet(Kind.Shops,20,0),"shop without customers");
+            var district=new Network{Population=240,Shops=120};
+            zone.ReachOrders=170;zone.ReachSeekers=25;zone.ReachOpenings=5;
+            Check(!zone.Visited(20)&&zone.RetailRecovery(20,district),"connected sales failed to support a viable local shop");
+            zone.ReachOpenings++;
+            Check(!zone.RetailRecovery(20,district),"claimed another employer's candidates");
+            zone.ReachOpenings--;district.Population--;
+            Check(!zone.RetailRecovery(20,district),"reopened without network orders");
+            district.Population++;zone.ReachOrders=0;
+            Check(!zone.RetailRecovery(20,district),"reopened without nearby buyers");
+            zone.ReachOrders=170;zone.Profit.x=0;
+            Check(!zone.RetailRecovery(20,district),"reopened without local earnings");
+            var mill=new Operations{Kind=Kind.Industry,Capital=801,Demand=40};
+            mill.Crew.Positions=10;mill.Today.Missed=40;
+            Check(CitySim.FactoryBid(mill,-100,false)&&!CitySim.FactoryBid(mill,-100,true),"factory bid in wrong cycle");
+            mill.Payroll=3000;
+            Check(!CitySim.FactoryBid(mill,-100,false),"raise spent the last eight weeks of reserves");
+            mill.Capital=2000;mill.ManualHiring=true;
+            Check(!CitySim.FactoryBid(mill,100,false),"manual hiring overridden");
+            mill.ManualHiring=false;mill.ManualTerms=true;
+            Check(!CitySim.FactoryBid(mill,100,false),"manual pay overridden");
+            mill.ManualTerms=false;mill.Crew.Hired=5;
+            Check(!CitySim.FactoryBid(mill,100,false),"half-filled mill accelerated pay");
+            mill.Crew.Hired=1;mill.WagePremium=20;
+            Check(!CitySim.FactoryBid(mill,100,false),"factory bid above early limit");
+            mill.WagePremium=5;mill.Today.Missed=0;
+            Check(!CitySim.FactoryBid(mill,100,false),"raised without lost orders");
             Debug.Log("Competition and replacement checks passed");
         }
 

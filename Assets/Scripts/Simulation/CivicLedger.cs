@@ -144,11 +144,15 @@ namespace Haven
             TaxBands basis=default;
             long monthlyOutput=0;
             int peakLoss=0;
+            stats.wasteDemand=stats.wasteCapacity=0;
             stats.seekingToday=stats.Listeners=stats.nearRetail=stats.repairedAddress=stats.damagedBuildings=stats.damagedSpace=stats.worstFire=0;
             for (int j = 0; j < Counters[4]; j++)
             {
                 int address = Buildings[j];
                 Tile t = Map[address];
+                // Avoid a second main-thread construction survey to check waste limits.
+                if(t.kind==Kind.Waste)stats.wasteCapacity+=Catalog.ReadyCapacity(t);
+                if(Grid.Zoned(t.kind))stats.wasteDemand+=Catalog.ServiceDemand(t,Kind.Waste);
                 // Fold charter and damage totals into the existing address walk.
                 if(t.condition.damage>0){
                     stats.damagedBuildings++;stats.damagedSpace+=t.condition.unsafeSpace;

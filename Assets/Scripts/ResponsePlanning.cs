@@ -32,17 +32,18 @@ namespace Haven
         static int Shortfall(Tile t,Kind kind)=>Max(0,Catalog.ServiceDemand(t,kind)-t.coverage[kind-Kind.Waste]);
 
         void CompareResponse(int id,Kind kind){
-            if(!Catalog.Response(kind)||id<0||Shortfall(tiles[id],kind)==0)return;
+            if(!Catalog.Response(kind)||id<0||Shortfall(tiles[id],kind)==0&&!(kind==Kind.Waste&&tiles[id].refuse>0))return;
             FollowAlert(id,BuildingIssue.Waste+(kind-Kind.Waste));
             PickTool(0);
             remedyOrigin=layer;
             InspectLot(id);profile=ProfilePage.Summary;
             remedyLot=id;remedyKind=kind;openIssues=null;
-            remedySource=ClosestStation(id,kind);
+            if(kind==Kind.Waste)sim.PickupAt(id,out remedySource);
+            else remedySource=ClosestStation(id,kind);
             fixRevision=-1;
             layer=Layer.Waste+(kind-Kind.Waste);
             RefreshMap();
-            GoToLot(id,238);
+            if(kind!=Kind.Waste)GoToLot(id,238);
         }
         int ClosestStation(int id,Kind kind){
             int best=-1,score=int.MaxValue;
@@ -68,6 +69,7 @@ namespace Haven
             if(!t.connected)return "Needs a road connection";
             if(t.group!=tiles[id].group)return "On a separate road network";
             if(!sim.ServiceRoute(source,id))return "No vehicle route there and back";
+            if(t.kind==Kind.Waste&&Catalog.Landfill(t)&&t.refuse>=Catalog.Storage(t))return "Storage full · divert waste";
             if(!t.power||!t.water)return !t.power?"Restore power to this facility":"Restore water to this facility";
             if(Catalog.Funding(t)==0)return "Reopen the facility in its budget";
             int dx=2*(id%N-source%N+t.west)-t.Width+1,dz=2*(id/N-source/N+t.south)-t.Depth+1;
@@ -91,6 +93,8 @@ namespace Haven
             }
         }
 
+        string yardHiring;
+        readonly System.Collections.Generic.List<Citizen> yardCandidates=new();
         void ResponseOptions(){
             const float x=40,y=123;
             var lot=tiles[remedyLot];
@@ -98,7 +102,7 @@ namespace Haven
             LotCard(R(x-18,y-17,394,remedySource>=0?531:467));
             Txt(R(x,y,306,21),Names[(int)remedyKind].ToUpperInvariant()+"    /    "+Location(remedyLot),12,Gold,true);
             if(Sym(R(x+323,y,34,33),24,"Back to the building")){ReturnToIssue();return;}
-            Txt(R(x,y+28,353,33),gap==0?"This address is covered":$"{gap:N0} units without cover",20,White,true);
+            Txt(R(x,y+28,353,33),remedyKind==Kind.Waste?$"{gap} missed today · {lot.refuse:N0} waiting":gap==0?"This address is covered":$"{gap:N0} units without cover",20,White,true);
             int source=remedySource;
             Fill(R(x,y+75,357,124),Recess,10);
             Txt(R(x+13,y+83,328,23),source<0?"Existing facilities":"Existing facility   /   "+Location(source),14,Pearl,true);
@@ -108,6 +112,21 @@ namespace Haven
                 if(fixRevision!=sim.Revision){
                     fixRevision=sim.Revision;
                     forecastSupply??=new int[Count];
+                    if(remedyKind==Kind.Waste){
+                        sim.Candidates(source,false,yardCandidates);
+                        if(yardCandidates.Count==0)sim.Candidates(source,true,yardCandidates);
+                        if(yardCandidates.Count!=0){
+                            var worker=yardCandidates[0];
+                            var hire=next;hire.jobs++;
+                            var model=new CollectionStudy(sim,N,wallet.Outreach){
+                                candidate=(source,hire,sim.Frontage(source)),transferFrom=worker.Work
+                            };
+                            model.groups.Add(hire.group);model.Collect();
+                            int served=lot.group==hire.group?model.Supply(remedyLot):lot.coverage.x;
+                            string action=worker.Work<0?"Hire":"Transfer";
+                            yardHiring=$"{action} {worker.Name} · {served} here · +{Money(Catalog.Upkeep(hire)-Catalog.Upkeep(next))}/mo";
+                        }else yardHiring=next.jobs>=Catalog.JobCapacity(next)?"No funded vacancy · review budget or site":"No local hire · inspect staff for transfers";
+                    }
                     Tile staffed=next;staffed.jobs=Catalog.JobCapacity(staffed);
                     sim.ProjectCoverage(source,staffed,forecastSupply,wallet.Outreach);
                     staffAfter=lot.group==staffed.group?forecastSupply[remedyLot]:lot.coverage[remedyKind-Kind.Waste];
@@ -149,7 +168,7 @@ namespace Haven
                     Preview();return;
                 }
             }
-            Txt(R(x,y+403,357,24),"Choose a design to test it before building.",13,Muted);
+            Txt(R(x,y+403,357,24),remedyKind==Kind.Waste&&source>=0?yardHiring:"Choose a design to test it before building.",13,Muted);
         }
 
         // Called during Preview(), never on an ordinary repaint.

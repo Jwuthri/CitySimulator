@@ -34,6 +34,7 @@ namespace Haven
             changedPatches.Clear();
             if(cuts==null){
                 cuts=new Texture2D(N,N,TextureFormat.R8,false,true){filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
+                water.DisableKeyword("UNCUT_WATER");
                 cutMask=new byte[Count];water.SetTexture("_Excavation",cuts);
             }
             foreach(int id in ids){
@@ -50,6 +51,14 @@ namespace Haven
                 if(!landPatches.TryGetValue(key,out var mesh))continue;
                 if(banks!=null){banks.Patch(key.x*128,key.y*128,128,mesh);continue;}
                 mesh.GetVertices(patchBuffer);
+                // The first 65x65 vertices are the editable terrain grid.
+                // Re-interpolate the temporary lip after changing the grade.
+                if(surveyPits.ContainsKey(key)){
+                    excavationPatches.Add(key);
+                    int count=(TerrainSteps+1)*(TerrainSteps+1);
+                    patchBuffer.RemoveRange(count,patchBuffer.Count-count);
+                    mesh.SetTriangles(System.Array.Empty<int>(),0,false);
+                }
                 for(int n=0;n<patchBuffer.Count;n++){
                     var v=patchBuffer[n];
                     v.y=EarthField.Natural(v.x/16,v.z/16)+earth.Vertex(RoundToInt(v.x/8),RoundToInt(v.z/8))-.035f;
@@ -73,6 +82,7 @@ namespace Haven
                 mesh.SetVertices(patchBuffer);mesh.SetNormals(patchNormals);mesh.SetColors(patchSoil);
                 mesh.RecalculateBounds();
             }
+            if(excavationPatches.Count!=0)ApplyOpenings();
         }
         HashSet<int> submerged=new(),flooded=new();
         void UpdateVegetation(){

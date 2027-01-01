@@ -10,15 +10,17 @@ namespace Haven
         public StreetActivity Activity;
         public int Partner;
         internal Vector3 PassingShift;
+        internal bool TableService;
         public string ActivityName=>Activity==StreetActivity.Construction&&!GardenStop?(Returning?"Returning from site":"Walking to site"):Activity switch {
             StreetActivity.Escort=>Kind==StreetKind.Driver?(Returning?(Partner>0?"Driving child home":"Returning from drop-off"):Partner>0?"Driving to school":"School pickup"):GardenStop?"School drop-off":Returning?"Returning from school":Bicycle?"Cycling to school together":"Walking child to school",
             StreetActivity.LockingBike=>"At the bike rack",StreetActivity.Validate=>"Validating transit pass",StreetActivity.Coffee=>"Coffee break",StreetActivity.Pupil=>Bicycle?"Cycling with family":"Walking with family",StreetActivity.Ordering=>"Ordering food",StreetActivity.Eating=>"Eating at a café",
             StreetActivity.Paying=>"Paying the bill",StreetActivity.TakingOrder=>"Taking an order",
             StreetActivity.Clearing=>"Settling the bill",StreetActivity.Takeaway=>"Collecting a meal",
             StreetActivity.Serving=>"Serving a meal",StreetActivity.ClinicQueue=>"Waiting for check-in",
+            StreetActivity.FoodTruck=>"Food truck", StreetActivity.MovingVan=>"Moving van", StreetActivity.Removal=>Returning?"Moving out":"Moving in", StreetActivity.Refit=>"Renovation crew",
             StreetActivity.Handshake=>"Shaking hands",StreetActivity.Embrace=>"Sharing a hug",
             StreetActivity.FoodQueue=>"Waiting for takeaway",
-            StreetActivity.Shopping=>"Browsing shops", StreetActivity.Cafe=>"At a café",
+            StreetActivity.Label=>"Reading a label",StreetActivity.Menu=>"Checking prices",StreetActivity.Inspecting=>"Choosing fresh produce",StreetActivity.Shopping=>"Browsing shops", StreetActivity.Cafe=>"At a café",
             StreetActivity.Evacuating=>"Evacuating",StreetActivity.Sheltering=>"Arriving at temporary housing",
             StreetActivity.Listening=>"Listening to performer", StreetActivity.Applauding=>"Applauding",
             StreetActivity.Park=>"Park visit", StreetActivity.School=>"School break",
@@ -37,6 +39,8 @@ namespace Haven
             StreetActivity.Running=>"Park exercise",StreetActivity.Conversation=>"Chatting",
             StreetActivity.WalkingDog=>"Walking the dog",_=>"On foot"
         };
+        public float StationDistance;
+        internal Vector3 ShelterOffset;
         public bool Patrol,FireRun,RearOpen;
         public void FamilyOffset(WalkField field=null){
             // Both partners choose the same formation. Fall into single file
@@ -53,7 +57,7 @@ namespace Haven
                 if(i>0||Stroller)step*=.5f;
             }
         }
-        public bool Stroller,Scooter,Bicycle,Taxi,Ambulance,Outing,Shopping,Returning,GardenSeat,GardenStop;
+        public bool Plow,Stroller,Scooter,Bicycle,Taxi,Ambulance,Outing,Shopping,Returning,GardenSeat,GardenStop;
         public ResponseKind Response;
         public int Incident,ResponseBase,orderId,routeVersion,callDestination;
         public readonly bool Urgent=>Ambulance||!Patrol&&Response!=ResponseKind.None;
@@ -99,7 +103,7 @@ namespace Haven
         public readonly float Height=>Person?(Style==6?1.35f:1.8f):Kind==StreetKind.Train?3.53f:Kind==StreetKind.Bus?3.1f:Kind==StreetKind.Boat?5f:Model>=6?2.32f:1.54f;
         public Vector3 Center=>Position+Vector3.up*(Height*.5f);
         public int Portrait{get{if(Special>0)return 8+ImportedFleet.Count+Special-1;int id=ImportedFleet.Select(this);return id>=0?8+id:Model;}}
-        public string VehicleName=>Special==1?"Motor scooter":Special==2?"Commuter motorcycle":Special==3?"Street sweeper":Response==ResponseKind.Fire?"Fire engine":Response==ResponseKind.Police?"Police cruiser":Ambulance?"Ambulance":Portrait>=8&&Portrait<8+ImportedFleet.Count?ImportedFleet.Names[Portrait-8].Replace('_',' '):StreetVehicles.Name(Model);
+        public string VehicleName=>Special==1?"Motor scooter":Special==2?"Commuter motorcycle":Special==3?(Plow?"Snowplough":"Street sweeper"):Response==ResponseKind.Fire?"Fire engine":Response==ResponseKind.Police?"Police cruiser":Ambulance?"Ambulance":Portrait>=8&&Portrait<8+ImportedFleet.Count?ImportedFleet.Names[Portrait-8].Replace('_',' '):StreetVehicles.Name(Model);
         public string Caption=>Patrol?"Police patrol":Activity!=StreetActivity.None?ActivityName:Collecting?"Waste collection":Response==ResponseKind.Fire?"Fire engine":Response==ResponseKind.Police?"Police cruiser":Freight?"Delivery truck":Scooter?"E-scooter rider":CargoCycle?"Cargo cyclist":Bicycle?"Cyclist":Taxi?"Taxi":Outing?(Shopping?"Shopper":"Park visitor"):Ambulance?"Ambulance":Kind==StreetKind.Walker?"Pedestrian":Kind==StreetKind.Passenger?"Transit rider":
             Kind==StreetKind.Bus?"Bus "+(Line+1):Kind==StreetKind.Boat?"Harbor tour":
             Kind==StreetKind.Parked?"Parked car":VehicleName;

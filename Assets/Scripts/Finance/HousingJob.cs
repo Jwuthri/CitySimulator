@@ -302,6 +302,9 @@ namespace Haven
             int aid=HousingCosts(ref h);
             if(Settle && retained)
             {
+                // Offer a sustainable lease before sending an unpayable bill.
+                // Recompute aid on the actual contract before booking receipts.
+                if(TryPrevention(ref h,q.Rent))aid=HousingCosts(ref h);
                 int rent=h.Rent;
                 bool owner=h.Owner;
                 // Bill the expiring contract once. Publish the upcoming
@@ -328,8 +331,9 @@ namespace Haven
         // rent cap, when the city sets one, binds sitting tenants only.
         internal void Renew(ref Household h,int old,int asking){
             int rent=asking;
-            // Without a deposit, as after lodging, the rent stays within the budget.
-            if(h.Deposit==0){
+            // A deposit secures the lease but cannot fund the next twelve
+            // payments. Negotiate before a cash-poor tenant misses a bill.
+            if(h.Deposit==0||h.Savings<old&&h.NetIncome-h.Essentials-h.Transport<asking){
                 int carried=Carried(h,asking,HousingAid);
                 if(carried>0)rent=carried;
             }
@@ -515,10 +519,25 @@ namespace Haven
         // Budget a capped rent allowance through the existing benefits ledger.
         // Use the flat's quote so eviction and renewal cannot change eligibility.
         internal static void SupportRent(ref Household h,int asking){
-            if(h.Workers!=0||h.Tax!=0||h.Owner||h.Unit<=0||asking<=0)return;
+            if(h.Owner||h.Unit<=0||asking<=0)return;
+            // Taking a first job or drawing a pension used to remove all
+            // lodging support. Taper the existing allowance with net income.
+            // Keep the same budget before and after signing a new lease.
+            // Additional occupants increase basic expenses and sometimes
+            // require adjoining units. Scale the taper and cap together.
+            int extra=math.clamp(h.Members-2,0,6)*150;
+            int cap=math.clamp((5000+2*extra-h.NetIncome)/2,0,900+extra);
+            if(cap==0)return;
             int minimum=(int)((2L*asking+4)/5);
             int budget=math.max(minimum,100*h.Members)+100;
-            int grant=math.clamp(budget-(h.NetIncome-h.Essentials-h.Transport),0,900);
+            int disposable=h.NetIncome-h.Essentials-h.Transport;
+            // The minimum lease must clear BOTH constraints. A tenant may
+            // have enough cash after food but still fail the 45% income test.
+            // For an expensive flat, cover only the missing floor, capped by
+            // the same income taper and at most 450 above the normal cap.
+            int shortfall=math.max(minimum-disposable,(int)((20L*minimum+8)/9)-h.NetIncome);
+            int ceiling=math.min((5000+2*extra-h.NetIncome)/2,cap+450);
+            int grant=math.max(math.clamp(budget-disposable,0,cap),math.clamp(shortfall,0,ceiling));
             h.Benefit+=grant;h.Income+=grant;
         }
 
@@ -542,17 +561,34 @@ namespace Haven
             return h.Homeless?0:aid;
         }
 
-        // After the first unpaid bill, offer a six-month reduction if
-        // the next six payments can clear the balance. This month's receipt,
+        internal static bool TryPrevention(ref Household h,int asking){
+            // Once a notice exists, the repayment and eviction timetable
+            // already applies. Do not restart it with another concession.
+            if(h.Tenure!=0||h.Missed!=0||h.Unit<=0||h.Rent<=0||asking<=0||h.Savings+h.Balance>=0)return false;
+            int floor=(int)((2L*asking+4)/5);
+            int room=h.NetIncome-h.Essentials-h.Transport-(h.Arrears+11)/12;
+            // Retain up to 100 for fluctuations in fares and living costs.
+            int offer=math.min((int)(h.NetIncome*45L/100),math.max(floor,room-100));
+            if(offer<floor||offer>=h.Rent||offer>room)return false;
+            h.AgreedRent=h.Rent=offer;
+            h.MonthsLeft=12;
+            return true;
+        }
+
+        // After the first unpaid bill, offer a six-month reduction, or
+        // a year if needed to repay the arrears. This month's receipt,
         // arrears and deposit are already booked and must not change.
         internal static bool TryHardshipLease(ref Household h,int asking){
             if(h.Owner||h.Homeless||h.Missed!=1||h.Arrears<=0||h.Unit<=0||asking<=0)return false;
-            int room=h.NetIncome-h.Essentials-h.Transport-(h.Arrears+5)/6;
-            int offer=math.min(room,(int)(h.NetIncome*45L/100));
-            if(offer>=h.Rent||5L*offer<2L*asking)return false;
-            h.Rent=h.AgreedRent=offer;
-            h.MonthsLeft=6;
-            return true;
+            int room=h.NetIncome-h.Essentials-h.Transport;
+            for(int months=6;months<=12;months+=6){
+                int offer=math.min(room-(h.Arrears+months-1)/months,(int)(h.NetIncome*45L/100));
+                if(offer>=h.Rent||5L*offer<2L*asking)continue;
+                h.Rent=h.AgreedRent=offer;
+                h.MonthsLeft=(byte)months;
+                return true;
+            }
+            return false;
         }
 
         internal static bool SettleAccount(ref Household h,int asking,bool assistance,int limit=3)

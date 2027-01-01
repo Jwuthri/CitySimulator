@@ -18,6 +18,18 @@ namespace Haven
         }
         IEnumerator Capture()
         {
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-rainGameQA")>=0){
+                yield return RainGameFlight();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-showcaseQA")>=0){
+                yield return StreetShowcase();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-showerQA")>=0){
+                yield return ShowerFlight();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-turnoverQA")>=0){
+                yield return TurnoverFlight();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-neighbourhoodQA")>=0){
                 yield return NeighbourhoodFlight();yield break;
             }
@@ -317,6 +329,7 @@ namespace Haven
                 yield return GrowthFlight(Photo);Application.Quit();yield break;
             }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-renewalQA")>=0){
+                dir=Path.GetDirectoryName(Application.consoleLogPath)+"/";
                 yield return RenewalFlight(Photo);Application.Quit();yield break;
             }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-pavementQA")>=0){
@@ -373,6 +386,8 @@ namespace Haven
                 if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-azure13Metro")>=0){
                     dir=Path.GetFullPath(Path.Combine(dir,"../Azure13/metro"))+"/";Directory.CreateDirectory(dir);
                 }
+                if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-winterRouteQA")>=0)
+                    dir=Path.GetDirectoryName(Application.consoleLogPath)+"/";
                 yield return MetroFlight(Photo);
                 Application.Quit();yield break;
             }

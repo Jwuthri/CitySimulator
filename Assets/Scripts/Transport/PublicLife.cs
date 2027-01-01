@@ -8,7 +8,7 @@ namespace Haven
 {
     internal enum StreetActivity : byte {
         None, Escort, Pupil, Ordering, Eating, Paying, TakingOrder, Clearing, Takeaway, Serving, ClinicQueue, Shopping, Cafe, Park, School, Break, Balcony, Garden, Receiving, Sanitation,
-        Construction, Sweeping, Visiting, Running, Conversation, WalkingDog, Phone, Reading, Checkout, Cashier, FamilyWalk, Play, Hopscotch, Supervising, Listening, Applauding, Evacuating, Sheltering, Swing, WatchingSwing, Friends, Couple, Photograph, Stretch, Coffee, Validate, LockingBike, Watch, Greeting, Stroll, BreakWalk, FoodQueue, Handshake, Embrace
+        Construction, Sweeping, Visiting, Running, Conversation, WalkingDog, Phone, Reading, Checkout, Cashier, FamilyWalk, Play, Hopscotch, Supervising, Listening, Applauding, Evacuating, Sheltering, Swing, WatchingSwing, Friends, Couple, Photograph, Stretch, Coffee, Validate, LockingBike, Watch, Greeting, Stroll, BreakWalk, FoodQueue, Handshake, Embrace, Removal, Refit, MovingVan, FoodTruck, Inspecting, Label, Menu
     }
 
     public sealed partial class Transit
@@ -22,30 +22,87 @@ namespace Haven
             internal byte seat;
             internal ushort collect;
         }
-        readonly List<Appointment> visits=new();
-        readonly Dictionary<int,int> firstVisit=new(),firstListener=new();
-        readonly List<int> gardenCandidates=new();
+        // Each contiguous roster range owns its lists. The high bits identify
+        // the range, so linking two chains never requires copying appointments.
+        const int VisitBits=26,VisitMask=(1<<VisitBits)-1;
+        sealed class VisitBatch {
+            internal readonly int offset;
+            internal readonly List<Appointment> rows=new();
+            internal readonly List<int> emergencies=new(),duties=new(),gardens=new();
+            internal readonly List<(int lot,int start,int index)> tables=new();
+            internal readonly Dictionary<int,int> listeners=new(),oldestListener=new();
+            internal readonly List<int> destinations=new();
+            internal int[] first,oldest;
+            internal VisitBatch(int part){offset=part<<VisitBits;}
+            internal void Reset(int lots){
+                if(first==null||first.Length!=lots){first=new int[lots];oldest=new int[lots];}
+                else System.Array.Clear(first,0,lots);
+                rows.Clear();emergencies.Clear();duties.Clear();gardens.Clear();
+                tables.Clear();listeners.Clear();oldestListener.Clear();destinations.Clear();
+            }
+            internal int Count=>destinations.Count;
+            internal bool TryGetValue(int lot,out int index){
+                index=first!=null&&(uint)lot<first.Length?first[lot]:0;
+                return index!=0;
+            }
+            internal void Reserve(int lot,int person,int start,int end,StreetActivity activity){
+                start=Max(0,start);end=Min(1440,end);
+                if(lot<0||end<=start)return;
+                if(rows.Count>=VisitMask)throw new System.InvalidOperationException("Street visit index overflow");
+                int index=offset+rows.Count+1,last;
+                if(activity==StreetActivity.Listening){
+                    if(!listeners.TryGetValue(lot,out last))oldestListener[lot]=rows.Count;
+                    listeners[lot]=index;
+                }else{
+                    last=first[lot];
+                    if(last==0){destinations.Add(lot);oldest[lot]=rows.Count;}
+                    first[lot]=index;
+                }
+                rows.Add(new Appointment{person=person,start=(ushort)start,end=(ushort)end,activity=activity,previous=last});
+            }
+            void Link(int slot,int previous){
+                if(previous==0)return;
+                var tail=rows[slot];tail.previous=previous;rows[slot]=tail;
+            }
+            internal void Append(VisitBatch next){
+                foreach(int lot in next.destinations){
+                    if(first[lot]==0)destinations.Add(lot);
+                    else next.Link(next.oldest[lot],first[lot]);
+                    first[lot]=next.first[lot];
+                }
+                foreach(var pair in next.listeners){
+                    if(listeners.TryGetValue(pair.Key,out int prior))next.Link(next.oldestListener[pair.Key],prior);
+                    listeners[pair.Key]=pair.Value;
+                }
+                duties.AddRange(next.duties);emergencies.AddRange(next.emergencies);
+                gardens.AddRange(next.gardens);tables.AddRange(next.tables);
+            }
+        }
+        sealed class VisitStore {
+            internal readonly VisitBatch[] parts=new VisitBatch[8];
+            internal VisitStore(){parts[0]=new VisitBatch(0);}
+            internal Appointment this[int index] {
+                get=>parts[index>>VisitBits].rows[index&VisitMask];
+                set=>parts[index>>VisitBits].rows[index&VisitMask]=value;
+            }
+        }
+        readonly VisitStore visits=new();
+        VisitBatch firstVisit=>visits.parts[0];
+        Dictionary<int,int> firstListener=>firstVisit.listeners;
+        List<int> gardenCandidates=>firstVisit.gardens;
         readonly HashSet<int> onScreen=new();
         internal System.Func<int,int> Access;
         internal int ExtraPeople {get;private set;}
         int extraLimit;
         bool SpaceForPerson=>ExtraPeople<extraLimit&&occupancy<DrawCapacity-4&&Street.Count<DrawCapacity-4;
-        void Reserve(int lot,int person,int start,int end,StreetActivity activity){
-            start=Max(0,start);end=Min(1440,end);
-            if(lot<0||end<=start)return;
-            var index=activity==StreetActivity.Listening?firstListener:firstVisit;
-            index.TryGetValue(lot,out int last);
-            visits.Add(new Appointment{person=person,start=(ushort)start,end=(ushort)end,activity=activity,previous=last});
-            index[lot]=visits.Count;
-        }
         // Seat bookings depend on the visit interval, independent of who is
         // visible. An early departure never moves the other diner across the table.
-        readonly List<(int lot,int start,int index)> tables=new();
         internal static float PickupRank(float remaining,int duration){
             float ahead=Max(0,Ceil(remaining)-1);
             return Min(duration-1,ahead+1-SmoothStep(0,1,Clamp01((Ceil(remaining)-remaining)/.017f)));
         }
-        void AssignTables(){
+        static void AssignTables(VisitStore visits){
+            var tables=visits.parts[0].tables;
             tables.Sort((a,b)=>a.lot!=b.lot?a.lot.CompareTo(b.lot):a.start!=b.start?a.start.CompareTo(b.start):a.index.CompareTo(b.index));
             int prior=-1,left=0,right=0,nextPickup=0;
             foreach(var request in tables){
@@ -62,7 +119,6 @@ namespace Haven
                 visits[request.index]=visit;
             }
         }
-        readonly List<int> duties=new();
         int preparedVisits=-1;
         // Called with exclusive access to the finished roster. Parking,
         // garden routing and event admission still finalize on the main thread.
@@ -72,44 +128,23 @@ namespace Haven
             preparedVisits=sim.Revision+1;
         }
         void CollectVisits(){
-            emergencyVisits.Clear();
-            duties.Clear();
-            visits.Clear();firstVisit.Clear();firstListener.Clear();gardenCandidates.Clear();tables.Clear();
+            int count=Min(sim.ScheduledRoster.Length,sim.Stats.Population);
+            int workers=Min(visits.parts.Length,Max(1,System.Environment.ProcessorCount-2),Max(1,count/150000));
+            BuildVisits(visits,count,workers);
+        }
+        void BuildVisits(VisitStore store,int count,int workers){
             var plots=ParcelBook.For(sim.Tiles);
-            int population=sim.Stats.Population;
-            for(int i=0;i<population;i++){
-                if(!sim.TryScheduled(i,out var c,out _))continue;
-                if(c.Visit.Emergency&&c.Visit.Unit>0)emergencyVisits.Add(i);
-                if(c.Duty.Valid)duties.Add(i);
-                if(c.ShowBonus>0&&c.ParkPartner==0)Reserve(c.ShowLot,i,c.ShowStart,c.ListenEnd,StreetActivity.Listening);
-                var shop=c.Shopping;var park=c.LeisureTrip;
-                if(shop.Valid){
-                    Reserve(shop.Lot,i,shop.Start,shop.End,StreetActivity.Shopping);
-                    ref var store=ref sim.Tiles[shop.Lot];
-                    if(CityPlaces.DiningLot(shop.Lot,store)||store.parcel.Active&&plots.sites.ContainsKey(shop.Lot))
-                        tables.Add((shop.Lot,shop.Start,visits.Count-1));
-                }
-                if(park.Valid&&sim.Tiles[park.Lot].garden==0)Reserve(park.Lot,i,park.Start,park.End,StreetActivity.Park);
-                int lot=c.Daytime;
-                if((c.Park>=0&&lot==c.Park&&sim.Tiles[lot].garden!=0)||
-                   (park.Valid&&sim.Tiles[park.Lot].garden!=0))gardenCandidates.Add(i);
-                if(lot<0||lot==c.Home)continue;
-                if(c.ClinicAddress>0){
-                    var visit=c.Visit;
-                    if(!visit.Inpatient&&visit.Arrival>=0&&visit.Arrival<1440)
-                        Reserve(lot,i,visit.Arrival,Min(visit.Arrival+8,visit.Start),StreetActivity.ClinicQueue);
-                    continue;
-                }
-                if(c.Absent)continue;
-                if(c.Travel==TravelMode.Bicycle&&!c.Scooter&&(lot==c.Work||lot==c.School))
-                    Reserve(lot,i,c.StartMinute,c.EndMinute,StreetActivity.LockingBike);
-                if(lot==c.Work){
-
-                    if(c.Employer==Kind.Clinic||c.Employer==Kind.Police||c.Employer==Kind.Fire)continue;
-                    Reserve(lot,i,c.ShiftStart,c.ShiftStart+480,StreetActivity.Break);
-                }else if(lot==c.School)Reserve(lot,i,c.StartMinute,c.EndMinute,StreetActivity.School);
-                else if(lot==c.Park&&sim.Tiles[lot].garden==0)Reserve(lot,i,c.StartMinute,c.EndMinute,StreetActivity.Park);
+            var root=store.parts[0];
+            if(workers==1)ScanVisits(root,plots,0,count);
+            else{
+                System.Threading.Tasks.Parallel.For(0,workers,k=>{
+                    var part=store.parts[k]??=new VisitBatch(k);
+                    ScanVisits(part,plots,(int)((long)count*k/workers),(int)((long)count*(k+1)/workers));
+                });
+                // Append in roster order, independent of worker completion.
+                for(int k=1;k<workers;k++)root.Append(store.parts[k]);
             }
+            var duties=root.duties;
             // Prepend short handoffs so long school attendance lists cannot bury them.
             // Reserve the transport panel's featured trip last (head of the list).
             // This keeps its handoff visible even when several families arrive together.
@@ -119,11 +154,74 @@ namespace Haven
                 if(i<0||j>=0&&i==featured)continue;
                 if(sim.TryScheduled(i,out var person,out _)){
                     var duty=person.Duty;
-                    if(person.Pickup.Valid)Reserve(person.Pickup.Lot,i,person.Pickup.Start,person.Pickup.End,StreetActivity.Escort);
-                    Reserve(duty.Lot,i,duty.Start,duty.End,person.SiteDuty?StreetActivity.Construction:StreetActivity.Escort);
+                    if(person.Pickup.Valid)root.Reserve(person.Pickup.Lot,i,person.Pickup.Start,person.Pickup.End,StreetActivity.Escort);
+                    root.Reserve(duty.Lot,i,duty.Start,duty.End,person.SiteDuty?StreetActivity.Construction:StreetActivity.Escort);
                 }
             }
-            AssignTables();
+            AssignTables(store);
+        }
+        void ScanVisits(VisitBatch batch,ParcelBook plots,int begin,int end){
+            batch.Reset(sim.Tiles.Length);
+            var roster=sim.ScheduledRoster;
+            for(int i=begin;i<end;i++){
+                ref readonly var c=ref roster[i];
+                if(c.Visit.Emergency&&c.Visit.Unit>0)batch.emergencies.Add(i);
+                if(c.Duty.Valid)batch.duties.Add(i);
+                if(c.ShowBonus>0&&c.ParkPartner==0)batch.Reserve(c.ShowLot,i,c.ShowStart,c.ListenEnd,StreetActivity.Listening);
+                var shop=c.Shopping;var park=c.LeisureTrip;
+                if(shop.Valid){
+                    batch.Reserve(shop.Lot,i,shop.Start,shop.End,StreetActivity.Shopping);
+                    ref var store=ref sim.Tiles[shop.Lot];
+                    if(CityPlaces.DiningLot(shop.Lot,store)||store.parcel.Active&&plots.sites.ContainsKey(shop.Lot))
+                        batch.tables.Add((shop.Lot,shop.Start,batch.offset+batch.rows.Count-1));
+                }
+                if(park.Valid&&sim.Tiles[park.Lot].garden==0)batch.Reserve(park.Lot,i,park.Start,park.End,StreetActivity.Park);
+                int lot=c.Daytime;
+                if((c.Park>=0&&lot==c.Park&&sim.Tiles[lot].garden!=0)||
+                   (park.Valid&&sim.Tiles[park.Lot].garden!=0))batch.gardens.Add(i);
+                if(lot<0||lot==c.Home)continue;
+                if(c.ClinicAddress>0){
+                    var visit=c.Visit;
+                    if(!visit.Inpatient&&visit.Arrival>=0&&visit.Arrival<1440)
+                        batch.Reserve(lot,i,visit.Arrival,Min(visit.Arrival+8,visit.Start),StreetActivity.ClinicQueue);
+                    continue;
+                }
+                if(c.Absent)continue;
+                if(c.Travel==TravelMode.Bicycle&&!c.Scooter&&(lot==c.Work||lot==c.School))
+                    batch.Reserve(lot,i,c.StartMinute,c.EndMinute,StreetActivity.LockingBike);
+                if(lot==c.Work){
+
+                    if(c.Employer==Kind.Clinic||c.Employer==Kind.Police||c.Employer==Kind.Fire)continue;
+                    batch.Reserve(lot,i,c.ShiftStart,c.ShiftStart+480,StreetActivity.Break);
+                }else if(lot==c.School)batch.Reserve(lot,i,c.StartMinute,c.EndMinute,StreetActivity.School);
+                else if(lot==c.Park&&sim.Tiles[lot].garden==0)batch.Reserve(lot,i,c.StartMinute,c.EndMinute,StreetActivity.Park);
+            }
+        }
+        // Run outside timed frames. Compare the actual links and seat
+        // assignments, including handoffs across roster partitions.
+        internal void CheckVisitBatches(){
+            int n=Min(sim.ScheduledRoster.Length,sim.Stats.Population);
+            var serial=new VisitStore();var split=new VisitStore();
+            BuildVisits(serial,n,1);BuildVisits(split,n,split.parts.Length);
+            var a=serial.parts[0];var b=split.parts[0];
+            bool Same(List<int> x,List<int> y)=>x.Count==y.Count&&System.Linq.Enumerable.SequenceEqual(x,y);
+            if(!Same(a.duties,b.duties)||!Same(a.emergencies,b.emergencies)||!Same(a.gardens,b.gardens)||
+                !Same(a.destinations,b.destinations)||a.listeners.Count!=b.listeners.Count)
+                throw new System.InvalidOperationException("Visit roster differs");
+            int checkedRows=0;
+            void Compare(int left,int right){
+                while(left!=0&&right!=0){
+                    var x=serial[left-1];var y=split[right-1];
+                    if(x.person!=y.person||x.start!=y.start||x.end!=y.end||x.activity!=y.activity||
+                       x.seat!=y.seat||x.collect!=y.collect)throw new System.InvalidOperationException("Visit order differs");
+                    left=x.previous;right=y.previous;checkedRows++;
+                }
+                if(left!=right)throw new System.InvalidOperationException("Visit chain length differs");
+            }
+            foreach(int lot in a.destinations)Compare(a.first[lot],b.first[lot]);
+            foreach(var entry in a.listeners)Compare(entry.Value,b.listeners[entry.Key]);
+            if(checkedRows!=a.rows.Count)throw new System.InvalidOperationException("Orphaned visit");
+            Debug.Log($"Street visits matched serial order for {checkedRows} appointments across {n} residents");
         }
         void IndexVisits(){
             if(preparedVisits!=sim.Revision)CollectVisits();
@@ -132,7 +230,7 @@ namespace Haven
             foreach(var entry in sim.guests){
                 var game=entry.Value.match;
                 // Keep the rest of the spectator's stay inside the venue.
-                Reserve(game.lot,entry.Key,game.arrive,Min((int)game.leave,game.arrive+6),StreetActivity.Visiting);
+                firstVisit.Reserve(game.lot,entry.Key,game.arrive,Min((int)game.leave,game.arrive+6),StreetActivity.Visiting);
             }
         }
         bool Available(ref Citizen c,int lot){
@@ -266,6 +364,7 @@ namespace Haven
                 ref var t=ref sim.Tiles[lot];
                 if(!GeometryUtility.TestPlanesAABB(planes,new Bounds(Pos(x,z),Vector3.one*72)))continue;
                 int shown=0,inspected=0,servers=0,station=0,handoffs=0,breakPartner=-1,breakPose=-1;
+                bool narrow=false;
                 bool ready=false,curbUsed=false,bikeHere=false;
                 Vector3 entry=default,along=default,outward=default;
                 float pavementInset=0;
@@ -300,15 +399,20 @@ namespace Haven
                     if(!ready){
                         int street=Access!=null?Access(lot):sim.Frontage(lot);
                         if(street<0)break;
-                        entry=geometry.Doorstep(lot,street);
+                        if(t.kind==Kind.Shops||Catalog.Mixed(t)){
+                            if(!RetailEntry(lot,street,out entry,out outward,out narrow))break;
+                        }else{
+                            entry=geometry.Doorstep(lot,street);
+                            outward=Curves.Center(sim.Tiles,street)-entry;outward.y=0;
+                        }
                         if((eye-entry).sqrMagnitude>175*175||!GeometryUtility.TestPlanesAABB(planes,new Bounds(entry,Vector3.one*23)))break;
-                        outward=Curves.Center(sim.Tiles,street)-entry;outward.y=0;
                         if(outward.sqrMagnitude<.16f)break;
                         if(t.kind==Kind.School&&outward.sqrMagnitude<6.65f*6.65f)break;
                         // Keep stationary groups on the pavement when the
                         // service doorway is placed inside a reserved bay.
-                        if(!sim.Tiles[street].mapped&&sim.Tiles[street].loadingMate!=0)
-                            pavementInset=Max(0,7.4f-outward.magnitude);
+                        if(narrow)pavementInset=.59f;
+                        else if(!sim.Tiles[street].mapped&&sim.Tiles[street].loadingMate!=0)
+                            pavementInset=Max(0,7.4f-Vector3.Distance(entry,Curves.Center(sim.Tiles,street)));
                         outward.Normalize();
                         along=new Vector3(-outward.z,0,outward.x);
                         if(t.parcel.Active&&plots.sites.TryGetValue(lot,out var p))shell=p.Envelope(t);
@@ -425,14 +529,18 @@ namespace Haven
                         var rot=Quaternion.Euler(0,t.parcel.yaw,0);
                         float sign=v.seat==1?-1:1;
                         var table=terrace?t.parcel.Center+rot*new Vector3(shell.cafe.x,.072f,shell.cafe.y):entry+along*sign*1.3f;
-                        var center=terrace?table+rot*Vector3.right*(.89f*sign):table+outward*1.12f;
-                        var aisle=terrace?table+rot*Vector3.forward*.96f:table+outward*.19f;
+                        var face=narrow?along*sign:outward;
+                        var center=terrace?table+rot*Vector3.right*(.89f*sign):table+face*1.12f;
+                        // Leave room for the guest's chair and line the tray up with
+                        // the place setting, including the opposite seat.
+                        var plate=table+rot*new Vector3(sign*.28f,0,-sign*.14f);
+                        var aisle=terrace?plate+rot*Vector3.forward*.68f:table+face*.19f;
                         float elapsed=minute-v.start,remaining=v.end-minute;
                         var order=elapsed<3?StreetActivity.Ordering:remaining<3?StreetActivity.Paying:
                             elapsed<6?StreetActivity.Cafe:terrace?StreetActivity.Eating:StreetActivity.Takeaway;
                         if(!terrace&&elapsed>=7&&remaining>=3)continue;
                         if(!terrace&&(!geometry.Dry(center)||!geometry.Check(entry,center)))continue;
-                        var guest=PersonAt(c,slot,lot,order,center,terrace?rot*Vector3.left*sign:-outward);
+                        var guest=PersonAt(c,slot,lot,order,center,terrace?rot*Vector3.left*sign:-face);
                         guest.GardenSeat=terrace;
                         bool service=elapsed<3||elapsed>=5&&elapsed<7||remaining<3;
                         if(service&&servers==0&&shown<7&&ExtraPeople+2<=extraLimit&&geometry.Dry(aisle)&&geometry.Check(entry,aisle)&&
@@ -447,25 +555,39 @@ namespace Haven
                             var look=step>=1?center-point:serviceTime<span*.5f?aisle-entry:entry-aisle;
                             look.y=0;
                             var server=PersonAt(staff,workerSlot,lot,task,point,look.normalized);
-                            server.Partner=c.Id;server.GardenStop=step>=1;server.Speed=step>=1?0:dist/(travel*60);
-                            if(PlacePerson(server,dist*step*6.4f)){guest.Partner=staff.Id;servers++;shown++;}
+                            server.TableService=true;
+                            server.Partner=c.Id;server.GardenStop=step>=1;server.Speed=step>=1?0:dist/Max(.01f,travel*60);
+                            server.PickupProgress=Clamp01(serviceTime/span);
+                            if(terrace&&task==StreetActivity.Serving&&step>=1)server.Forward=(plate-point).normalized;
+                            if(staff.Id!=c.Id&&!Blocked(center,false,true,false)){
+                                int guestIndex=Street.Count;
+                                guest.Partner=staff.Id;
+                                if(PlacePerson(guest)){
+                                    shown++;
+                                    if(PlacePerson(server,dist*step*6.4f)){servers++;shown++;Meals++;}
+                                    else Street.Items[guestIndex].Partner=0;
+                                    continue;
+                                }
+                                guest.Partner=0;
+                            }
                         }
                         if(PlacePerson(guest)){shown++;continue;}
                     }
                     // A short collection at the shop door at the end of a real visit.
                     // Leave the central entrance and the dining stations free.
-                    if(role==StreetActivity.Shopping&&v.seat==0&&(v.collect==0||!(shell?.hasCafe==true||CityPlaces.DiningLot(lot,t)))&&v.end-minute<3&&Rain<.35f&&
+                    if(role==StreetActivity.Shopping&&v.end-minute<3&&Rain<.35f&&
                        servers==0&&shown<7&&station==0&&ExtraPeople+2<=extraLimit&&
                        (eye-entry).sqrMagnitude<55*55&&shell?.hasCafe!=true&&!CityPlaces.DiningLot(lot,t)&&
                        Shutter(t,sim.Report(lot),hour)<.15f&&OnDuty(lot,out var clerk,out int clerkSlot)){
-                        var till=entry+along*1.16f+outward*.33f;
-                        var pickup=till+outward*.98f;
+                        var direction=narrow?along:outward;
+                        var till=entry+along*1.16f+outward*(narrow?.1f:.33f);
+                        var pickup=till+direction*.98f;
                         if(geometry.Dry(pickup)&&geometry.Dry(till)&&geometry.Check(entry,till)&&geometry.Check(till,pickup)&&
                            !Blocked(pickup,false,true,false)&&GeometryUtility.TestPlanesAABB(planes,new Bounds(pickup,Vector3.one*4))){
-                            var seller=PersonAt(clerk,clerkSlot,lot,StreetActivity.Cashier,till,outward);
+                            var seller=PersonAt(clerk,clerkSlot,lot,StreetActivity.Cashier,till,direction);
                             seller.Partner=c.Id;
                             seller.PickupProgress=InverseLerp(3,0,v.end-minute);
-                            var customer=PersonAt(c,slot,lot,StreetActivity.Checkout,pickup,-outward);
+                            var customer=PersonAt(c,slot,lot,StreetActivity.Checkout,pickup,-direction);
                             customer.PickupProgress=seller.PickupProgress;
                             if(PlacePerson(seller)){
                                 int idx=Street.Count-1;
@@ -477,6 +599,15 @@ namespace Haven
                                 Street.Items[idx].Partner=0;
                             }
                         }
+                    }
+                    if(role==StreetActivity.Shopping){
+                        // Appointments without outdoor service continue indoors.
+                        // A café seat assignment cannot block ordinary retail checkout.
+                        if(station<4&&Shutter(t,sim.Report(lot),hour)<.15f&&
+                           WindowVisit(c,slot,lot,entry,along,outward,(minute-v.start)*60,station,pavementInset)){
+                            station++;shown++;
+                        }
+                        continue;
                     }
                     if(role==StreetActivity.Break&&t.kind==Kind.Waste){
                         if(shown>0||Rain>.3f)continue;

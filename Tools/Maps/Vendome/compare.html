@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Place Vendôme · Street survey · Tidehaven</title>
+<style>
+:root{color-scheme:dark;--paper:#faf1da;--sand:#e6ba79;--mint:#8ed2c7;--dim:#afbcbd;--bg:#111a1e;--line:#354349}
+*{box-sizing:border-box}
+body{margin:0 auto;width:min(96%,1750px);background:var(--bg);color:var(--paper);font:15px/1.5 system-ui,sans-serif;padding:25px 0}
+header,section,footer,.tools,nav,aside{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+header,section,footer,aside{justify-content:space-between}
+h1,h2{font:400 clamp(32px,3vw,56px)/1.2 Georgia,serif;letter-spacing:-.02em;margin:5px 0 0}h2{font-size:25px}
+.eyebrow,figcaption,small{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--sand)}
+nav{margin:20px 0 14px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+button{background:#1c292f;color:var(--paper);font:550 14px system-ui;border:1px solid var(--line);border-radius:7px;padding:10px 13px;cursor:pointer}
+button:hover{border-color:var(--sand)}
+button[aria-pressed=true]{color:#151e23;background:var(--paper)}
+nav button{padding:0;position:relative;flex:1 0 105px;overflow:hidden;text-align:left}
+nav button img{width:100%;height:clamp(45px,5vw,77px);object-fit:cover;display:block;opacity:.7}
+nav button span{display:block;padding:6px 8px;font-size:12px;white-space:nowrap}
+nav button[aria-pressed=true] img,nav button:hover img{opacity:1}
+nav button[aria-pressed=true]{border-color:var(--paper)}
+main{display:grid;grid-template-columns:1fr 1fr;gap:6px;overflow:hidden;border-radius:8px}
+figure{position:relative;overflow:hidden;margin:0}
+figure img{display:block;width:100%;aspect-ratio:5/3;object-fit:contain}
+figcaption{position:absolute;top:14px;left:14px;padding:7px 11px;background:#101a1ee8;border-radius:4px}
+figure+figure figcaption{right:14px;left:auto;color:var(--mint)}
+input{display:none}
+.split{display:block;position:relative;width:min(100%,105vh);margin:auto;--cut:50%}
+.split figure+figure{position:absolute;inset:0;clip-path:inset(0 0 0 var(--cut))}
+.split input{position:absolute;inset:0;cursor:ew-resize;opacity:0;display:block;width:100%;height:100%;margin:0;touch-action:none}
+.split:after{content:'';position:absolute;left:var(--cut);top:0;bottom:0;border-left:2px solid white;pointer-events:none}
+main.zoom:not(.split) figure{cursor:crosshair;touch-action:none}
+svg{display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+main.measured svg{display:block}
+main.measured line{stroke:#00ffdc;stroke-width:3;filter:drop-shadow(0px 1px 2px #112527)}
+main.zoom:not(.split) :is(img,svg){transform-origin:var(--mx,50%) var(--my,50%);transform:scale(2.5)}
+.split:focus-within{outline:1px solid var(--mint)}
+section{margin:13px 0 5px}
+a{color:inherit;text-underline-offset:3px}
+aside,footer,details{color:var(--dim);font-size:13px}
+footer,details{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+summary{cursor:pointer;color:var(--paper)}
+details p{max-width:85ch}
+#settings{font-variant-numeric:tabular-nums;color:var(--mint)}
+.paper{padding:0;width:100%;max-width:none}
+.paper header,.paper section,.paper nav,.paper aside,.paper details,.paper footer{display:none}
+.paper main{border-radius:0;gap:4px}.paper figcaption{font-size:16px}
+@media(max-width:720px){main{grid-template-columns:1fr}h1{margin-bottom:6px}nav{margin-top:10px}figcaption{top:7px;left:7px;padding:5px 8px}figure+figure figcaption{right:7px}}
+</style>
+<header><div><div class="eyebrow">Tidehaven &nbsp; / &nbsp; Paris 1er &nbsp; / &nbsp; Street survey</div>
+<h1>Place Vendôme</h1></div>
+<div class="tools"><button id="pair" aria-pressed="true">Side by side</button>
+<button id="measure" aria-pressed="false">Show detections</button><button id="zoom" aria-pressed="false" title="Move over either view to magnify both">Zoom both</button><button id="split" aria-pressed="false">Drag to compare</button><button id="prev" aria-label="Previous view">←</button>
+<button id="next" aria-label="Next view">→</button></div></header>
+<nav aria-label="Street views"></nav>
+<main>
+<figure><img id="photo" alt="Street photograph"><svg viewBox="0 0 1600 960" aria-hidden="true"></svg><figcaption>Paris · 2023</figcaption></figure>
+<figure><img id="game" alt="Tidehaven player"><figcaption>Tidehaven</figcaption></figure>
+<input type="range" min="0" max="100" value="50" aria-label="Reveal street photograph"></main>
+<section><h2 aria-live="polite"></h2><div id="settings"></div></section>
+<aside><span id="caption"></span>
+<div><a target="_blank" id="fullphoto">Photo</a> &nbsp; / &nbsp; <a target="_blank" id="fullgame">Game capture</a> &nbsp; / &nbsp; <a target="_blank" id="original">Original 360° image</a></div></aside>
+<details><summary>How the façades and cameras were matched</summary>
+<p>Five panoramas cover the remaining sides of the square. I marked cornice corners and pavement contacts to estimate each camera’s position and rotation. Both views use the same pinhole projection, aim point and field of view. The photographs are perspective views into the original panoramas. The game images come from the signed Mac player under simulated morning light. Shadows, weather and traffic differ from the photographs.</p>
+<p>The extractor measures upper window centres and widths on the mapped wall planes. It combines repeat observations, constrains spacing at parcel boundaries and samples ground-floor colours. The geometry uses those measurements with authored details for pediments, arches, doors and shopfronts. Signage, materials, awnings and lamps are approximate. Passing traffic and people belong to the photographic reference.</p>
+<p>The median angular difference at the 45 calibration marks is about 0.5°. These marks were used in fitting, so this figure describes the fit and does not measure independent accuracy. <a href="measurements.json">Measurements</a> · <a href="views.json">Camera settings and sources</a></p>
+</details>
+<footer><span>Photography by nitot · 15 September 2023 · <a id="source" target="_blank">Panoramax</a> · <a href="https://ia.numerique.gouv.fr/licence-ouverte-open-licence/">Open Licence 2.0</a></span>
+<span>Geometry © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> via OpenFreeMap</span></footer>
+<script>
+const views=__VIEWS__;
+const notes={
+justice:['South façade','Compare the blue carriage doors and the line of barred windows.'],
+pavilion:['Southwest','The angled pavilion links the south and west façades.'],
+west:['West façade','Vans obscure the lower arches. The two window rows above them supplied the spacing.'],
+ritz:['Ritz','Look for the flag above the pediment and the white awnings to its right.'],
+north:['North façade','The sequence of nine bays turns the corner at Rue de la Paix.'],
+northwest:['Northwest','The truck obscures much of the ground floor in this photograph.'],
+paix:['Rue de la Paix','Compare the corner and both rows of windows as the street recedes.'],
+gate:['Blue gate','The blue gate appears beneath the stone arch. The camera is close to the façade.'],
+approach:['Approach','The pillars and pediment on the angled corner are easiest to see from here.'],
+hotel:['West overview','The full width of the square makes small alignment differences easier to spot.']
+};
+const $=s=>document.querySelector(s),nav=$('nav'),stage=$('main'),slider=$('input');
+const query=new URLSearchParams(location.search);
+if(query.has('paper'))document.body.classList.add('paper');
+let current=0;
+function choose(index){
+ current=(index+views.length)%views.length;
+ const {key,title,eye,fov,url,panorama}=views[current];
+ stage.style.removeProperty('--mx');stage.style.removeProperty('--my');
+ $('#photo').src=$('#fullphoto').href='photo-'+key+'.jpg';
+ $('#game').src=$('#fullgame').href='game-'+key+'.png';
+ $('#original').href=panorama;$('#source').href=url;
+ $('h2').textContent=title;
+ $('svg').innerHTML=views[current].guides.map(([a,b,c,d])=>'<line x1="'+a+'" y1="'+b+'" x2="'+c+'" y2="'+d+'"/>').join('');
+ caption();
+ $('#settings').textContent=eye[2].toFixed(2)+' m eye height   ·   '+fov+'° vertical field of view';
+ [...nav.children].forEach((b,i)=>b.setAttribute('aria-pressed',current===i));
+ nav.children[current].scrollIntoView({block:'nearest',inline:'nearest'});
+}
+for(const [i,v] of views.entries()){
+ const b=document.createElement('button');
+ b.innerHTML='<img alt="" src="photo-'+v.key+'.jpg"><span>'+notes[v.key][0]+'</span>';
+ b.onclick=()=>choose(i);nav.append(b);
+}
+function split(on){
+ stage.classList.toggle('split',on);
+ if(on) zoom(false);
+ $('#pair').setAttribute('aria-pressed',!on);$('#split').setAttribute('aria-pressed',on);
+}
+function caption(){
+ $('#caption').textContent=stage.classList.contains('measured')?'Turquoise lines show raw window detections in this photo, including possible errors. Other views help resolve gaps.':notes[views[current].key][1];
+}
+$('#measure').onclick=()=>{
+ const on=!stage.classList.contains('measured');
+ stage.classList.toggle('measured',on);
+ $('#measure').setAttribute('aria-pressed',on);
+ caption();
+};
+function zoom(on){
+ stage.classList.toggle('zoom',on);
+ $('#zoom').setAttribute('aria-pressed',on);
+ if(on)split(false);
+}
+$('#zoom').onclick=()=>zoom(!stage.classList.contains('zoom'));
+for(const fig of document.querySelectorAll('figure')){
+ function magnify(event){
+  if(!stage.classList.contains('zoom'))return;
+  const rect=fig.getBoundingClientRect();
+  stage.style.setProperty('--mx',(event.clientX-rect.left)*100/rect.width+'%');
+  stage.style.setProperty('--my',(event.clientY-rect.top)*100/rect.height+'%');
+ }
+ fig.onpointermove=fig.onpointerdown=magnify;
+}
+$('#pair').onclick=()=>{split(false);zoom(false)};$('#split').onclick=()=>split(true);
+$('#next').onclick=()=>choose(current+1);$('#prev').onclick=()=>choose(current-1);
+slider.oninput=()=>stage.style.setProperty('--cut',slider.value+'%');
+onkeydown=e=>{if(e.target===slider)return;if(e.key==='ArrowRight')choose(current+1);if(e.key==='ArrowLeft')choose(current-1)};
+choose(Math.max(0,views.findIndex(v=>v.key===query.get('view'))));
+if(query.has('split'))split(true);if(query.has('measure'))$('#measure').click();
+</script></html>

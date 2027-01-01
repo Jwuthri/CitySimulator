@@ -188,22 +188,36 @@ namespace Haven {
             if(Button(R(x,y+206,148,32),index>=0?"Reset baseline":"Track family"))TrackStreet(id,showPupil?pupilSlot:ResolveSlot(c,h));
             if(reachable>=0&&Button(R(x+156,y+206,148,32),"School")){streetFocus=false;InspectLot(reachable);}
         }
+        enum PreviewForm { Outline, Dots, Building }
+        static PreviewForm PreviewFor(Permit state,bool full,bool deferred=false)=>
+            full?PreviewForm.Building:deferred?PreviewForm.Outline:state==Permit.Ready?PreviewForm.Building:
+            state==Permit.Review?PreviewForm.Dots:PreviewForm.Outline;
         void ShowAllStages(){
             var outlines=new HashSet<int>();
-            if(!showFuture)for(int i=0;i<reviewTiles.Count;i++)
-                if(!Eligible(QuotePermit(i)))outlines.Add(RowId(i));
+            var pending=new HashSet<int>();
+            for(int i=0;i<reviewTiles.Count;i++){
+                var form=PreviewFor(QuotePermit(i),showFuture);
+                if(form==PreviewForm.Dots)pending.Add(RowId(i));
+                if(form!=PreviewForm.Building)outlines.Add(RowId(i));
+            }
             var plans=new List<Tile>(reviewTiles);
             var all=new List<CurveParcel>(reviewSites);
             var plots=new List<Footprint>(reviewBoxes);
             var ids=new List<int>(gridOwners);
             foreach(var hole in skipped){
-                if(!showFuture)outlines.Add(hole.site?.address??hole.box.Address);
+                if(PreviewFor(default,showFuture,true)==PreviewForm.Outline)outlines.Add(hole.site?.address??hole.box.Address);
                 plans.Add(hole.plan);
                 if(gridReview){plots.Add(hole.box);ids.Add(hole.box.Address);}
                 else all.Add(hole.site);
             }
+            // Mirror the survey's permitted ceiling on preview copies only.
+            if(showFuture)for(int i=0;i<plans.Count;i++){
+                var t=plans[i];t.level=t.rules.Levels;
+                if(t.rules.Planned)t.rules.SetHeight(ref t.wings,t.level);
+                plans[i]=t;
+            }
             view.ShowPlan(default,plans[0],pinInk,row:gridReview?ids:null,plots:gridReview?plots:null,
-                parcels:gridReview?null:all,models:plans,buildings:true,outlines:outlines);
+                parcels:gridReview?null:all,models:plans,buildings:true,outlines:outlines,pending:pending);
         }
     }
 }

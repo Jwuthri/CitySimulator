@@ -43,6 +43,7 @@ namespace Haven
 
         void ParisGameLayer(Layer mode){
             if(panel!=Panel.Layers)Open(Panel.Layers);
+            if(Utility(mode)&&liveParis.utilities!=null)liveParis.utilities.coverage=false;
             watchMap=extraLayers=false;layer=mode;RefreshMap();
         }
         void ParisGameBar(LiveParisSession s){
@@ -68,11 +69,17 @@ namespace Haven
             }
             if(panel!=Panel.Layers||WatchOpen||layer!=Layer.Pollution&&!Utility(layer)&&layer!=Layer.Traffic)return;
             float left=W-377;
+            if(ParisNetworkLayer){
+                top=Max(100,top);
+                ParisNetworkCard(s,left,top);
+                top+=214;
+            }
             top=Max(top,Utility(layer)?314:100);
             var catalog=s.layers;
             var active=catalog?.active;
             bool pins=active!=null&&layer==s.pinLayer;
-            Card(R(left,top,355,pins?211:120),13);
+            float tools=ParisNetworkLayer?38:0;
+            Card(R(left,top,355,(pins?211:120)+tools),13);
             left+=14;
             string title,value,note;
             if(layer==Layer.Pollution){
@@ -83,11 +90,11 @@ namespace Haven
             }else if(layer==Layer.Water){
                 title="Seine   /   Hub’Eau river gauge";
                 value=s.seine?.GaugeText(s.data.now)??"River gauge unavailable";
-                note="Water supply and pipes are simulated.";
+                note=ParisNetworkLayer?"River flow is separate from drinking water.":"Game coverage and pipes are simulated.";
             }else if(layer==Layer.Power){
                 title="Île-de-France   /   RTE éCO2mix";
                 value=s.power.Reading(s.data.now);
-                note="Local power lines and loads are simulated.";
+                note=ParisNetworkLayer?"Regional demand only. Cable flows are estimates.":"Game coverage and loads are simulated.";
             }else{
                 title="Paris   /   Road counters";
                 value=$"{s.data.measured:N0} last week   ·   {s.data.available-s.data.measured:N0} archived";
@@ -95,13 +102,33 @@ namespace Haven
             }
             Txt(R(left,top+7,327,22),title,15,White,true);
             Txt(R(left,top+31,327,23),value,14,Mint,true);
-            Txt(R(left,top+55,327,20),note,13,Pearl);
+            if(Utility(layer)&&s.utilities!=null&&s.utilities.coverage){
+                if(Button(R(left,top+53,327,24),"Show Paris network flows")){
+                    s.utilities.coverage=false;RefreshMap();return;
+                }
+            }else Txt(R(left,top+55,327,20),note,13,Pearl);
             if(Utility(layer)){
                 if(Button(R(left,top+80,152,31),"Pipes and cables")){ParisConduits();return;}
             }else if(layer==Layer.Traffic){
                 if(Button(R(left,top+80,327,31),s.counters?"Counter lines on":"Show counter lines",s.counters))s.counters=!s.counters;
                 return;
             }else Txt(R(left,top+80,152,31),"Via Open-Meteo",13,Muted);
+            if(tools>0){
+                bool drains=layer==Layer.Water&&s.drains!=null;
+                if(drains&&Button(R(left+86,top+116,66,31),"Drains")){OpenDrainage(s);return;}
+                if(Button(R(left,top+116,drains?81:152,31),"Overview")){
+                    LiveLook(ParisGeo.Centre,7520,0,80);return;
+                }
+                bool water=layer==Layer.Water;
+                if(Button(R(left+159,top+116,168,31),water?"Ceinture intérieure":"Local transformer")){
+                    if(water)LiveLook(s.utilities.Nearby(focus,true,ParisUtilities.Route.Ring),875,0,74);
+                    else{
+                        s.utilities.powerSite=s.utilities.Transformer(focus);
+                        LiveLook(s.utilities.sites[s.utilities.powerSite].p,220,angle,69);
+                    }
+                    return;
+                }
+            }
             if(catalog==null)return;
             string label=layer==Layer.Pollution?"Station air ratings":layer==Layer.Water?"Fountains":"EV chargers";
             if(Button(R(left+159,top+80,168,31),pins?"Hide pins":label,pins)){
@@ -117,6 +144,7 @@ namespace Haven
                 return;
             }
             if(!pins)return;
+            top+=tools;
             string status=catalog.feed.Busy?"Loading…":catalog.feed.issue??$"{catalog.places.Count} sites";
             Txt(R(left,top+117,227,23),label+"   ·   "+status,14,White,true);
             if(!catalog.feed.Busy&&Button(R(left+236,top+115,91,28),"Search here")){
@@ -143,6 +171,10 @@ namespace Haven
         void ParisConduits(){
             if(panel!=Panel.Metro)Open(Panel.Metro);
             utilitySection=true;
+            if(ParisPlaying&&liveParis.utilities!=null){
+                var section=liveParis.utilities.Section(focus);
+                LiveLook(section.center,section.range,angle,71);return;
+            }
             // The initial landmark or a river can be hundreds of metres
             // above or away from the closest street with a connected main.
             float best=float.MaxValue;
@@ -192,7 +224,8 @@ namespace Haven
         void ParisServiceCard(LiveParisSession s,float x,float y){
             var network=s.transit?.localNetwork;
             var routes=metro.paris.routes;
-            if(utilitySection){
+            if(utilitySection&&s.utilities!=null)ParisSectionReadout(y);
+            else if(utilitySection){
                 var stats=sim.Stats;
                 Card(R(22,y,300,108),12);
                 Txt(R(38,y+8,270,24),"Simulated mains   /   Load and capacity",14,White,true);

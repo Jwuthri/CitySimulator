@@ -8,6 +8,7 @@ SubShader {
         #pragma target 3.5
         #pragma vertex vert
         #pragma fragment frag
+        #pragma multi_compile_local _ UNCUT_WATER
         #pragma multi_compile_local _ MAPPED_WATER
         #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
         #include "UnityCG.cginc"
@@ -43,8 +44,10 @@ SubShader {
         #include "ParisCut.cginc"
         half4 frag(v2f i):SV_Target{
             ParisGround(i.wp);
+            #if !defined(UNCUT_WATER)
             float2 cutUV=(i.wp.xz+8)/(_Lots*16);
             if(all(cutUV>=0)&&all(cutUV<1))clip(.5-tex2D(_Excavation,cutUV).r);
+            #endif
             #if defined(MAPPED_WATER)
             // Keep the water and the retaining wall on the same filtered contour.
             // Depth here measures horizontal distance from the waterline in metres.

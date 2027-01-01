@@ -203,14 +203,22 @@ namespace Haven
                 }
                 var counts=R(x+4,y-104,DockWidth-8,38);
                 JadePanel(counts,15);
-                Txt(counts,$"{ready} eligible     ·     {inReview} in review     ·     {count-ready-inReview} blocked     ·     {skipped.Count} deferred",14,White,true,1);
+                Txt(R(counts.x+3,counts.y,290,38),$"{ready} ready · {inReview} review · {count-ready-inReview} blocked · {skipped.Count} later",13,White,true,1);
+                if(PlannerButton(R(counts.x+294,counts.y+3,95,32),"Service")){StartBlockSite();return;}
+                if(PlannerButton(R(counts.x+394,counts.y+3,114,32),"Paint stage")){BeginStageBrush();return;}
                 if(Action(stage,"Review eligible lots and defer the rest")){OpenStage();return;}
             }else Txt(R(x+282,y-58,100,26),summary,16,White,true);
             Txt(R(x+377,y-58,84,26),count>0?Money(cash):"",16,Brass,true,2);
             string note=parcelDrag?.issue??(held?rowError:null)??(!reviewingRow&&hover>=0?problem:null);
+            if(!held&&Painting&&faceBreak!=default&&note=="Open curb · drag area"){
+                var at=Project(faceBreak);
+                Fill(R(at.x-8,at.y-8,16,16),Rose,8);
+                Fill(R(at.x-51,at.y-36,102,24),Ink,8);
+                Txt(R(at.x-51,at.y-36,102,24),"Open curb",13,White,true,1);
+            }
             int mode=FreeLot?3:Painting?2:SingleLot?1:0;
             string guide=reviewingRow?p!=null?$"Lot {rowIndex+1}    {size.x} × {size.y} m    {p.fit.area} m²":$"Lot {rowIndex+1}    {size.x} × {size.y} m":
-                FreeLot&&corners.Count>0?corners.Count<2?"Pick second curb dot":corners.Count<4?"Add a corner":"Click first dot to close":mode==0?"Drag along curb dots":mode==1?"Drag from a curb dot":mode==2?"Drag across a block":"Pick first curb dot";
+                FreeLot&&corners.Count>0?corners.Count<2?"Pick second curb dot":corners.Count<4?"Add a corner":"Click first dot to close":mode==0?"Drag along curb dots":mode==1?"Drag from a curb dot":mode==2?"Click inside or drag":"Pick first curb dot";
             if(queuedBrush>=0&&!reviewingRow)guide=brushName[queuedBrush]+" · draw a lot";
             if(reviewingRow)guide=$"Lot {rowIndex+1}  ·  "+(QuotePermit(rowIndex)==Permit.Review?"Under review":Short(QuotePermit(rowIndex)));
             Txt(R(x+282,y-34,180,24),note??guide,12,note!=null?Rose:JadeLight,true);
@@ -251,10 +259,13 @@ namespace Haven
                 if(model.style.wall==i||hit.Contains(mouseUI))Outline(R(cx-12,y+19,24,24),White,12);
                 if(Action(hit,i==0?"Automatic materials":"Wall color")){BatchRules(rule,i);return;}
             }
-            if(DockButton(R(x+389,y+14,34,34),61,preview?"Show floor plans":"Preview buildings",preview)){
-                view.zoneBuildings=!preview;
-                if(held)streetStudy=!preview;
-                Preview();return;
+            if(DockButton(R(x+389,y+14,34,34),61,reviewingRow&&streetStudy&&!showFuture?"Show full permitted plan":preview?"Show floor plans":"Preview first openings",preview)){
+                if(reviewingRow){
+                    if(streetStudy&&!showFuture)showFuture=true;
+                    else{streetStudy=!streetStudy;showFuture=false;}
+                    ReviewQuote();
+                }else{view.zoneBuildings=!preview;Preview();}
+                return;
             }
             if(reviewingRow){
                 var target=R(x+429,y+14,43,34);Fill(target,batchAll?SeaGlass:JadeDark,14);Outline(target,Rim,14);

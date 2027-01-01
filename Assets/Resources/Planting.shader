@@ -6,6 +6,8 @@ SubShader {
  CGINCLUDE
  #include "UnityCG.cginc"
  sampler2D _BarkTex,_LeafTex,_Grass,_Hedge,_SurveyMask;
+ #define GROVE_WIND
+ float4 _GroveWind;
  float _SurveyActive;
  float4 _SurveyMask_TexelSize;
  void surveyClear(float2 xz){
@@ -27,9 +29,9 @@ SubShader {
  float4 wind(app v) {
      float4 p=v.vertex;
      if((v.uv.z>.5 && v.uv.z<1.5) || v.uv.z>3.5){
-         float gust=sin(dot(p.xz,float2(.17,.24))+_Time.y*.87);
-         float ripple=sin(dot(p.xz,float2(.36,.58))+_Time.y*1.65);
-         p.xz+=float2(.015,.008)*(ripple+gust*(v.uv.z<1.5?2.4:1))*saturate(v.uv.y);
+         float gust=sin(dot(p.xz,float2(.17,.24))+_GroveWind.z*.87266463);
+         float ripple=sin(dot(p.xz,float2(.36,.58))+_GroveWind.z*1.6406095);
+         p.xz+=_GroveWind.xy*.021*(ripple+gust*(v.uv.z<1.5?2.4:1))*saturate(v.uv.y);
      }
      return p;
  }

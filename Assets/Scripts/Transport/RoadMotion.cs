@@ -158,7 +158,7 @@ namespace Haven
             if(lane>0)p-=MappedStreets.Right(pose.Forward)*(3.48f*SmoothStep(0,1,lane));
             // Steering stays horizontal. Pitch the body from the actual wheelbase
             // so a lorry follows both the rising and falling halves of a deck.
-            if(p.y>Streets.Surface+.002f&&pose.Bay==0&&path.Count>1){
+            if((p.y>Streets.Surface+.002f||p.y<0)&&pose.Bay==0&&path.Count>1){
                 float half=pose.Freight?1.92f:1.34f;
                 var front=Point(path,meters,Min(meters[^1],progress+half),out _);
                 var back=Point(path,meters,Max(0,progress-half),out _);
@@ -399,7 +399,7 @@ namespace Haven
                 // world space. Road wear increases displacement, never speed.
                 float rough=.0025f;
                 if(map!=null&&(uint)pose.Tile<map.Length&&map[pose.Tile].kind==Kind.Road)
-                    rough+=HarborView.Wear(map[pose.Tile])*.000115f;
+                    rough+=HarborView.SurfaceWear(map[pose.Tile])*.000115f;
                 var p=pose.Position;
                 float span=heavy?1.83f:1.34f;
                 float Bed(Vector3 at)=>Sin(at.x*1.88f+at.z*1.53f)+.39f*Sin(at.z*4.38f-at.x*3.16f);

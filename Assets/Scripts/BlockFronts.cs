@@ -384,11 +384,18 @@ namespace Haven {
             else if(blockTab==8)FitSheet(x,y);
             else if(blockTab==9)MixSheet(x,y);
             else if(blockTab==10)SchoolSheet(x,y);
+            else if(blockTab==11)BidSheet(x,y);
+            else if(blockTab==12)OfferSheet(x,y);
+            else if(blockTab==13)PlanBalance(x,y);
             else if(blockTab==6)StageSheet(x,y);
             else if(blockTab==7)CompareUses(x,y,RowId(rowIndex),reviewTiles[rowIndex],reviewSites[rowIndex],true);
             else if(blockTab==4)WorksSheet(x,y);
             else CostSheet(x,y);
             if(rowError!=null&&blockTab!=4)Txt(R(x,y+364,300,24),rowError,13,ErrorInk);
+            if(blockTab==12){
+                if(PlannerButton(R(x,y+392,300,35),"Leave all deferred"))PickTool(0);
+                return true;
+            }
             if(PlannerButton(R(x,y+392,146,35),"Cancel"))PickTool(0);
             if(PlannerButton(R(x+152,y+392,148,35),works.active?"Buy both":n==1?"Buy lot":"Buy row",rowError==null))ApplyRow();
             return true;

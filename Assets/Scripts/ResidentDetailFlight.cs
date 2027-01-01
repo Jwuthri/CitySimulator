@@ -54,7 +54,7 @@ namespace Haven
             }
             try{
                 var library=view.streetLibrary;
-                foreach(string property in new[]{"_Garment","_Tailoring","_ArmFit","_FaceFit","_Eyes","_SkinFit","_GaitAge","_Cane"}){
+                foreach(string property in new[]{"_Garment","_Tailoring","_ClothFit","_ArmFit","_FaceFit","_Eyes","_SkinFit","_GaitAge","_Cane"}){
                     for(int i=8;i<StreetModels.CastEnd;i++){
                         if(i>=16&&i<StreetModels.CastStart)continue;
                         var m=library[i];
@@ -87,11 +87,13 @@ namespace Haven
                 }
                 library.streetBudget=originalBudget;
                 library.RankPortraits(Vector3.back*30,sampleMatrices,sampleCounts,null);
-                if(library.PortraitCount!=0)throw new InvalidOperationException("Stale portraits");
+                if(library.PortraitCount!=0||library.Featured(7,3))throw new InvalidOperationException("Stale portraits");
                 if(Transit.PassOffset(Vector3.forward,Vector3.forward,Vector3.back,1.3f,1.2f)<=0||
                    Transit.PassOffset(Vector3.forward*.4f,Vector3.forward,Vector3.forward,1.5f,.65f)>=0||
                    Transit.PassOffset(Vector3.forward+Vector3.up*3,Vector3.forward,Vector3.back,1,1)!=0||
                    Transit.PassOffset(Vector3.forward,Vector3.forward,Vector3.forward,1,1)!=0||
+                   Transit.EasePass(.41f,-.41f,.016f)<.38f||Transit.EasePass(.01f,0,.02f)!=0||
+                   Transit.EasePass(0,.6f,.05f)<=0||Transit.EasePass(.1f,.4f,0)!=.1f||
                    Transit.PickupRank(2.25f,4)!=2||Transit.PickupRank(1.98f,4)!=1||
                    Transit.PickupRank(.75f,4)!=0)
                     throw new InvalidOperationException("Passing or pickup queue spacing");
@@ -108,6 +110,37 @@ namespace Haven
                     }
                     Capture("Greetings"+phase,1.071f);
                 }
+                // Check successive mouth poses on a fixed cast, independent
+                // of variable simulation and render clock rates.
+                for(int phase=0;phase<2;phase++){
+                    Shader.SetGlobalFloat("_StreetSeconds",phase==0?1.73f:1.0f);
+                    for(int k=0;k<4;k++){
+                        int id=k==0?8:k==1?38:k==2?58:77;
+                        var actor=library[id];
+                        var fit=actor.material.GetVector("_FaceFit");
+                        Place(actor,StreetModels.Dress(new Vector4(.03f,phase==0?0:-.68f,.04f,-3),23),
+                            new Vector3((k-1.5f)*.308f,-fit.y-ResidentEyes.Fit(id).z*.001f+.024f,0),170+7*k);
+                    }
+                    Capture("Dialogue"+phase,.336f);
+                }
+                int[] bags={8,58,57,55};
+                for(int k=0;k<bags.Length;k++){
+                    var actor=library[bags[k]];
+                    var labels=new List<Vector4>();actor.near.GetUVs(1,labels);
+                    if(!labels.Exists(v=>v.w==94&&v.x==2))throw new InvalidOperationException("Bag binding "+bags[k]);
+                    Place(actor,new Vector4(.175f,0,1,(113+k*2)/16384f),
+                        new Vector3((k-1.5f)*.691f,-1.15f,0),k==3?145:k*22);
+                }
+                Capture("Commuters",.776f);
+                int[] fitting={57,37,69,73};
+                for(int k=0;k<fitting.Length;k++){
+                    var actor=library[fitting[k]];
+                    var tags=new List<Vector4>();actor.near.GetUVs(1,tags);
+                    if((k>=2)!=tags.Exists(v=>v.w==74))throw new InvalidOperationException("Jacket fastening "+fitting[k]);
+                    Place(actor,StreetModels.Resident(k*11+3,23),
+                        new Vector3((k-1.5f)*.632f,-1.09f,0),172+6*k);
+                }
+                Capture("Fittings",.728f);
                 int[] winter={8,37,50,63};
                 for(int k=0;k<4;k++){
                     var actor=library[winter[k]];
@@ -146,6 +179,18 @@ namespace Haven
                     }
                     Capture(yaw==180?"Skin":"Profile",.298f);
                 }
+                // Same scan, expression, pose and cast. Only the simulated
+                // resident age changes between these four portraits.
+                for(int k=0;k<4;k++){
+                    const int id=8;
+                    var actor=library[id];
+                    var fit=actor.material.GetVector("_FaceFit");
+                    var pose=StreetModels.Dress(new Vector4(0,0,0,-3),23);
+                    int age=21+18*k;
+                    pose.w+=StreetModels.Maturity(age);
+                    Place(actor,pose,new Vector3((k-1.5f)*.258f,-fit.y-ResidentEyes.Fit(id).z*.001f+.024f,0),171);
+                }
+                Capture("AgeProgression",.284f);
                 // Inspect all head materials at portrait distance. A detached
                 // missing eye is easy to miss in full-length cast captures.
                 for(int group=0;group<14;group++){

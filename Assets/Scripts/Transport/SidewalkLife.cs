@@ -23,6 +23,7 @@ namespace Haven
             if(a.Special==3){
                 if(sq>45*45)return;
                 g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
+                if(a.Plow)SnowPrints.Blade(g);
                 var orange=C(0xf99028,Sin((float)(CitySecond%60)*8)>0?(byte)205:(byte)72);
                 g.Cylinder(new Vector3(0,2.5f,.18f),.087f,.15f,orange,8);
                 propBudget--;return;
@@ -66,6 +67,13 @@ namespace Haven
                 g.Box(0,1.06f,.395f,.305f,.055f,.176f,canopy[key%canopy.Length]);
                 for(int j=-1;j<=1;j+=2)g.Box(.076f*j,1.203f,.395f,.014f,.09f,.016f,paper);
                 g.Box(0,1.248f,.395f,.166f,.014f,.016f,paper);
+                propBudget--;return;
+            }
+            if(a.Activity==StreetActivity.Menu){
+                g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
+                var menuHand=ShopPose.MenuHand(a.PickupProgress);
+                g.Box(menuHand,new Vector3(.082f,.156f,.016f),C(0x26343c));
+                g.Box(menuHand-Vector3.forward*.01f,new Vector3(.071f,.137f,.006f),C(0xa6d7ea,88));
                 propBudget--;return;
             }
             if(a.Activity==StreetActivity.Watch){
@@ -154,13 +162,9 @@ namespace Haven
                 }
                 propBudget--;return;
             }
-            if(a.Activity==StreetActivity.Serving){
+            if(a.Activity==StreetActivity.Serving&&a.TableService){
                 g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
-                g.Box(0,1.03f,.305f,.46f,.032f,.33f,C(0x50352a));
-                for(int k=-1;k<=1;k+=2){
-                    g.Cylinder(new Vector3(k*.11f,1.05f,.31f),.063f,.11f,C(0xfff1d4),8);
-                    g.Cylinder(new Vector3(k*.11f,1.16f,.31f),.052f,.005f,C(0x553225),8);
-                }
+                ServerTray(a);
                 propBudget--;return;
             }
             if(a.Activity==StreetActivity.Sweeping||a.Activity==StreetActivity.Sanitation){
@@ -215,6 +219,7 @@ namespace Haven
                 g.Beam(gripPoint,top,.023f,black);
                 float radius=(child?.428f:.566f)*Lerp(.16f,1,open);
                 float rise=Lerp(.52f,.18f,open);
+                cover?.Umbrella(g.WorldPoint(top-Vector3.up*(rise*.43f)),radius);
                 g.Cylinder(top-Vector3.up*rise,radius,rise*.81f,cloth,10,radius*.51f);
                 g.Cylinder(top-Vector3.up*(rise*.19f),radius*.51f,rise*.19f,cloth,10,.013f);
                 g.Cylinder(top,.018f,.066f,black,5);

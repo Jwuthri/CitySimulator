@@ -42,7 +42,7 @@ namespace Haven
         public FamilyMember Family(int id)=>families.Member(id);
         void InitFamilies(){
             families=new FamilyBook{
-                Relatives=new NativeHashMap<int,FamilyMember>(128,Allocator.Persistent),
+                Relatives=new NativeHashMap<int,FamilyMember>(math.max(128,State.Families?.Length??0),Allocator.Persistent),
                 Deaths=new NativeList<int3>(16,Allocator.Persistent),
                 Heirs=new NativeList<int3>(16,Allocator.Persistent),
                 Totals=new NativeArray<FamilyTotals>(1,Allocator.Persistent)

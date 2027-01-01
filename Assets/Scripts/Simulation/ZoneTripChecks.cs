@@ -166,6 +166,9 @@ namespace Haven
         }
 
         public static void Run(){
+            Check(TripTimes.BusWait(0)==2&&TripTimes.BusWait(13)==7,"headway must set expected bus wait");
+            Check(TripTimes.QueueCost(3*TripTimes.Unit)==30&&TripTimes.QueueCost(0)==0,"seat queue cost units");
+            Check(TripTimes.RoadMinutes(60,4*TripTimes.Unit,2*TripTimes.Unit)==3,"endpoint congestion weighting");
             int home=Lot(12),work=Lot(82);
             List<string> first;
             using(var sim=Town(false)){

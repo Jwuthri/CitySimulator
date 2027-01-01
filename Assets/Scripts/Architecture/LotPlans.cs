@@ -54,8 +54,11 @@ namespace Haven
             var site=new Lot(g,seed,ModelLevel(t),t.design,t.income,t.brand);
             if(t.parcel.Active){
                 CurveParcel parcel=null;
-                if(streets!=null&&ParcelBook.For(streets).sites.TryGetValue(t.parcel.address,out parcel))
-                    site.ParcelGround(parcel,t);
+                if(streets!=null&&ParcelBook.For(streets).sites.TryGetValue(t.parcel.address,out parcel)){
+                    if(g.openPit&&!Catalog.ForSale(t))g.excavation=ParcelExcavation.Create(parcel);
+                    if(g.excavation==null)site.ParcelGround(parcel,t);
+                }
+                g.openPit=g.excavation!=null;
                 site.ParcelBuilding(t,t.parcel.Width,t.parcel.Depth,parcel,streets);
                 return;
             }

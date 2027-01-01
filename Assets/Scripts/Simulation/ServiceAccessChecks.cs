@@ -81,6 +81,11 @@ namespace Haven
                         map[id].kind+" crossed a road closure or missed a reachable home");
                     Check(forecast[Home]==map[Home].coverage[i],"forecast differs from live coverage");
                 }
+                var study=new CollectionStudy(sim,N,false);
+                study.groups.Add(map[Home].group);
+                study.Collect();
+                Check(study.Supply(Home)==map[Home].coverage.x,"street preview crossed a truck cut");
+                if(!connected)Check(sim.PickupAt(Home,out _)==PickupLimit.Access,"missing truck access warning");
                 Check((map[depot].collectionStop==Home+1)==connected,"wrong collection stop");
             }
             Coverage(true);

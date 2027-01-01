@@ -39,7 +39,13 @@ namespace Haven
             Check(At(city,2).Homeless&&city.FindVacancies(2,offers)==1&&offers[0].Destination==to,"Rehousing offer");
             var outdated=offers[0];outdated.Rent++;
             Check(!city.Relocate(2,outdated)&&At(city,2).Home==from,"Reject stale lease");
+            Check((city.State.Removals?.Length??0)==0,"Rejected lease left no moving appointment");
             Check(city.Relocate(2,offers[0])&&!city.Relocate(2,offers[0]),"One lease only");
+            Check(city.State.Removals?.Length==1,"Exactly one removal per accepted lease");
+            var appointment=city.State.Removals[0];
+            Check(appointment.from==from&&appointment.to==to&&appointment.members==3&&
+                appointment.day==city.State.Day+1&&appointment.Arrival>=appointment.Start+MovingDay.Duration,
+                "Moving appointment keeps the household and both addresses");
             for(int i=1;i<=3;i++)
                 Check(city.TryCitizen(i,out var c)&&c.Home==to&&c.Work==job&&At(city,i).Id==1,"Family and job continuity");
             var tenant=At(city,2);
@@ -49,6 +55,8 @@ namespace Haven
             var save=JsonUtility.FromJson<CityState>(JsonUtility.ToJson(city.CaptureState()));
             using var replay=new CitySim((Tile[])city.Tiles.Clone(),n,save);
             Check(At(replay,1).Home==to&&At(replay,3).Id==tenant.Id&&At(replay,5).Savings==24440,"Move survives reload");
+            Check(replay.State.Removals?.Length==1&&replay.State.Removals[0].resident==appointment.resident&&
+                replay.State.Removals[0].Arrival==appointment.Arrival,"Removal schedule survives reload");
             save.Accounts[1].Savings=12000;
             save.Accounts[1].Tenure=1;save.Accounts[1].Debt=5000;
             using var owner=new CitySim((Tile[])city.Tiles.Clone(),n,save);

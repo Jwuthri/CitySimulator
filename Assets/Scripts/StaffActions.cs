@@ -110,10 +110,22 @@ namespace Haven
                     if(teacher)Txt(R(x,y+367,306,25),$"Former school   ·   {risk} pupils at risk",14,risk>0?Gold:White,true);
                     else if(transfers)Txt(R(x,y+367,306,25),person.Employer+"   ·   loses one worker",14,Gold);
                     Txt(R(x,y+394,306,23),"Estimates before reassignment or rehiring",12,Muted);
+                }else if(report.Kind==Kind.Waste){
+                    var yard=tiles[selected];var next=yard;next.jobs++;
+                    int gain=Catalog.ReadyCapacity(next)-Catalog.ReadyCapacity(yard);
+                    int monthly=Catalog.Upkeep(next)-Catalog.Upkeep(yard);
+                    Txt(R(x,y+339,306,25),$"Yard  +{gain} units   ·   +{Money(monthly)}/mo upkeep",13,Mint);
+                    if(transfers){
+                        var donor=tiles[person.Work];var after=donor;after.jobs=Max(0,donor.jobs-1);
+                        string loss=Catalog.Response(donor.kind)?$"{Catalog.ReadyCapacity(donor)-Catalog.ReadyCapacity(after)} units":
+                            donor.kind==Kind.School?$"{Catalog.PupilsPerTeacher} seats":"one worker";
+                        Txt(R(x,y+367,306,25),$"{donor.kind} loses {loss} until rehired",13,Gold);
+                    }
+                    Txt(R(x,y+394,306,23),"Reach and existing rounds still limit pickups.",12,Muted);
                 }else Txt(R(x,y+340,306,25),"Adjust pay and hours after hiring.",13,Muted);
                 if(Button(R(x,y+444,146,38),"‹  Candidates"))candidateId=0;
                 if(PrimaryButton(R(x+154,y+444,152,38),transfers?"Transfer":"Hire")){
-                    HireCandidate(person);
+                    if(!HireCandidate(person)){candidateRevision=-1;candidateId=0;Notify("Staffing changed · check available workers");}
                     candidateId=0;candidateRevision=-1;
                 }
                 return;

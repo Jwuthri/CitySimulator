@@ -9,6 +9,8 @@ Properties {
     // Serialized per-model properties survive Material copies for the
     // reduced mesh, cabin, emergency and station renderers.
     [HideInInspector] _Garment ("Garment cut", Vector)=(.466,.484,.078,8)
+    [HideInInspector] _Stubble ("Facial hair fit", Float)=0
+    [HideInInspector] _ClothFit ("Checks, flap, short sleeves, coat", Vector)=(0,0,0,0)
     [HideInInspector] _Tailoring ("Clothing detail", Vector)=(0,0,0,0)
     [HideInInspector] _ArmFit ("Arm fit", Vector)=(.14,.47,.01,.14)
     [HideInInspector] _FaceFit ("Head fit", Vector)=(0,0,0,1)
@@ -71,10 +73,21 @@ SubShader {
     #ifdef HAVEN_RIG
     float4 _RescueRows[63];
     #endif
-    float4 _Tailoring;
+    float4 _Tailoring,_ClothFit;
+    float _Stubble;
     float4 _DoorPivot, _Garment, _Windscreen, _Boot, _ArmFit, _FaceFit, _Eyes;
     float4 _SkinFit;
     float _StreetSeconds, _GaitAge, _Cane;
+    // One clock for the skinned lid, iris, portrait and tear film.
+    // Closing is faster than opening. A staggered onset prevents a
+    // commuter group from blinking in lockstep.
+    float residentBlink(float seed){
+        float period=3.15+2.3*frac(seed*.391+.34);
+        float beat=_StreetSeconds/period+seed*.179;
+        float onset=.27+.44*frac(floor(beat)*.618034+seed*.521);
+        float t=(frac(beat)-onset)*period;
+        return smoothstep(-.062,.0,t)*(1-smoothstep(.017,.143,t));
+    }
     float _Height, _Kind, _Studio, _Delivery, _KitLayer, _HalfTrack;
     UNITY_DECLARE_TEX2DARRAY(_CityKits);
     UNITY_DECLARE_TEX2DARRAY(_KitDetails);
@@ -165,7 +178,9 @@ SubShader {
         bool featured=state.w>16||_Studio>.5;
         if(state.w>16)state.w-=32;
         float mode=round(state.w);
-        float identity=round((state.w-mode)*16384);
+        float packedLook=(state.w-mode)*16384;
+        float identity=round(packedLook);
+        float years=saturate((packedLook-identity)*(16./6.));
         float code=max(0,identity-1);
         float dye=identity==0?0:fmod(code,16)+1;
         float headwear=fmod(floor(code/16),8);
@@ -180,8 +195,18 @@ SubShader {
             if(_Garment.w==7 && piece!=3)active=false;
             if(piece==6)active=_Studio>1.5||(_Studio<.5&&identity>0&&
                 (_Season.z>.26+frac(code*.276)*.53||headwear==5&&_Tailoring.x>.5));
-            if(mode==5)active=piece==5;else if(piece==5)active=false;
-            if(!active)v.vertex.xyz=float3(0,.92*_Height,0);
+            if(piece==7||piece==8)active=true;
+            if(piece==9)active=identity>0&&(headwear==7||headwear==0&&build<0)&&
+                ((mode==0&&state.x<.667)||mode==6||mode==7||mode==10||mode==-3);
+            if(mode==5 && piece!=7)active=piece==5;else if(piece==5)active=false;
+            if(!active){
+                v.vertex.xyz=float3(0,.92*_Height,0);
+                part=float4(4,4,0,part.w);
+            }else if(piece==9){
+                // Soft lag from the wearer's stride, anchored at the straps.
+                float settle=1-smoothstep(.63,.81,v.vertex.y/_Height);
+                v.vertex.z-=settle*(.006+.006*sin(18.84956*state.x+code));
+            }
             else if(piece==3&&_Garment.w<8){
                 v.vertex.x*=.89;
                 v.vertex.y+=_Garment.w==6?.022:.011;
@@ -223,11 +248,12 @@ SubShader {
                 float coat=_Season.z*smoothstep(.39,.52,torso)*(1-smoothstep(.77,.86,torso));
                 v.vertex.x*=1+.044*coat;
                 v.vertex.z*=1+.106*coat;
-                if(arm&&joint!=8)cloth=lerp(cloth,1,coat);
+                if(arm&&joint!=8&&_ClothFit.z<.5)cloth=lerp(cloth,1,coat);
             }
         }
         // All accents run in bind space before solving hands or applying
         // bones. Both the shadow caster and colour pass see the same pose.
+        float speech=0;
         float3 toEye=unity_ObjectToWorld._m03_m13_m23-_WorldSpaceCameraPos;
         UNITY_BRANCH if(dot(toEye,toEye)<1024 && identity>0){
             float pulse=_StreetSeconds*(1.34+frac(code*.787)*.78)+code;
@@ -240,11 +266,42 @@ SubShader {
                 float jaw=smoothstep(_SkinFit.x*.5,_SkinFit.x+6,_Eyes.z-q.y);
                 float voice=state.w==-3&&!railing?saturate(-state.y*2):0;
                 float vowel=.51+.31*sin(pulse*6.2)+.18*sin(pulse*10.1);
+                speech=voice*vowel;
+                // Repeated casts share a scan but retain a stable individual
+                // jaw and nose profile across trips. Fade to the base fit at
+                // the portrait boundary. Leave hair, eyewear and collar fixed.
+                float closeFit=1-smoothstep(64,225,dot(toEye,toEye));
+                float widthBias=frac(code*.618034)-.5;
+                float noseBias=frac(code*.381+.27)-.5;
+                float lower=smoothstep(9,43,_Eyes.z-q.y)*(1-smoothstep(82,112,_Eyes.z-q.y));
+                float cheek=smoothstep(-116,-53,q.z)*(1-smoothstep(64,83,abs(q.x)));
+                float nose=(1-smoothstep(4,16,abs(q.x)))*(1-smoothstep(6,22,abs(q.y)));
+                v.vertex.x+=closeFit*cheek*lower*widthBias*q.x*.000103;
+                v.vertex.z+=closeFit*front*nose*noseBias*.004;
+                // Age the soft tissue around the cheekbone and chin. The
+                // actual lids and mouth stay on their scanned landmarks.
+                float pad=smoothstep(15,34,abs(q.x))*(1-smoothstep(52,70,abs(q.x)));
+                float midFace=1-smoothstep(5,22,abs(_Eyes.z-q.y-29));
+                v.vertex.y-=closeFit*cheek*years*pad*midFace*.0043;
+                float jowl=smoothstep(36,58,_Eyes.z-q.y)*(1-smoothstep(66,95,_Eyes.z-q.y));
+                v.vertex.y-=closeFit*cheek*pad*jowl*years*.005;
+                v.vertex.x+=closeFit*cheek*pad*jowl*years*q.x*.000061;
+                v.vertex.z+=closeFit*cheek*pad*midFace*(.0025-.007*years);
+                float chin=smoothstep(8,22,_Eyes.z-q.y-_SkinFit.x);
+                v.vertex.z+=closeFit*front*chin*(.005*widthBias+.002*years);
+                // Let loose hair follow the shoulders with a shorter,
+                // delayed arc. Keep the hairline and helmet fixed.
+                if(_SkinFit.y>1.5&&part.x<=4){
+                    float loose=smoothstep(25,144,_Eyes.z-q.y)*smoothstep(69,94,abs(q.x))*
+                        (1-smoothstep(-70,-33,q.z))*(1-smoothstep(123,168,abs(q.x)));
+                    float swing=sin(pulse*2.2+q.y*.012)+.47*sin(pulse*3.1+q.x*.014);
+                    v.vertex.xz+=loose*float2(.0047*swing,.0026*sin(pulse*2.4+q.y*.01));
+                }
                 float brow=(1-smoothstep(6,23,abs(q.y-_Eyes.z-16)))*smoothstep(-20,23,q.x);
                 v.vertex.y+=front*voice*(brow*.0023*sin(pulse*1.72)-jaw*vowel*.0046);
             }
             if(torso>.78 && part.w==0 && abs(v.texcoord2.w)<.01){
-                float blink=1-smoothstep(.004,.022,abs(frac(_StreetSeconds*.241+fmod(code,16)*.179)-.5));
+                float blink=residentBlink(fmod(code,16));
                 float talk=state.w==-3&&state.y<-.26?saturate(-state.y)*(.5+.5*sin(_StreetSeconds*18.5+code)):0;
                 float smile=state.w==-3?.42+.36*sin(pulse*1.9):.09;
                 v.vertex.y+=dot(v.texcoord2,float4(blink,smile,talk,sin(pulse)));
@@ -264,10 +321,22 @@ SubShader {
             if(!arm&&_Tailoring.x>.5&&torso<.51&&torso>_Garment.x-.018&&state.w==0&&state.x<.667){
                 float hemMotion=(1-smoothstep(_Garment.x,.515,torso))*saturate(cloth);
                 float flutter=sin(pulse*2.1+v.vertex.x*12);
+                float2 breeze=mul((float3x3)unity_WorldToObject,float3(_GroveWind.x,0,_GroveWind.y)).xz;
+                v.vertex.xz+=hemMotion*(.006+.003*flutter)*breeze;
                 v.vertex.z+=hemMotion*(.009*flutter-.016*state.z);
                 v.vertex.x+=hemMotion*.007*sin(pulse*1.35);
             }
             #endif
+            if(featured&&state.w==0&&state.x<.667&&torso>.29&&!arm&&part.w==0){
+                // Compress the fabric on the advancing hip. Follow the
+                // bind-space seam so the fold stays attached to the leg.
+                float knee=1-smoothstep(.012,.075,abs(torso-.315));
+                float waist=1-smoothstep(.018,.082,abs(torso-_Garment.x));
+                float wave=state.x*9.42478+step(0,v.vertex.x)*3.14159;
+                float tuck=sin(145*torso+2*sin(wave)+abs(v.vertex.x)*9);
+                v.vertex.z+=.0036*tuck*(waist*saturate(cloth)+knee*abs(cloth))*
+                    (.58+.42*sin(wave))*smoothstep(.028,.092,v.vertex.z);
+            }
             if(torso>.5&&torso<.86&&!arm&&state.w!=-5){
                 float chest=smoothstep(.5,.71,torso)*(1-smoothstep(.76,.86,torso));
                 v.vertex.z+=.005*chest*sin(pulse)*saturate(v.vertex.z*12);
@@ -277,7 +346,9 @@ SubShader {
         // Positive values are accessory codes. The negative range carries
         // the interpolated sleeve weight for material boundaries.
         v.texcoord1.w=part.w>0?part.w:-sleeveMask;
-        v.texcoord1.y=identity>0?floor(code/512):0;
+        // Preserve the integral trouser palette. The fractional channel
+        // carries the same vowel envelope that moved this resident's jaw.
+        v.texcoord1.y=identity>0?floor(code/512)+.375*speech:0;
         // The interaction batches carry a local grip target in metres. -6
         // mirrors it across both palms, -7 drives only the right arm, and
         // -8 puts the second grip farther down a moving broom handle.
@@ -432,7 +503,7 @@ SubShader {
                     skin=lerp(skin,still,weights.x*state.z);
                 }
                 if(weights.x>.001&&((state.w==6&&state.y==side)||(state.w==8&&side>0)||state.w==9)){
-                    float3 goal=state.w==6?float3(side*.422,.986,.067):
+                    float3 goal=state.w==6?float3(side*.422,.986+.014*sin(_StreetSeconds*3.8),.067+.072*sin(_StreetSeconds*3.8)):
                         state.w==8?float3(.193,_Height*.723,.278):float3(side*.271,.978,.35);
                     reachHand(v,weights,side,goal);
                     skin=lerp(skin,still,weights.x);
@@ -501,7 +572,13 @@ SubShader {
         }
         if(identity>0&&state.w>-6&&state.w!=-2&&state.w!=-5&&state.w!=3&&state.w!=4&&state.w<6&&state.x<.667)
             v.vertex.y*=1+(floor(code/1024)-1.5)*.022;
-        action=float2(dye+(featured?32:0),cloth);return;
+        if(identity>0&&state.w==0&&state.x<.667){
+            // Rotate from the hips, keeping planted feet fixed.
+            float rise=max(0,v.vertex.y-.47*_Height);
+            v.vertex.z+=rise*(.044*years+.012*(frac(code*.367)-.5));
+            v.vertex.x+=rise*.009*sin(state.x*9.42478)*step(.01,state.x);
+        }
+        action=float2(dye+(featured?32:0)+years*.375,cloth);return;
         #else
         // Suppress rigid delivery racks and refrigeration fittings only.
         if(_Response>0 && part.x<0 && v.vertex.y>2.13)v.vertex.xyz=float3(0,1,0);
@@ -605,21 +682,25 @@ SubShader {
             float u=x/_Eyes.w;
             float aa=clamp(fwidth(y)*.63,.55,2.1);
             float open=saturate(1-u*u);
-            float blink=1-smoothstep(.004,.022,abs(frac(_StreetSeconds*.241+seed*.179)-.5));
+            float blink=residentBlink(seed);
             float bottom=-3.8*open+.92*u;
             float top=bottom+(1-blink)*8.5*open;
             float edge=1-smoothstep(.86,1.05,abs(u));
             float white=smoothstep(-aa,aa,min(y-bottom,top-y))*edge*(1-blink);
-            float2 iris=float2(x,y-1.1);
+            float2 shift=residentGaze(seed);
+            float2 iris=float2(x+(q.x>mid?1.3:-1.3)*shift.x,y-.78+shift.y);
             float r=length(iris);
             float green=frac(seed*.617+_Eyes.x*.143);
             half3 hue=lerp(half3(.275,.165,.11),half3(.16,.307,.355),smoothstep(.53,.92,green));
-            half3 lens=lerp(half3(.756,.728,.688),hue*(.93+.15*sin(r*2.3)),1-smoothstep(4.82-aa,5.32+aa,r));
-            lens*=.52+.48*smoothstep(.08,.88,abs(r-5.21));
-            lens=lerp(half3(.039,.031,.026),lens,smoothstep(1.75-aa,2.55+aa,r));
+            half shade=lerp(.67,1,smoothstep(.17,.78,base.r));
+            float irisSize=clamp(_Eyes.w*.40,5.15,6.42);
+            half3 lens=lerp(half3(.728,.711,.69)*shade,hue*(.88+.13*sin(r*2.3)),1-smoothstep(irisSize-.48-aa,irisSize+aa,r));
+            lens*=.52+.48*smoothstep(.08,.88,abs(r-irisSize));
+            float pupil=lerp(1.82,2.98,saturate(_Night+.29*_Dusk));
+            lens=lerp(half3(.039,.031,.026),lens,smoothstep(pupil-aa,pupil+.69+aa,r));
             lens*=.68+.32*smoothstep(.1,2.4,top-y);
             float2 spot=iris-float2(q.x>mid?1.8:-1.8,1.5);
-            lens+=.82*exp(-dot(spot,spot)*.79);
+            lens+=.57*exp(-dot(spot,spot)*.79);
             half3 result=lerp(base,lens,white);
             result*=1-edge*(.49*(1-smoothstep(.16,1.37+aa*.3,abs(y-top)))+
                 .13*(1-smoothstep(0,1.65,abs(y-top-3.3)))*open);
@@ -710,6 +791,8 @@ SubShader {
             #ifdef HAVEN_RIG
             bool featured=i.proxy.x>=32;
             if(featured)i.proxy.x-=32;
+            half years=saturate(frac(i.proxy.x)*(8./3.));
+            i.proxy.x=floor(i.proxy.x);
             float3 head=(i.bindPos-_FaceFit.xyz)*1000;
             half oil=0;
             float eyeRange=_Studio>.5?0:distance(_WorldSpaceCameraPos.xyz,i.wp);
@@ -722,7 +805,30 @@ SubShader {
                 base=lerp(base,portrait,mask);
                 float seed=max(0,i.proxy.x-1);
                 base=portraitEye(base,head.xy,seed,mask);
-                base=faceDetail(base,head,seed,mask,oil);
+                half speech=saturate((i.proxy.w-round(i.proxy.w))*(8./3.));
+                base=faceDetail(base,head,seed,mask,speech,years,oil);
+                UNITY_BRANCH if(featured&&eyeRange<7&&(years>.01||speech>.01))
+                    base=expressionLines(base,head,oil,years,speech,eyeRange,seed,mask);
+                // Small warmth changes stay inside the skin mask. Preserve
+                // the eye whites, headwear and hair colour.
+                half warm=frac(seed*.736+.19)-.5;
+                base*=1+half3(.087,.032,-.043)*warm*oil;
+                UNITY_BRANCH if(featured&&_Stubble>.5&&eyeRange<8){
+                    // In rest space the stubble stays on the cheeks while
+                    // lips and jaw move. Leave the lip seam and nostrils clear.
+                    float x=abs(head.x-(_Eyes.x+_Eyes.y)*.5);
+                    float y=_Eyes.z-head.y;
+                    float lower=y-_SkinFit.x;
+                    half jaw=smoothstep(12,24,lower+x*.68);
+                    half guard=smoothstep(17,26,x+abs(lower)*1.36);
+                    half moustache=(1-smoothstep(12,23,x))*smoothstep(-19,-14,lower)*(1-smoothstep(-9,-5,lower));
+                    half amount=smoothstep(.38,.94,frac(seed*.361+round(i.proxy.w)*.287));
+                    half beard=max(jaw*guard,moustache)*amount*oil*(1-smoothstep(4,8,eyeRange));
+                    float2 st=head.xy*float2(.83,1.27);
+                    half grain=frac(52.982*frac(dot(floor(st),float2(.06711,.00583))))-.5;
+                    grain*=1-smoothstep(.5,1.6,fwidth(st.y));
+                    base*=1-beard*(half3(.51,.47,.41)+grain*.42);
+                }
             }
             // Paint in bind space so tape follows sleeves and trouser legs.
             UNITY_BRANCH if(_RescuePose>0){
@@ -763,7 +869,7 @@ SubShader {
                 tint=lerp(tint,half3(.215,.395,.32),saturate(t*4-1));
                 tint=lerp(tint,half3(.71,.56,.36),saturate(t*4-2));
                 tint=lerp(tint,half3(.385,.267,.355),saturate(t*4-3));
-                half3 trousers=lerp(half3(.20,.31,.47),half3(.56,.41,.29),i.proxy.w/7);
+                half3 trousers=lerp(half3(.20,.31,.47),half3(.56,.41,.29),round(i.proxy.w)/7);
                 half3 pigment=i.proxy.y<0?trousers:tint;
                 half lightness=luminance*(seed<5?.95h:seed<10?1.47h:2.03h);
                 half skin=smoothstep(.013h,.048h,base.r-base.g)*smoothstep(.002h,.028h,base.g-base.b);
@@ -785,6 +891,21 @@ SubShader {
                         finish<6.5?half3(.042,.043,.051):half3(.047,.096,.142);
                 }
             }
+            #ifdef HAVEN_FACE
+            // The near accessories share the same draw as the resident.
+            UNITY_BRANCH if(i.proxy.z>90){
+                half3 canvas=lerp(half3(.13,.20,.235),half3(.48,.255,.12),frac(i.proxy.x*.37));
+                base=i.proxy.z<91.5?canvas:i.proxy.z<92.5?canvas*.78:
+                    i.proxy.z<93.5?half3(.076,.079,.084):half3(.74,.642,.461);
+            }else if(i.proxy.z>80){
+                half3 tone=tex2Dlod(_Portrait,float4(.39,.51,0,3)).rgb;
+                half bowl=1-smoothstep(.25,.73,length(i.uv-half2(.14,-.04)));
+                half rim=1-smoothstep(.05,.18,abs(length(i.uv)-.8));
+                half fold=1-smoothstep(.03,.18,abs(length(i.uv*half2(1.17,1))-.61));
+                base=tone*half3(.946,.934,.93)*(.97-.32*bowl+.09*rim-.12*fold);
+            }else if(i.proxy.z>70)
+                base=i.proxy.z<73.5?half3(.16,.14,.12):half3(.46,.44,.412);
+            #endif
             #endif
             #ifdef HAVEN_CAR
             UNITY_BRANCH if(_Response>0){
@@ -872,7 +993,8 @@ SubShader {
                 color+=half3(.083,.122,.156)*(.16+.84*sheen)*(1-.76*night);
                 packed.b=.21;
             }
-            UNITY_BRANCH if(i.proxy.z>60 && eyeRange<15){
+            if(i.proxy.z>70&&i.proxy.z<80)packed.ba=half2(.23,.78);
+            UNITY_BRANCH if(i.proxy.z>60 && i.proxy.z<70 && eyeRange<15){
                 float2 wool=float2(i.bindPos.x+i.bindPos.z*.64,i.bindPos.y);
                 float yarn=wool.y*354+3*sin(wool.x*30);
                 half ridge=(1-smoothstep(.7,3.1,fwidth(yarn)))*sin(yarn);
@@ -898,14 +1020,15 @@ SubShader {
                 color+=scatter*base*half3(.23,.108,.062);
                 half film=pow(saturate(dot(reflect(-view,n),sunDir)),14)*light;
                 color+=oil*(1-night)*(.056h*film+.017h*saturate(n.y));
-                color=groom(color,base,head,n,view,sunDir,light,night,eyeRange);
+                UNITY_BRANCH if(featured&&eyeRange<12)
+                    color=groom(color,base,head,n,view,sunDir,light,night,eyeRange,i.proxy.x,years);
                 UNITY_BRANCH if(featured&&eyeRange<10&&mask>.001){
                     // A narrow tear line under the iris, warm cheeks and
                     // cool fill from above. Obey glasses and the blink clock.
                     float nearWeight=mask*(1-smoothstep(4,10,eyeRange));
                     float xx=min(abs(head.x-_Eyes.x),abs(head.x-_Eyes.y));
                     float yy=head.y-_Eyes.z;
-                    half open=smoothstep(.004,.022,abs(frac(_StreetSeconds*.241+max(0,i.proxy.x-1)*.179)-.5));
+                    half open=1-residentBlink(max(0,i.proxy.x-1));
                     float edge=yy+3.9-.018*xx*xx;
                     half lid=(1-smoothstep(6,11,xx))*(1-smoothstep(.26,.79+fwidth(yy),abs(edge)));
                     half cheeks=(1-smoothstep(9,28,abs(yy+24)))*(1-smoothstep(9,26,xx));
@@ -914,50 +1037,85 @@ SubShader {
                 }
                 half textile=saturate(abs(i.proxy.y))*(1-skinArea)*
                     (1-smoothstep(.77,.853,i.bindPos.y/_Height));
+                half bareArm=_ClothFit.z*max(saturate(-i.proxy.z),smoothstep(.09,.126,abs(i.bindPos.x)/_Height))*
+                    (1-smoothstep(_Garment.y-.02,_Garment.y+.016,i.bindPos.y/_Height));
+                textile*=1-bareArm;
                 half velvet=pow(1-saturate(dot(n,view)),3);
                 color+=textile*velvet*(.062h+.075h*light)*(1-.79*night);
                 // Tailoring follows the undeformed surface. A shared pixel
                 // footprint fades the thread, then the seam and finally folds.
-                float2 clothUV=float2(i.bindPos.x+.41*i.bindPos.z,i.bindPos.y);
-                float footprint=max(.0001,max(fwidth(clothUV.x),fwidth(clothUV.y)));
-                half detail=1-smoothstep(.003,.022,footprint);
-                half sleeveAmount=saturate(-i.proxy.z);
-                float height=i.bindPos.y/_Height;
-                float hem=lerp(_Garment.x,_Garment.y,sleeveAmount);
-                float border=abs(height-(i.proxy.y<0?_Garment.z:hem))*_Height;
-                half seam=1-smoothstep(.001,.003+footprint,abs(border-.012));
-                half rib=1-smoothstep(.009,.038,border);
-                float2 weave=clothUV*lerp(float2(125,148),float2(93,91),_Tailoring.z);
-                half visible=1-smoothstep(.18,.56,footprint*125);
-                half thread=sin(weave.x*6.283)*sin(weave.y*6.283+weave.x*1.37);
-                float bend=height-lerp(i.proxy.y<0?.276:.567,.622,sleeveAmount);
-                half fold=saturate(1-abs(bend)*13);
-                float angle=clothUV.y*157+sin(clothUV.x*26+clothUV.y*29)*1.3;
-                half pleats=sin(angle)*.062*fold;
-                half fasten=(1-sleeveAmount)*smoothstep(.036,.119,i.bindPos.z)*
-                    smoothstep(hem,hem+.023,height)*(1-smoothstep(.735,.791,height));
-                float x=abs(i.bindPos.x-_FaceFit.x*.25);
-                half placket=1-smoothstep(.002,.005+footprint,x);
-                half piping=1-smoothstep(.001,.0028+footprint,abs(x-.012));
-                float gap=(frac((i.bindPos.y-.017)*11)-.5)/11;
-                half button=1-smoothstep(.005,.0065+footprint,length(float2(x,gap)));
-                half trim=_Tailoring.y<.5?0:_Tailoring.y<1.5?.17*placket-.06*piping:.23*button+.055*piping;
-                half crease=detail*(.088*seam+.042*rib-pleats+fasten*trim);
-                half rain=_Studio>.5?0:_CityWeather.z*(1-_Season.z)*smoothstep(.48,.97,n.y);
-                color*=1+textile*(.068*visible*thread-crease-.13*rain);
-                UNITY_BRANCH if(featured&&textile>.1&&eyeRange<12){
-                    // Field jackets get topstitched pocket flaps. Vary
-                    // the fabric by outfit without tinting exposed skin.
-                    float2 pocket=float2(abs(x-.104)-.049,abs(i.bindPos.y-_Height*.692)-.022);
-                    float pocketEdge=max(pocket.x,pocket.y);
-                    half flap=(1-smoothstep(.001,.003+footprint,abs(pocketEdge)))*
-                        fasten*step(.5,_Tailoring.y);
-                    half denim=step(i.proxy.y,0)*(1-smoothstep(.001,.004+footprint,abs(x-.108)));
-                    half glint=pow(1-saturate(dot(view,n)),4)*smoothstep(.25,.9,n.y);
-                    color*=1-textile*detail*(.19*flap+.121*denim);
-                    color+=textile*rain*glint*.19*(1-night);
+                UNITY_BRANCH if(textile>.01&&eyeRange<16){
+                    float2 clothUV=float2(i.bindPos.x+.41*i.bindPos.z,i.bindPos.y);
+                    float footprint=max(.0001,max(fwidth(clothUV.x),fwidth(clothUV.y)));
+                    half detail=1-smoothstep(.003,.022,footprint);
+                    half sleeveAmount=saturate(-i.proxy.z);
+                    float height=i.bindPos.y/_Height;
+                    float hem=lerp(_Garment.x,_Garment.y,sleeveAmount);
+                    float border=abs(height-(i.proxy.y<0?_Garment.z:hem))*_Height;
+                    half seam=1-smoothstep(.001,.003+footprint,abs(border-.012));
+                    half rib=1-smoothstep(.009,.038,border);
+                    float2 weave=clothUV*lerp(float2(125,148),float2(93,91),_Tailoring.z);
+                    half visible=1-smoothstep(.18,.56,footprint*125);
+                    // Cotton twill and interlocking knit loops in rest space.
+                    // Fade each repeat before it reaches the Nyquist limit.
+                    half thread=0;
+                    UNITY_BRANCH if(visible>.01){
+                        float2 yarn=weave*6.283;
+                        half twill=sin(yarn.x+yarn.y*.56)*cos(yarn.y);
+                        half knit=cos(yarn.x+.85*sin(yarn.y))*.72+.28*sin(yarn.y*2+cos(yarn.x));
+                        thread=lerp(twill,knit,_Tailoring.z);
+                    }
+                    float bend=height-lerp(i.proxy.y<0?.276:.567,.622,sleeveAmount);
+                    half fold=saturate(1-abs(bend)*13);
+                    float angle=clothUV.y*157+sin(clothUV.x*26+clothUV.y*29)*1.3;
+                    half pleats=sin(angle)*.062*fold;
+                    half fasten=(1-sleeveAmount)*smoothstep(.036,.119,i.bindPos.z)*
+                        smoothstep(hem,hem+.023,height)*(1-smoothstep(.735,.791,height));
+                    float x=abs(i.bindPos.x-_FaceFit.x*.25);
+                    half placket=1-smoothstep(.002,.005+footprint,x);
+                    half piping=1-smoothstep(.001,.0028+footprint,abs(x-.012));
+                    float gap=(frac((i.bindPos.y-.017)*11)-.5)/11;
+                    half button=1-smoothstep(.005,.0065+footprint,length(float2(x,gap)));
+                    half trim=_Tailoring.y<.5?0:_Tailoring.y<1.5?.17*placket-.06*piping:.23*button+.055*piping;
+                    half crease=detail*(.088*seam+.042*rib-pleats+fasten*trim);
+                    half rain=_Studio>.5?0:_CityWeather.z*(1-_Season.z)*smoothstep(.48,.97,n.y);
+                    color*=1+textile*(.068*visible*thread-crease-.13*rain);
+                    UNITY_BRANCH if(featured&&textile>.1&&eyeRange<12){
+                        // Field jackets get topstitched pocket flaps. Vary
+                        // the fabric by outfit without tinting exposed skin.
+                        float2 pocket=float2(abs(x-.104)-.049,abs(i.bindPos.y-_Height*.692)-.022);
+                        float pocketEdge=max(pocket.x,pocket.y);
+                        half flap=(1-smoothstep(.001,.003+footprint,abs(pocketEdge)))*
+                            fasten*_ClothFit.y;
+                        // Let a stable subset of knit and woven outfits carry
+                        // a knitted rib or subtle windowpane check across seams.
+                        half pattern=frac((i.proxy.x-1)*.4375);
+                        float2 warp=float2(i.bindPos.x+.63*i.bindPos.z,i.bindPos.y);
+                        float2 grid=abs(frac(warp*22)-.5);
+                        half check=1-smoothstep(.016,.045+footprint*22,min(grid.x,grid.y));
+                        half cable=cos(warp.x*426+sin(warp.y*151)*.91)*(1-smoothstep(.003,.007,footprint));
+                        half clothPattern=lerp(-check*.089*step(.57,pattern)*_ClothFit.x,.054*cable,_Tailoring.z);
+                        color*=1+detail*textile*step(.05,i.proxy.y)*step(_Garment.w,8)*
+                            smoothstep(.43,.54,height)*(1-smoothstep(.72,.81,height))*clothPattern;
+                        // A second row of stitches and alternating twill
+                        // bands use the scan coordinates, never screen UVs.
+                        float across=clothUV.x+clothUV.y*.17;
+                        float hemDistance=abs(border-.018);
+                        half hems=1-smoothstep(.00065,.0015+footprint,hemDistance);
+                        half dash=smoothstep(.2,.56,abs(frac(across*109)-.5)*2);
+                        half threadFade=1-smoothstep(.0012,.0042,footprint);
+                        half stitches=hems*dash*threadFade;
+                        half lapel=smoothstep(.55,.62,height)*(1-smoothstep(.72,.79,height));
+                        half jacket=lapel*step(.05,i.proxy.y)*step(_Garment.w,7)*_ClothFit.y;
+                        half herringbone=sin(490*(clothUV.y+abs(frac(across*40)-.5)*.016));
+                        color*=1+textile*(stitches*.19+threadFade*jacket*herringbone*.049);
+                        half denim=(1-_ClothFit.w)*step(i.proxy.y,0)*(1-smoothstep(.001,.004+footprint,abs(x-.108)));
+                        half glint=pow(1-saturate(dot(view,n)),4)*smoothstep(.25,.9,n.y);
+                        color*=1-textile*detail*(.19*flap+.121*denim);
+                        color+=textile*rain*glint*.19*(1-night);
+                    }
+                    packed.b=lerp(packed.b,.66+.19*_Tailoring.z-.27*rain,textile*.62);
                 }
-                packed.b=lerp(packed.b,.66+.19*_Tailoring.z-.27*rain,textile*.62);
                 // Contact shading at the cuffs and the welt of each shoe.
                 // Evaluate in rest space so details follow the animated mesh.
                 float h=i.bindPos.y/_Height;

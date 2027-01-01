@@ -183,6 +183,7 @@ namespace Haven
             if(r.Kind==Kind.Shops&&r.ClosingMinute<=r.OpeningMinute)
                 return ("Shop closed today",r.Crew.Hired>0?"All staff are absent":"Hire staff to open the shop",Layer.Employment);
             if(r.TurnedAway>0)return ($"{r.TurnedAway} pupils without seats","Check teacher cover or add places",Layer.Education);
+            if(t.condition.suspended>0&&r.Move==FirmMove.Paused&&sim.State.frozenJobs==0)return ($"{t.condition.suspended} vacancies on hold","Recruitment resumes when more workers are available",Layer.Employment);
             if(t.condition.suspended>0&&r.Move==FirmMove.Trimmed&&sim.State.frozenJobs==0)return ($"{t.condition.suspended} posts closed to stop losses","Posts reopen as orders recover",Layer.Employment);
             if(t.condition.suspended>0)return ($"{t.condition.suspended} jobs frozen in downturn","Posts reopen as business demand recovers",Layer.Employment);
             if(r.Crew.Vacancies>0)return ($"{r.Crew.Hired} of {r.Crew.Positions} jobs filled",r.ManualHiring?"Review manual hiring in the staff roster":"Check local labor supply and pay",Layer.Employment);
@@ -268,7 +269,9 @@ namespace Haven
                 Row(3,"Service gaps",gaps+"   ·   "+StageLabel(t),gaps>0||t.distress>0||t.condition.Warning);
             }else if(addressTab==0){
                 if(RosterRow(!home,home?"Residents":"Staff"))return;
-                Row(1,"Day "+wallet.Day,home?sim.Property(lot).Households+" households":report.Today.Absent+" absent today");
+                if(LatestTitle(lot,out int page,out int titleIndex,out var stamp)){
+                    if(LotTab(R(x,y+115,302,24),stamp+"   ·   History ›")){TitleHistory(page,titleIndex);return;}
+                }else Row(1,"Day "+wallet.Day,home?sim.Property(lot).Households+" households":report.Today.Absent+" absent today");
                 Fill(R(x,y+141,302,1),Line);
                 if(shop&&!Catalog.Office(t)&&!home){
                     int minute=FloorToInt(localTime*60),stock=sim.ShopStock(lot,minute);

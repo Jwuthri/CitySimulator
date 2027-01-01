@@ -12,6 +12,7 @@ namespace Haven
             string folder=Path.GetDirectoryName(Application.consoleLogPath);
             var end=new WaitForEndOfFrame();
             bool fail=false;
+            bool winter=Array.IndexOf(Environment.GetCommandLineArgs(),"-winterRouteQA")>=0;
             void Check(bool condition,string message){
                 if(!condition){fail=true;Debug.LogError("Sweeping failed "+city+" "+message);}
             }
@@ -19,9 +20,11 @@ namespace Haven
                 if(cityIndex==0)Begin(true,Eastbank());
                 else if(cityIndex>0)Begin(true,null,false,cityIndex);
                 Close();SetSpeed(0);noticeEnd=0;
+                if(winter){skyMode=5;cinematic=true;quick=false;hideUI=true;clock=12;cycle=false;}
                 yield return null;
                 var book=sim.Cleaning;
                 Check(book.Planned>0&&book.CountRuns>0,"no dispatch");
+                if(winter)Check(traffic.Pack>.9f&&traffic.Snow>.9f,"winter preset");
                 int mapped=0;
                 CleaningBook.Run longest=null;
                 for(int i=0;i<book.CountRuns;i++){
@@ -48,9 +51,16 @@ namespace Haven
                 Meet(actor);FollowStreet();
                 focus=goal;angle=goalAngle+62;tilt=19;distance=13;PlaceCamera();
                 for(int k=0;k<8;k++)yield return end;
+                if(winter){
+                    Check(actor.Plow,"plough attachment");
+                    for(int k=0;k<80;k++){localTime+=.06f/3600;yield return end;}
+                    var field=traffic.prints;
+                    Check(field!=null&&field.blades>0&&field.uploads>0,"moving snow blade");
+                    Debug.Log($"Winter route {city} blade marks {field?.blades}, tyres {field?.tyres}, steps {field?.steps}, uploads {field?.uploads}");
+                }
                 var photo=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
                 CaptureFrame(photo);
-                File.WriteAllBytes(Path.Combine(folder,cityIndex==5?"ParisSweep.png":"AzureSweep.png"),photo.EncodeToPNG());
+                File.WriteAllBytes(Path.Combine(folder,(cityIndex==5?"Paris":"Azure")+(winter?"Plough.png":"Sweep.png")),photo.EncodeToPNG());
                 Destroy(photo);
                 Check(subjectVisible&&subject.Id==run.Key&&following,"tracking");
                 int due=book.Due[id];

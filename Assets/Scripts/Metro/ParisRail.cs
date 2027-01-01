@@ -142,7 +142,7 @@ namespace Haven
             }
         }
         internal Terminal Platform(int index)=>terminals.Find(t=>t.first==index);
-        [NonSerialized] MaterialPropertyBlock stride;
+        [NonSerialized] InstanceStream platformBatches;
         internal void Draw(Camera camera,Material city,float hour,ParisRegion region,StreetModels models){
             int now=ParisRegion.Seconds(hour);
             foreach(var t in terminals){
@@ -156,7 +156,7 @@ namespace Haven
                 int seconds=leaving?now-v.call.arr:v.call.dep-now;
                 if(seconds<0||leaving&&seconds>=65)continue;
                 int n=Min(56,leaving?v.Exit:v.Board);
-                stride??=new MaterialPropertyBlock();
+                platformBatches??=new InstanceStream();
                 for(int i=0;i<n;i++){
                     float gap=Clamp01((seconds-i%6)/15f);
                     if(gap<=0)continue;
@@ -165,11 +165,11 @@ namespace Haven
                     var lateral=Vector3.Cross(Vector3.up,(t.train.Point(d+1)-p).normalized);
                     var pos=p+Vector3.up*.1f+lateral*(1.6f+gap*(.85f+(i%3)*.72f));
                     var m=models.Citizen((i+t.hub)%8,t.hub*131+i);
-                    stride.SetVector("_Stride",StreetModels.Resident(gap<1?(now*5+i)%24:-1,t.hub*131+i));
-                    Graphics.DrawMesh(m.near,Matrix4x4.TRS(pos,Quaternion.LookRotation(leaving?lateral:-lateral),Vector3.one),
-                        m.material,0,camera,0,stride);
+                    platformBatches.Add(camera,m.near,m.material,Matrix4x4.TRS(pos,Quaternion.LookRotation(leaving?lateral:-lateral),Vector3.one),
+                        StreetModels.Resident(gap<1?(now*5+i)%24:-1,t.hub*131+i));
                 }
             }
+            platformBatches?.Flush(camera);
         }
         internal static bool Enabled=>Bay.World==5 && RealRegion.Active;
         static readonly Route[] service=new Route[MetroNetwork.LineCount];

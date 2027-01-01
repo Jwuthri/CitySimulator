@@ -9,6 +9,8 @@ namespace Haven
     {
         public int day,people,workers,jobs,traffic,happy,trips,land,receipts,spending,reserve,cash,debt,service,paid,transfer,sales;
         public long gdp;
+        public CashBasis settled;
+        internal long Recurring(long property)=>(long)paid-service+property;
         public int measuredDays,travel,sample,gaps,quality,markers,rules;
         public long Value(int k)=>k switch{
             0=>receipts-spending,1=>people,2=>receipts,3=>spending,4=>land,5=>cash,6=>reserve,7=>debt,8=>gdp,
@@ -47,6 +49,7 @@ namespace Haven
             State.previousClose=State.lastClose.known?State.lastClose:State.accountStart;
             State.lastClose=CashBasis.At(State);
             var month=AccountReading(result,day);
+            month.settled=State.lastClose;
             month.service=service;
             month.spending=result.Expenses+service;
             var old=State.MonthlyAccounts;

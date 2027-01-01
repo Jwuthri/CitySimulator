@@ -26,14 +26,15 @@ namespace Haven {
             else Notify($"{reviewTiles.Count-count} divisions · remaining titles kept");
             undoStreet=reviewTiles.Count==count?last:restore;blockTab=6;ReviewQuote();
         }
-        void FirstStage(){
+        void FirstStage(bool selectedOnly=false){
             var keep=new HashSet<int>(pinnedLots);
-            for(int i=0;i<reviewTiles.Count;i++)if(Eligible(QuotePermit(i)))keep.Add(RowId(i));
+            if(selectedOnly)keep.Add(RowId(rowIndex));
+            else for(int i=0;i<reviewTiles.Count;i++)if(Eligible(QuotePermit(i)))keep.Add(RowId(i));
             if(keep.Count==0){Notify("Pin an anchor or try a smaller lot first");return;}
             RememberStreet();var restore=undoStreet;
             for(int i=reviewTiles.Count-1;i>=0;i--){
                 if(keep.Contains(RowId(i)))continue;
-                rowIndex=i;SkipLot();
+                rowIndex=i;DeferTitle();
             }
             undoStreet=restore;rowIndex=0;blockTab=6;ReviewQuote();
         }
@@ -51,7 +52,7 @@ namespace Haven {
                 for(int i=skipped.Count-1;i>=0;i--)ReturnLot(i);
                 undoStreet=restore;
             }
-            Txt(R(x,y+154,300,24),"Deferred land stays available to others.",13,SecondaryInk);
+            if(PlannerButton(R(x,y+154,300,30),"Paint first purchase"))BeginStageBrush();
         }
     }
 }

@@ -44,6 +44,98 @@ internal static class ResidentWardrobe
                 }
             }
         }
+        // Two cuts of canvas bag share the wearer's chest joint. Sample
+        // the torso in the neutral scan, before adding helmets or collars.
+        if(model is 8 or 10 or 37 or 40 or 41 or 45 or 49 or 53 or 55 or 57 or 58 or 61 or 63 or 64 or 66){
+            float rear=0,front=0;
+            foreach(var v in p){
+                if(Abs(v.x)>.119f||v.y<h*.57f||v.y>h*.765f)continue;
+                rear=Min(rear,v.z);front=Max(front,v.z);
+            }
+            int start=p.Count;
+            bool satchel=model is 10 or 40 or 55 or 58 or 63 or 66;
+            float center=satchel?.152f:0,level=h*(satchel?.569f:.667f);
+            float width=satchel?.164f:.155f,tall=satchel?.119f:.208f;
+            float backZ=rear-(satchel?.031f:.051f);
+            // Rounded gussets, lid, front pocket, webbing and buckles.
+            void Panel(float x,float y,float z,float rx,float ry,float rz,int code){
+                int at=p.Count;
+                const int segments=12;
+                for(int j=0;j<4;j++){
+                    float r=j==0||j==3?.89f:1;
+                    float depth=j==0?-1:j==1?-.72f:j==2?.72f:1;
+                    for(int i=0;i<segments;i++){
+                        float a=(i+.5f)*2*PI/segments;
+                        float u=Cos(a),v=Sin(a);
+                        float S(float f)=>Sign(f)*Pow(Abs(f),.42f);
+                        Vertex(new Vector3(x+rx*r*S(u),y+ry*r*S(v),z+rz*depth),
+                            new Vector3(u*Abs(u),v*Abs(v),r<1?depth*2:0).normalized,code);
+                        int k=at+j*segments+i,l=at+j*segments+(i+1)%segments;
+                        if(j==0)continue;
+                        Tri(k-segments,l-segments,k);Tri(k,l-segments,l);
+                    }
+                }
+                for(int i=1;i<segments-1;i++){
+                    Tri(at,at+i+1,at+i);
+                    int t0=at+3*segments;Tri(t0,t0+i,t0+i+1);
+                }
+            }
+            Panel(center,level,backZ,width,tall,.084f,91);
+            Panel(center,level-tall*.29f,backZ-.082f,width*.83f,tall*.49f,.028f,92);
+            Panel(center,level+tall*.42f,backZ-.082f,width*.985f,tall*.365f,.018f,91);
+            for(int side=-1;side<=1;side+=2){
+                Panel(center+side*.079f,level+.006f,backZ-.112f,.014f,.046f,.004f,93);
+                Panel(center+side*.079f,level+.021f,backZ-.119f,.015f,.008f,.004f,94);
+                if(satchel&&side>0)continue;
+                int strap=p.Count;
+                for(int j=0;j<=16;j++){
+                    float a=j*PI/16,sa=Sin(a),ca=Cos(a);
+                    float x=satchel?Lerp(-.096f,.16f,Pow(Abs(ca),1.65f)):side*(.114f+.017f*ca);
+                    float strapY=Lerp(level-.024f,h*.858f,sa);
+                    float strapZ=Lerp(rear-.046f,front+.017f,ca*.5f+.5f)-.012f*sa*sa;
+                    // Wrap the webbing around the waist to meet the satchel.
+                    if(satchel&&j<4){
+                        x+=.075f*(1-j*.25f);
+                        strapZ=Lerp(backZ,strapZ,j*.25f);
+                    }
+                    for(int k=-1;k<=1;k+=2)Vertex(new Vector3(x+k*.018f,strapY,strapZ),new Vector3(0,sa,ca),93);
+                    int b=strap+j*2;
+                    if(j>0){Tri(b-2,b-1,b);Tri(b,b-1,b+1);}
+                }
+            }
+            for(int i=start;i<p.Count;i++)bones[i]=new Vector4(2,2,0,bones[i].w);
+        }
+        // The worker scan has a flattened fold beneath the hard hat. Fit a
+        // rolled helix, inner bowl and lobe to the measured temple. Keep
+        // both ears on the head bone and use the wearer's cheek colour.
+        if(model==77){
+            for(int side=-1;side<=1;side+=2){
+                const int steps=18;
+                int start=p.Count;
+                float[] rings={0,.36f,.55f,.70f,.82f,.92f,1};
+                float[] offsets={.077f,.079f,.082f,.080f,.084f,.082f,.073f};
+                for(int row=0;row<rings.Length;row++)for(int j=0;j<steps;j++){
+                    float a=j*2*PI/steps;
+                    float u=Cos(a)*rings[row],v=Sin(a)*rings[row];
+                    // Curl the rear rim out and roll the lobe back into
+                    // the jaw. Taper the silhouette at both vertical ends.
+                    float depth=.016f*u*(1+.27f*v)-.006f*v;
+                    float lateral=offsets[row]-.006f*u-.010f*v*v+.004f*v;
+                    Vector3 pt=(Vector3)face+new Vector3(
+                        side*lateral,.007f+.028f*v,depth-.123f);
+                    float edge=SmoothStep(0,1,InverseLerp(.72f,1,rings[row]));
+                    var normal=new Vector3(side*(1-.85f*edge),
+                        v*(.63f+edge)-.14f,.31f+u*(.45f+edge)).normalized;
+                    Vertex(pt,normal,81);
+                    uv[^1]=new Vector2(u,v);
+                    if(row==0)continue;
+                    int b=start+row*steps+j,c=start+row*steps+(j+1)%steps;
+                    if(side<0)(b,c)=(c,b);
+                    Tri(b-steps,c,b);
+                    if(row>1)Tri(b-steps,c-steps,c);
+                }
+            }
+        }
         // A fitted helmet follows the head joint on powered two-wheelers.
         float back=1,fore=-1;
         foreach(var pt in p){
@@ -60,10 +152,10 @@ internal static class ResidentWardrobe
             float scale=face.w,eyes=face.y+.032f*scale;
             float front=face.z-.004f;
             for(int s=-1;s<=1;s+=2){
-                float x=face.x+s*.037f*scale;
-                Oval(new Vector3(x,eyes,front),.036f*scale,.022f*scale,.003f,33,16,4);
-                Oval(new Vector3(x,eyes,front+.003f),.032f*scale,.0185f*scale,.002f,34,16,4);
-                Oval(new Vector3(face.x+s*.073f*scale,eyes+.006f,front-.052f),.003f,.003f,.055f,33,8,4);
+                float x=face.x+s*.034f*scale;
+                Oval(new Vector3(x,eyes,front),.031f*scale,.019f*scale,.003f,33,22,5);
+                Oval(new Vector3(x,eyes,front+.003f),.028f*scale,.0165f*scale,.002f,34,22,5);
+                Oval(new Vector3(face.x+s*.064f*scale,eyes+.006f,front-.052f),.003f,.003f,.055f,33,8,4);
             }
             Oval(new Vector3(face.x,eyes+.004f,front),.018f,.003f,.004f,33,8,4);
             // Folded knit beanie. Outer band follows the measured scalp.
@@ -73,6 +165,33 @@ internal static class ResidentWardrobe
                 capWidth=Max(capWidth,Abs(v.x));
             Oval(new Vector3(0,crown+.023f,middle),capWidth+.012f,.105f,shell-.003f,21,16,6);
             Oval(new Vector3(0,crown,middle),capWidth+.016f,.028f,shell+.003f,22,16,5);
+        }
+        // Fit a metal pull to the actual front surface of closed jackets.
+        // Intersect at the chest before posing. Use the local bone pair so
+        // the fastener stays in contact through leaning and seated poses.
+        if(model is 69 or 73){
+            float chest=h*(model==69?.776f:.742f);
+            float front=0;
+            Vector4 bind=default;
+            for(int k=0;k<indices.Count;k+=3){
+                int a=indices[k],b=indices[k+1],c=indices[k+2];
+                if(bones[a].w!=0)continue;
+                Vector3 first=p[a],s=p[b]-first,r=p[c]-first;
+                float det=s.x*r.y-r.x*s.y;
+                if(Abs(det)<1e-9f)continue;
+                float u=(-first.x*r.y-(chest-first.y)*r.x)/det;
+                float v=(s.x*(chest-first.y)+s.y*first.x)/det;
+                if(u<0||v<0||u+v>1)continue;
+                float d=first.z+s.z*u+r.z*v;
+                if(d<=front)continue;
+                front=d;bind=bones[u>.5f?b:v>.5f?c:a];
+            }
+            if(front>.02f){
+                int first=p.Count;
+                Oval(new Vector3(0,chest,front+.003f),.008f,.009f,.005f,73,10,4);
+                Oval(new Vector3(.002f,chest-.014f,front+.008f),.0052f,.015f,.0022f,74,10,4);
+                for(int k=first;k<p.Count;k++)bones[k]=new Vector4(bind.x,bind.y,bind.z,bones[k].w);
+            }
         }
         // A continuous folded cowl follows the chest and neck instead of
         // swinging with the head. Derive its centre from the actual neck.
@@ -91,10 +210,11 @@ internal static class ResidentWardrobe
                     float a=i*2*PI/steps,sa=Sin(a),ca=Cos(a);
                     for(int j=0;j<folds;j++){
                         float b=j*2*PI/folds,cb=Cos(b),sb=Sin(b);
-                        float ridge=.004f*Sin(5*b+sa*2)+.003f*Sin(3*a+sb);
+                        float ridge=.006f*Sin(5*b+sa*2)+.004f*Sin(3*a+sb);
+                        float gather=.012f*Cos(a*2+model)*Max(0,ca);
                         float drop=.032f*Max(0,ca)+.012f*sa;
                         float extent=.028f*cb+ridge-.013f*sb;
-                        var pt=new Vector3(sa*(.115f+extent),h*.832f+.055f*sb-drop,
+                        var pt=new Vector3(sa*(.115f+extent),h*.832f+.053f*sb-drop+gather,
                             centre+ca*(depthFit+extent+.029f*Max(0,ca)));
                         Vertex(pt,new Vector3(sa*cb,sb*.65f,ca*cb).normalized,61);
                         bones[^1]=new Vector4(2,3,InverseLerp(h*.77f,h*.87f,pt.y)*.7f,61);

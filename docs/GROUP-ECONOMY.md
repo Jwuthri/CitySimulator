@@ -14,10 +14,10 @@ has a record, a home, a job and a day you can inspect.
 | Repairs, loans and new buildings by private owners | done |
 | Pay, benefits, rents and moves | done, see limits |
 | 250,000 and 1 million residents | done |
-| 5 million residents | runs, slow days take over 4 seconds |
+| 5 million residents | [365 days passed in isolation](PHASE-38.md) with save and reload checks |
 | 10 million residents | not possible on today's map |
 | Panels and old saves in the Mac app | done |
-| Frame rate in the Mac app | only a paused 250,000 city measured |
+| Frame timing in the Mac app | paused 250,000 city and rendered offscreen 5 million year |
 
 ## The three levels
 
@@ -58,9 +58,15 @@ apply, and the inspector gives the same answer as the builders.
 - **Search:** tenants who pay over 30% of income or missed a bill look for a
   cheaper home.
 - **Rent pressure:** follows what viewers can pay, not how many came.
-- **Contested homes:** go to the highest offer, up to 10% above the asking rent.
-- **Benefits:** the city tops up homes without a wage or pension to cover food and
-  travel. At 1 million this costs under 1% of the monthly surplus.
+- **Contested homes** prioritize displaced households and then temporary residents.
+  Offers respect the budget remaining after essentials, transport and aid.
+- **Benefits** start with a lodging cap of 900 and an income cutoff of 5,000.
+  Both rise with household size. A [supplement](PHASES-34-37.md) of up to 450
+  helps cover the minimum rent under the same income taper.
+- **Before a missed payment** the landlord can offer a cheaper twelve-month
+  lease if the household can afford it and repay existing arrears.
+- **Hardship leases** allow six or twelve months to repay a first missed bill
+  when the budget covers both the revised rent and full repayment.
 - **Newcomers:** in homes with mixed pay levels, they get a level that can carry
   the rent. A level set by the player stays.
 - **After an eviction:** the landlord accepts what the family can pay, down to 40%
@@ -170,7 +176,8 @@ housing book throws an error if a dollar appears or disappears.
    the app with `-havenDense -haven250 -standing`, then with `-haven1000`. Results are
    the "Standing" lines in the player log. The day-end part of this test has not run
    yet, so check that it finishes.
-2. Shorten the slow days at 5 million. They fall on the weekly moving day.
-3. Run 5 million for a year to see whether unemployment settles.
+2. Profile accounts and moving work when the weekly and monthly updates coincide.
+3. Track households returning to temporary lodging and compare reachable vacancies
+   with job seekers by district. See the [phase 38 year](PHASE-38.md).
 4. For 10 million, first make the map larger or allow taller buildings. Today it
    holds about 5.2 million.

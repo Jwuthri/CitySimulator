@@ -45,12 +45,28 @@ namespace Haven
             return alerts[index%alerts.Count];
         }
         internal Junction Alert(int tile)=>history.TryGetValue(tile,out var j)&&j.issue!=Issue.None?j:null;
-        // Changes to the set of restricted streets invalidate motor routes,
-        // without flushing walking, cycling or railway paths.
+        // Publish complete sets, so rising and receding water each invalidate
+        // only the corresponding route caches. Works remain motor-only.
+        HashSet<int> deep=new(),nextDeep=new(),wet=new(),nextWet=new();
+        internal int WalkRestrictions{get;private set;}
+        internal bool HasFlood=>wet.Count!=0;
+        internal int ClosedRoads=>deep.Count;
+        internal int WetStreets=>wet.Count;
+        internal bool Flooded(int cell,bool walk)=>walk?wet.Contains(cell):deep.Contains(cell);
+        internal void StartRainUpdate(){nextDeep.Clear();nextWet.Clear();}
+        internal void Wet(int tile,float depth){
+            if(depth>=StreetFlood.Crossing)nextWet.Add(tile);
+            if(depth>=StreetFlood.Closed)nextDeep.Add(tile);
+        }
+        internal void FinishRainUpdate(){
+            if(!wet.SetEquals(nextWet))WalkRestrictions++;
+            if(!deep.SetEquals(nextDeep))Restrictions++;
+            (wet,nextWet)=(nextWet,wet);(deep,nextDeep)=(nextDeep,deep);
+        }
         readonly HashSet<int> incidents=new(),works=new(),nextWorks=new(),nextIncidents=new();
         internal int Restrictions{get;private set;}
-        internal bool Restricted=>works.Count+incidents.Count>0;
-        internal bool Avoid(int tile)=>works.Contains(tile)||incidents.Contains(tile);
+        internal bool Restricted=>works.Count+incidents.Count+deep.Count>0;
+        internal bool Avoid(int tile)=>deep.Contains(tile)||works.Contains(tile)||incidents.Contains(tile);
         internal void Works(Dictionary<int,float> windows,Tile[] map,float now){
             if(windows.Count==0&&works.Count==0)return;
             nextWorks.Clear();

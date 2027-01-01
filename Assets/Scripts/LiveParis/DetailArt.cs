@@ -32,7 +32,7 @@ namespace Haven
                     int code=cover[t];
                     if(code!=10&&code!=20&&code!=30&&code!=90&&code!=95)continue;
                     var p=new Vector3(x*16,0,z*16);
-                    if(inventory.Contains(t)||HasTree(p)||Near(p,6,out _)>=0||MappedArt.InsideBuilding(p))continue;
+                    if(inventory.Contains(t)||HasTree(p)||Near(p,6,out _)>=0||graph.PortalClearance(p)||InBuilding(p))continue;
                     float h=code==10?1.35f:code==30?.27f:.76f;
                     for(int k=0;k<3;k++)
                         g.Cylinder(p+new Vector3(k-1,0,Sin(t+k)),h*.69f,h,C(code>=90?0x919055:code==30?0x849953:0x50733e),6,h*.37f);
@@ -42,7 +42,7 @@ namespace Haven
             var metal=C(0x3c474b);
             foreach(var s in details[tile]){
                 var p=s.p;
-                if(s.kind==51){MappedArt.SurveyTree(g,p,s.a,lod,s.b);continue;}
+                if(s.kind==51){if(TreeClear(p)&&!InBuilding(p))MappedArt.SurveyTree(g,p,s.a,lod,s.b);continue;}
                 if(s.kind==50){
                     float h=s.a>10?Clamp(.1f*s.a,2,17):6;
                     float r=Clamp(.13f+Sqrt(s.values[0])*.001f,.15f,.37f);

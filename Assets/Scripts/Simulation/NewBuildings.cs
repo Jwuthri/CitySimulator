@@ -98,15 +98,34 @@ namespace Haven
         internal Permit Offer(int lot,Tile plan,int group,in Network net,int demand){
             if(plan.kind==Kind.Homes&&propertyQuotes[lot].Frozen)return Permit.Costs;
             reports.TryGetValue(lot,out var past);
-            int zone=ZoneNear(lot,group);
-            return Trade.Ask(plan,demand,zone<0||zone>=economies.Length?default:economies[zone],net,past,out _);
+            return Trade.Ask(plan,demand,BidMarket(lot,group),net,past,out _);
+        }
+        internal ZoneEconomy BidMarket(int lot,int group){
+            int z=ZoneNear(lot,group);
+            return z<0||z>=economies.Length?default:economies[z];
+        }
+        // Quote a policy change on a local copy. No credit or openings are booked.
+        internal bool BidFrozen(int id)=>propertyQuotes[id].Frozen;
+        internal string HousingBidTest(int id,Tile t,int group,int demand){
+            if(BidFrozen(id))return "Local rent freeze · wait for release";
+            reports.TryGetValue(id,out var past);
+            return GrantQuote(Trade,t,demand,BidMarket(id,group),networks[group],past);
+        }
+        internal static string GrantQuote(Builders b,Tile t,int demand,in ZoneEconomy market,in Network net,in Operations past){
+            for(int aid=b.Aid;aid<=10;aid++){
+                b.Aid=aid;
+                var p=b.Ask(t,demand,market,net,past,out int earnings);
+                if(p==Permit.Costs)continue;
+                return $"{aid}% grant  ·  {earnings}% covered  ·  "+(p==Permit.Credit?"credit needed":"costs met");
+            }
+            return "Even a 10% grant falls short";
         }
         // Keep the same integer rounding as the allocator, including the demand ceiling.
         internal (string line,string hint,string inputs) BidDetails(int id,Tile t,int group,int demand){
+            if(t.kind==Kind.Homes&&BidFrozen(id))return ("Local rent freeze","Wait until the rent freeze ends","Policy hold");
             var b=Trade;var n=networks[group];
             reports.TryGetValue(id,out var past);
-            int z=ZoneNear(id,group);
-            var market=z<0||z>=economies.Length?default:economies[z];
+            var market=BidMarket(id,group);
             var state=b.Ask(t,demand,market,n,past,out int coverage);
             if(state!=Permit.Costs&&state!=Permit.Credit&&state!=Permit.Ready)
                 return ("Cost not assessed",state.ToString(),"");

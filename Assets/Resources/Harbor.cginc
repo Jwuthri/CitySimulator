@@ -1,6 +1,10 @@
 #include "LiveRelief.cginc"
 float _TransitPlan, _Night, _Dusk, _FogBase, _FogScale;
 float3 _Horizon, _HarborSun;
+#ifndef GROVE_WIND
+#define GROVE_WIND
+float4 _GroveWind;
+#endif
 half3 _Daylight;
 float _DataLayer, _HousingView;
 half _CoastalLight;
@@ -118,7 +122,13 @@ float3 planningLot(float3 col, float3 p, float owner)
                 float id=floor(owner+.5)-1;
                 sampleLot=float2(fmod(id,_Lots),floor(id/_Lots))+.5;
             }
-            float4 heat=tex2D(_Overlay,sampleLot/_Lots);
+            // A continuous field completely replaces the lot texture.
+            // Avoid a second dependent texture read for every street,
+            // roof and tree under a pollution or noise overlay.
+            bool field=_DataLayer>.5 && _FieldActive>.5;
+            float4 heat;
+            UNITY_BRANCH if(field)heat=tex2D(_NeighborhoodField,lots/_Lots);
+            else heat=tex2D(_Overlay,sampleLot/_Lots);
             float light=dot(col,float3(.25,.55,.2));
             if(_DataLayer>.5){
                 // Keep streets and shadows legible without mixing natural
@@ -128,7 +138,7 @@ float3 planningLot(float3 col, float3 p, float owner)
                 // Only placement feedback may paint unowned ground.
                 bool data=abs(heat.a-236./255.)<.001 || abs(heat.a-218./255.)<.001;
                 bool paint=owner>.5 || (owner==0 && !data);
-                if(owner < -1.5){
+                if(!field && owner < -1.5){
                     bool road=owner > -2.5;
                     paint=road ? _DataLayer==2 : _DataLayer==1;
                     if(road && _DataLayer==1){
@@ -136,10 +146,7 @@ float3 planningLot(float3 col, float3 p, float owner)
                         paint=true;
                     }
                 }
-                UNITY_BRANCH if(_FieldActive>.5){
-                    heat=tex2D(_NeighborhoodField,lots/_Lots);
-                    paint=true;
-                }
+                if(field)paint=true;
                 if(paint)col=lerp(col,heat.rgb*(.79+.39*light),heat.a*(1-.61*_ColumnActive));
             }else if(_HousingView<.5 || owner>.5)col=lerp(col,heat.rgb*(.76+.38*light),heat.a);
             // Illegal sites read as diagonal stripes even without colour.

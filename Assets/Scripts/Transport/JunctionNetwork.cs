@@ -253,7 +253,7 @@ namespace Haven
                 for(int e=head;e>=0 && n<branches.Length;e=graph.next[e])
                 {
                     ref var span=ref graph.spans[e>>1];
-                    if(span.path)continue;
+                    if(span.path||span.underpass)continue;
                     Vector3 direction=-graph.Dir(e);
                     bool incoming=graph.CanDrive(e^1);
                     int i=0;
@@ -375,7 +375,7 @@ namespace Haven
                         if(Abs(lateral)>arm.halfWidth+.12f || !arm.oneWay && lateral<-.10f)continue;
                         // Distinguish the elevated decks of the imported map
                         // from a surface road which crosses at the same XZ.
-                        if(Abs(at.y)>.12f && arm.center.y+at.y>.01f)continue;
+                        if(Abs(at.y)>.12f && (arm.center.y+at.y>.01f||arm.center.y+at.y<-.05f))continue;
                         float distance=meters[j-1]+t*(meters[j]-meters[j-1]);
                         bool left=false;
                         if(arm.program!=null){

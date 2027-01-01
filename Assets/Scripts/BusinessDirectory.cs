@@ -124,6 +124,7 @@ namespace Haven
             FirmEvent.Opened=>"Opened here",FirmEvent.OpenedBranch=>"Opened another branch",FirmEvent.ClosedBranch=>"Closed its weakest branch",
             FirmEvent.Failed=>"Failed with "+size+(size==1?" job":" jobs"),FirmEvent.GaveUp=>"Closed, lost to rivals",FirmEvent.Raised=>"Raised pay "+size+"%",
             FirmEvent.Lowered or FirmEvent.Eased=>"Lowered pay "+size+"%",FirmEvent.Trimmed=>"Closed "+size+(size==1?" post":" posts"),
+            FirmEvent.Paused=>"Paused recruitment for "+size+(size==1?" post":" posts"),
             FirmEvent.Reopened=>"Reopened "+size+(size==1?" post":" posts"),_=>""};
         static string StateName(FirmState s)=>s switch{FirmState.New=>"New",FirmState.Growing=>"Gaining customers",FirmState.Struggling=>"In trouble",FirmState.ToLet=>"To let",_=>"Steady"};
         static Color StateTint(FirmState s)=>s switch{FirmState.Struggling or FirmState.ToLet=>Rose,FirmState.Steady=>Pearl,_=>Mint};

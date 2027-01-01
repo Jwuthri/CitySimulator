@@ -174,8 +174,9 @@ namespace Haven
                 BlockInput(r);
                 if (over) hovered = pin;
                 if(Action(r)){
+                    if(pin.totals[(int)BuildingIssue.Waste]>0)ExpandWastePin(pin);
                     pin.members.Sort((a,b)=>a.issue!=b.issue?a.issue.CompareTo(b.issue):a.lot.CompareTo(b.lot));
-                    VisitIssue(pin,0);
+                    VisitIssue(pin,Mathf.Max(0,pin.members.FindIndex(m=>m.issue==BuildingIssue.Waste)));
                     return;
                 }
                 Icon(37,x,y+17,15,Ink);
@@ -198,12 +199,24 @@ namespace Haven
             if(panel==Panel.Inspect&&CityBarVisible){
                 profile=ProfilePage.Summary;openIssues=pin;issueIndex=index;
             }
-            GoToLot(lot,Max(96,view.heights[lot]*3));
+            if(pin.members[index].issue!=BuildingIssue.Waste)GoToLot(lot,Max(96,view.heights[lot]*3));
         }
         void IssueList(){
             const int page=5;
             var group=openIssues;
             int count=group.members.Count,start=issueIndex/page*page,rows=Min(page,count-start);
+            if(Event.current.type==EventType.Repaint&&group.members[issueIndex].issue==BuildingIssue.Waste){
+                foreach(var member in group.members){
+                    if(member.issue!=BuildingIssue.Waste)continue;
+                    var pos=cam.WorldToScreenPoint(SearchPosition(member.lot));
+                    if(pos.z<=0)continue;
+                    float px=pos.x/scale,py=H-pos.y/scale;
+                    if(px<16||px>W-16||py<104||py>H-116)continue;
+                    bool focus=member.lot==group.members[issueIndex].lot;
+                    float r=focus?15:8;
+                    Outline(R(px-r,py-r,r*2,r*2),focus?Gold:Rose,r);
+                }
+            }
             const float x=39;
             float y=122;
             LotCard(R(x-17,y-16,385,234+rows*38));
@@ -222,7 +235,8 @@ namespace Haven
                 var r=R(x,y,351,36);
                 Highlight(r,i==issueIndex);
                 Icon(IssueIcons[kind],x+16,y+17,18,IssueColor(member.issue));
-                Txt(R(x+33,y,198,36),IssueTitles[kind],14,White,true);
+                string label=member.issue==BuildingIssue.Waste&&!midnightPending?PickupLabel(sim.PickupAt(member.lot,out _)):IssueTitles[kind];
+                Txt(R(x+33,y,198,36),label,14,White,true);
                 Txt(R(x+226,y,114,36),Location(member.lot),13,Pearl,false,2);
                 if(Action(r)){VisitIssue(group,i);return;}
             }
@@ -290,7 +304,7 @@ namespace Haven
             switch (issue)
             {
                 case BuildingIssue.Waste:
-                    return (amount+" units of waste left uncollected.","Add a nearby depot or fund more staff.");
+                    return PickupAdvice(lot,amount);
                 case BuildingIssue.Police:
                     return (amount+" units outside patrol coverage.","Build or expand a police station nearby.");
                 case BuildingIssue.Fire:

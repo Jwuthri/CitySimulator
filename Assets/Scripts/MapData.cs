@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 namespace Haven
 {
@@ -16,6 +17,7 @@ namespace Haven
         internal volatile PhotoFacade photo;
         internal volatile ComparisonModel reviewModel;
         internal int frontage=-1;
-        internal bool storefront,apartments,generated;
+        internal bool storefront,apartments,generated,fitted;
+        internal List<Vector2>[] clearPaint;
     }
 }

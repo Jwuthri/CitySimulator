@@ -46,6 +46,7 @@ namespace Haven
             var t=tiles[id];
             if(issue>=BuildingIssue.Waste){
                 var kind=(Kind)((int)Kind.Waste+(issue-BuildingIssue.Waste));
+                if(kind==Kind.Waste&&t.refuse>0)return System.Math.Max(t.refuse,Shortfall(t,kind));
                 return Catalog.ServiceDemand(t,kind)>0?Shortfall(t,kind):-1;
             }
             var r=sim.Report(id);

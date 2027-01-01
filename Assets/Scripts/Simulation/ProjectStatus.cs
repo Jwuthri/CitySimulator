@@ -65,7 +65,7 @@ namespace Haven
             return 0;
         }
 
-        readonly HashSet<int> serviceBlocks=new();
+        readonly HashSet<int> serviceBlocks=new(),wasteBlocks=new();
 
         // One primary issue per finished address. Resolve access and actual outages
         // before reporting their effects on hiring. A full grid can still serve
@@ -74,7 +74,7 @@ namespace Haven
             IReadOnlyDictionary<int,int> missedParking = null)
         {
             result.Clear();
-            serviceBlocks.Clear();
+            serviceBlocks.Clear();wasteBlocks.Clear();
             int n = BuildingCount;
             for (int j = 0; j < n; j++)
             {
@@ -102,12 +102,15 @@ namespace Haven
                     if (!report.Bankrupt && crew.Positions > 0 && crew.Vacancies * 2 >= crew.Positions)
                         result.Add((id, BuildingIssue.Staff, crew.Vacancies));
                 }
-                if(prior!=result.Count || !Grid.Zoned(t.kind))continue;
-                // One representative service alert per block keeps old cities readable.
+                if(!Grid.Zoned(t.kind))continue;
+                // A waste warning must not hide a patrol or fire shortage.
                 int block=id/size/6*size+id%size/6;
-                if(serviceBlocks.Contains(block))continue;
-                for(int offset=0;offset<3;offset++){
-                    int channel=(id+offset)%3;
+                int missedWaste=Catalog.ServiceDemand(t,Kind.Waste)-t.coverage.x;
+                if((missedWaste>0||t.refuse>0)&&wasteBlocks.Add(block))
+                    result.Add((id,BuildingIssue.Waste,System.Math.Max(missedWaste,t.refuse)));
+                if(prior!=result.Count||serviceBlocks.Contains(block))continue;
+                for(int offset=0;offset<2;offset++){
+                    int channel=1+(id+offset)%2;
                     int gap=Catalog.ServiceDemand(t,(Kind)((int)Kind.Waste+channel))-t.coverage[channel];
                     if(gap<=0)continue;
                     result.Add((id,(BuildingIssue)((int)BuildingIssue.Waste+channel),gap));

@@ -8,7 +8,7 @@ using static UnityEngine.Mathf;
 namespace Haven
 {
     // Density is estimated from station entries. No passenger-level records.
-    internal sealed class ParisWalks : IDisposable
+    internal sealed partial class ParisWalks : IDisposable
     {
         [Serializable] internal sealed class Profiles {
             public Station[] stations;
@@ -39,13 +39,19 @@ namespace Haven
         sealed class Walker {
             internal int style;
             internal float lane,speed,phase,length,waitAt,hold;
+            internal double lastClock,delay;
+            internal float rate=1;
             internal readonly List<int> edges=new();
         }
         readonly List<Walker> routes=new();
         readonly MappedStreets map=MappedStreets.For(RealRegion.Current);
         const int MaxWalkers=960;
-        readonly Matrix4x4[] batch=new Matrix4x4[MaxWalkers];
-        readonly Vector4[] motion=new Vector4[MaxWalkers];
+        // Keep the walks in the same eight buckets used by playable cities.
+        // Reserve exact per-style capacity on route refresh, never per frame.
+        readonly Matrix4x4[][] batches=new Matrix4x4[TransitModels.Count][];
+        readonly bool[][] coveredByUmbrella=new bool[8][];
+        readonly Vector4[][] strides=new Vector4[8][];
+        readonly int[] submitted=new int[TransitModels.Count];
         readonly List<Station> hubs=new();
         [Serializable] internal sealed class Place {
             public string name;
@@ -90,6 +96,7 @@ namespace Haven
             if(w.length>14)routes.Add(w);
         }
         void Populate(Vector3 center,DateTimeOffset t,Tile[] tiles,float rain){
+            GatherCrossings(center);
             crowdLevel=SceneDetail.Level(4);
             version=pulse.version;routes.Clear();hubs.Clear();nearest=null;entries=0;
             origin=center;bucket=t.ToUnixTimeSeconds()/3600;intensity=RoundToInt(rain*3);
@@ -152,6 +159,54 @@ namespace Haven
             routes.Sort((a,b)=>(map.Origin(a.edges[0])-center).sqrMagnitude.CompareTo((map.Origin(b.edges[0])-center).sqrMagnitude));
             int limit=crowdLevel==2?MaxWalkers:crowdLevel==0?384:736;
             if(routes.Count>limit)routes.RemoveRange(limit,routes.Count-limit);
+            Array.Clear(submitted,0,submitted.Length);
+            foreach(var walker in routes)submitted[TransitModels.Riders+walker.style]++;
+            for(int style=0;style<8;style++){
+                int slot=TransitModels.Riders+style;
+                submitted[slot]+=32;
+                if(submitted[slot]<=(batches[slot]?.Length??0))continue;
+                int capacity=Min(MaxWalkers,NextPowerOfTwo(submitted[slot]));
+                coveredByUmbrella[style]=new bool[capacity];
+                batches[slot]=new Matrix4x4[capacity];strides[style]=new Vector4[capacity];
+            }
+        }
+        double paceClock,paceOffset;
+        // Apply weather speed only to elapsed time. Avoid advancing the whole
+        // route when the shower intensity changes or the hour rolls over.
+        double WalkClock(double time,float rain){
+            double dt=time-paceClock;
+            paceClock=time;
+            if(dt<0||dt>10)paceOffset=0;
+            else paceOffset+=dt*Clamp01(rain)*.141;
+            return time+paceOffset;
+        }
+
+        struct WaitingWalker{
+            public int style,index;
+            public Vector3 pos,dir;
+            public bool paired;
+        }
+        readonly WaitingWalker[] waitingNearby=new WaitingWalker[18];
+        int waitingCount;
+        void WaitTogether(int style,int index,Vector3 pos,Vector3 dir,double clock){
+            if(waitingCount>=waitingNearby.Length)return;
+            ref var current=ref waitingNearby[waitingCount];
+            current=new WaitingWalker{style=style,index=index,pos=pos,dir=dir};
+            for(int i=0;i<waitingCount;i++){
+                ref var other=ref waitingNearby[i];
+                if(other.paired||Vector3.Dot(dir,other.dir)<.68f)continue;
+                var delta=pos-other.pos;
+                if(Abs(delta.y)>.27f||delta.sqrMagnitude<.61f||delta.sqrMagnitude>2.55f||
+                   Abs(Vector3.Dot(dir,delta))>.73f)continue;
+                current.paired=other.paired=true;
+                float side=Sign(delta.x*dir.z-delta.z*dir.x);
+                float beat=Repeat((float)(clock%60)+.39f*(style+other.style),6);
+                float turn=side*.78f*SmoothStep(0,1,Min(beat,3.4f-beat)*1.65f);
+                strides[other.style][other.index].x=turn;
+                strides[style][index].x=-turn;
+                break;
+            }
+            waitingCount++;
         }
         readonly Mesh[] umbrellas=new Mesh[4];
         readonly Matrix4x4[] rainBatch=new Matrix4x4[MaxWalkers];
@@ -160,7 +215,7 @@ namespace Haven
             int hue=shade switch{0=>0x283858,1=>0xb74242,2=>0x167b81,_=>0xe3ae4b};
             var paint=Geo.C(hue);var lining=Geo.C(0x334054);
             var top=new Vector3(.12f,2.13f,.09f);
-            g.Beam(top+Vector3.up*.04f,top-Vector3.up*1.02f,.021f,lining);
+            g.Beam(top+Vector3.up*.04f,new Vector3(.193f,1.23f,.278f),.021f,lining);
             Vector3 Arc(int i,float r,float drop)=>top+new Vector3(Sin(i*PI/5)*r,-drop,Cos(i*PI/5)*r);
             for(int i=0;i<10;i++){
                 var a=Arc(i,.34f,.065f);var b=Arc(i+1,.34f,.065f);
@@ -172,40 +227,87 @@ namespace Haven
         }
         public void Dispose(){foreach(var mesh in umbrellas)if(mesh!=null)UnityEngine.Object.Destroy(mesh);}
         internal void Draw(Camera cam,StreetModels models,Material material,Vector3 center,float distance,
-            DateTimeOffset t,Tile[] tiles,float rain){
-            visible=0;
+            DateTimeOffset t,Tile[] tiles,float rain,StreetFlood flood=null,SnowPrints prints=null,WeatherCover cover=null){
+            visible=0;crossingPeople.Clear();
             if(!enabled||distance>360||ParisWorld.Outside(center))return;
             if(crowdLevel!=SceneDetail.Level(4)||version!=pulse.version||bucket!=t.ToUnixTimeSeconds()/3600||intensity!=RoundToInt(rain*3)||(center-origin).sqrMagnitude>46*46)Populate(center,t,tiles,rain);
             var draw=new RenderParams(material){camera=cam,lightProbeUsage=LightProbeUsage.Off,
                 motionVectorMode=MotionVectorGenerationMode.ForceNoMotion,shadowCastingMode=ShadowCastingMode.On,receiveShadows=true};
             double time=t.ToUnixTimeMilliseconds()*.001;
+            Array.Clear(submitted,0,submitted.Length);
+            double clock=WalkClock(time,rain);
+            waitingCount=0;
+            bool umbrellasOut=flood!=null?flood.Rain>.03f:pulse.raining;
+            foreach(var w in routes){
+                // Keep the original path phase across changes of walking
+                // speed. Delay only the distance that has not yet been walked.
+                double elapsed=clock-w.lastClock;
+                if(elapsed<0||elapsed>10)w.delay=0;
+                else if(flood!=null)w.delay+=elapsed*w.speed*(1-w.rate);
+                w.lastClock=clock;w.rate=1;
+                double steps=clock*w.speed+w.phase*w.length*2-w.delay;
+                float leg=w.length+w.hold,travel=(float)(steps%(2*leg));
+                bool reverse=travel>leg;
+                float along=Min(travel,2*leg-travel);
+                bool waiting=w.hold>0&&along>=w.waitAt&&along<w.waitAt+w.hold;
+                float d=along-Clamp(along-w.waitAt,0,w.hold);
+                var path=w.edges;
+                int i=0;
+                while(i<path.Count-1&&d>map.spans[path[i]>>1].length)d-=map.spans[path[i++]>>1].length;
+                map.Sample(i>0?path[i-1]:-1,path[i],i+1<path.Count?path[i+1]:-1,d,true,w.lane,out var pos,out var dir);
+                if((pos-center).sqrMagnitude>180*180||dir.sqrMagnitude<.01f)continue;
+                pulse.atlas?.life?.Sidewalk(ref pos,dir,w.lane);
+                if(RealRegion.Current?.unionSquare==true)MappedArt.UnionWalk(ref pos);
+                if(flood!=null&&pos.y<.24f){
+                    Vector3 heading=reverse?-dir:dir;
+                    float curb=flood.Depth(path[i]);
+                    if(curb>=.01f){
+                        // Move toward the dry side of the sidewalk.
+                        pos+=MappedStreets.Right(dir)*(.62f*InverseLerp(.01f,.12f,curb));
+                        w.rate=Lerp(.91f,.57f,InverseLerp(.01f,.12f,curb));
+                    }
+                    float here=flood.At(pos),ahead=flood.At(pos+heading*1.3f);
+                    if(here<StreetFlood.Crossing&&ahead>=StreetFlood.Crossing){
+                        w.rate=0;waiting=true;flood.waiting++;
+                    }else if(here>=.01f)w.rate=Min(w.rate,Lerp(.76f,.33f,InverseLerp(.01f,.12f,here)));
+                    if(w.rate<1)flood.walkers++;
+                }
+                int slot=TransitModels.Riders+w.style;
+                int count=submitted[slot]++;
+                int person=RoundToInt(w.phase*100000);
+                var facing=reverse?-dir:dir;
+                bool open=umbrellasOut&&w.phase<.78f&&(pos-center).sqrMagnitude<110*110&&cover?.Under(pos)!=true;
+                coveredByUmbrella[w.style][count]=open;
+                var pose=StreetModels.Stride((int)(steps/1.48%1*48));
+                if(open)pose=new Vector4(waiting?-1:pose.x,0,1,8);
+                else if(waiting)pose=new Vector4(0,0,.056f,-3);
+                strides[w.style][count]=StreetModels.Dress(pose,person);
+                if(waiting&&!open&&(pos-cam.transform.position).sqrMagnitude<34*34)
+                    WaitTogether(w.style,count,pos,facing,time);
+                prints?.Trace(person,pos,facing,true);
+                batches[slot][count]=Matrix4x4.TRS(pos,Quaternion.LookRotation(facing),Vector3.one);
+            }
+            CrossGroups(t,umbrellasOut,flood,prints,cover);
+            models.RankPortraits(cam.transform.position,batches,submitted,strides);
             for(int style=0;style<8;style++){
-                int count=0,covered=0;
-                foreach(var w in routes){
-                    if(w.style!=style)continue;
-                    double steps=(time+time%3600*RoundToInt(rain*3)*.047)*w.speed+w.phase*w.length*2;
-                    float leg=w.length+w.hold,travel=(float)(steps%(2*leg));
-                    bool reverse=travel>leg;
-                    float along=Min(travel,2*leg-travel);
-                    bool waiting=w.hold>0&&along>=w.waitAt&&along<w.waitAt+w.hold;
-                    float d=along-Clamp(along-w.waitAt,0,w.hold);
-                    var path=w.edges;
-                    int i=0;
-                    while(i<path.Count-1&&d>map.spans[path[i]>>1].length)d-=map.spans[path[i++]>>1].length;
-                    map.Sample(i>0?path[i-1]:-1,path[i],i+1<path.Count?path[i+1]:-1,d,true,w.lane,out var pos,out var dir);
-                    if((pos-center).sqrMagnitude>180*180||dir.sqrMagnitude<.01f)continue;
-                    pulse.atlas?.life?.Sidewalk(ref pos,dir,w.lane);
-                    if(RealRegion.Current?.unionSquare==true)MappedArt.UnionWalk(ref pos);
-                    motion[count]=StreetModels.Resident(waiting?0:(int)(steps/1.48%1*48),RoundToInt(w.phase*100000));
-                    batch[count++]=Matrix4x4.TRS(pos,Quaternion.LookRotation(reverse?-dir:dir),Vector3.one);
-                    if(pulse.raining && w.phase<.78f && (pos-center).sqrMagnitude<110*110)rainBatch[covered++]=batch[count-1];
+                int slot=TransitModels.Riders+style,count=submitted[slot];
+                if(count==0)continue;
+                var batch=batches[slot];
+                int covered=0;
+                if(umbrellasOut)for(int j=0;j<count;j++){
+                    if(!coveredByUmbrella[style][j])continue;
+                    ref var pose=ref batch[j];
+                    if(cover!=null&&cover.Active){
+                        cover.Umbrella(pose.MultiplyPoint3x4(new Vector3(.12f,2.04f,.09f)),.54f);
+                    }
+                    rainBatch[covered++]=pose;
                 }
                 if(covered>0&&SystemInfo.supportsInstancing){
                     int shade=style%4;
                     if(umbrellas[shade]==null)umbrellas[shade]=Umbrella(shade);
                     Graphics.RenderMeshInstanced(draw,umbrellas[shade],0,rainBatch,covered);
                 }
-                if(count>0)models.Actors(draw,TransitModels.PersonDetail+style*TransitModels.WalkFrames,batch,count,motion);
+                models.Actors(draw,TransitModels.PersonDetail+style*TransitModels.WalkFrames,batch,count,strides[style]);
                 visible+=count;
             }
         }

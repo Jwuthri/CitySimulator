@@ -34,8 +34,10 @@ namespace Haven
         internal void Assign(Kind field,int age,int id)
         {
             if(field==Kind.Empty || field==Field)return;
+            // Experienced workers carry up to half a training month across
+            // trades. They still have to qualify at the new workplace.
             int prior=Field==Kind.Empty?math.min(math.max(0,age-18)*30,
-                (int)(math.hash(new uint2((uint)id,4381u))%241)):0;
+                (int)(math.hash(new uint2((uint)id,4381u))%241)):math.min(15,math.max(0,Practice-SchoolCredit)/12);
             SchoolCredit=Field==Kind.Empty?EntryCredit:0;
             prior+=SchoolCredit;
             Field=field;

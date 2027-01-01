@@ -6,7 +6,7 @@ namespace Haven
 {
     public sealed partial class Transit
     {
-        readonly List<int> emergencyVisits=new();
+        List<int> emergencyVisits=>firstVisit.emergencies;
         internal readonly List<StreetActor> medicalStops=new();
         // The cot plus its bearers occupy just over 3.5 m behind the bumper.
         // Hold the gap for the entire stop, including the time spent on scene.

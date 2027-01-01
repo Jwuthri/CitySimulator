@@ -139,7 +139,9 @@ namespace Haven
             var permit=sim.WaitingOn(id,out int local);
             Txt(R(x,y,251,25),Names[(int)t.kind]+"   /   "+Location(id),17,White,true);
             if(Sym(R(x+268,y,32,32),24,"Close")){Close();return;}
-            Txt(R(x,y+26,300,21),"FOR SALE   ·   DAY "+wallet.Day,12,Gold,true);
+            if(LatestTitle(id,out int page,out int index,out var stamp)){
+                if(LotTab(R(x,y+28,299,24),stamp+"   ·   History ›")){TitleHistory(page,index);return;}
+            }else Txt(R(x,y+26,300,21),"FOR SALE   ·   DAY "+wallet.Day,12,Gold,true);
             Txt(R(x,y+55,300,23),"Can it open?",13,Mint,true);
             Txt(R(x,y+77,302,25),Issue(permit,local,id),14,White,true);
             Txt(R(x,y+101,302,24),Advice(id,permit,local),12,Pearl);
@@ -298,7 +300,9 @@ namespace Haven
                 b=!t.connected?Remedy(Permit.Road,t.kind):Zoned(t.kind)?$"{t.people} / {Catalog.Capacity(t)} "+(t.kind==Kind.Homes?"residents":"jobs filled"):"Inspect the lot for service details.";
             }
             Txt(R(x,y,307,24),a,14,color,true);
-            Txt(R(x,y+25,307,24),b,13,Muted);
+            if(LatestTitle(id,out int historyPage,out int titleIndex,out var stamp)){
+                if(LotTab(R(x,y+25,307,28),stamp+"   ·   History ›")){TitleHistory(historyPage,titleIndex);return;}
+            }else Txt(R(x,y+25,307,24),b,13,Muted);
             bool copy=Zoned(t.kind)||Catalog.Civic(t);
             if(Button(R(x,y+61,copy?149:307,34),"Inspect lot")){
                 Open(Panel.Inspect);selected=id;Preview();return;

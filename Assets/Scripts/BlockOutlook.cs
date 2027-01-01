@@ -200,7 +200,7 @@ namespace Haven {
             }
             var path=ProjectCash(wallet,sim.Stats.Net,stageMonths,e.monthly,e.capital);
             long cash=path.cash;
-            long full=ProjectCash(wallet,sim.Stats.Net,stageMonths,e.monthly+staffGap,e.capital).cash;
+            long full=ProjectCash(wallet,sim.Stats.Net,stageMonths,e.monthly+staffGap+(works.active?orderQuote.extraStaff:0),e.capital).cash;
             LineAt(242,"Cash at current staffing   "+AnnualMoney(cash));
             LineAt(265,"Cash fully staffed   "+AnnualMoney(full));
             if(stageChoice==1&&(pinnedLots.Count>0||crossing!=null))LineAt(289,"Keep pinned lots and walks together");
@@ -214,7 +214,7 @@ namespace Haven {
                     while(reviewSites.Count>keep){rowIndex=reviewSites.Count-1;SkipLot();}
                     undoStreet=restore;stageChoice=blockTab=0;
                 }
-            }else if(PlannerButton(R(x,y+315,300,30),works.active?"Review included works":"Choose utility sites or road"))blockTab=4;
+            }else if(PlannerButton(R(x,y+315,300,30),works.active?"Review included works":"Choose utility sites or road")){blockTab=4;ReviewQuote();}
             Txt(R(x,y+346,300,20),works.active?"Purchase includes works "+Money(orderQuote.price):"Estimates only. Buy row pays for lots.",12,SecondaryInk);
         }
     }

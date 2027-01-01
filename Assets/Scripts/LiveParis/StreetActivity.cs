@@ -97,14 +97,82 @@ namespace Haven
         }
         internal bool Crossing(Vector3 p)=>controlled.Contains(TileAt(p));
         void AddPoint(Entry s)=>(district[RealRegion.Chunk(TileAt(s.p))]??=new()).Add(s);
+        // Immutable after indexing. The same street can also be shown without a live overlay.
+        readonly Dictionary<(MapFeature,int),List<Vector2>> paint=new();
+        readonly Dictionary<int,List<Entry>> zebras=new();
+        internal List<Vector2> PaintMasks(MapFeature f,int i)=>paint.TryGetValue((f,i),out var ranges)?ranges:null;
+        bool PaintFree(Span span,float radius){
+            var f=span.road;
+            if(f==null||span.length<2*radius)return false;
+            var cuts=PaintMasks(f,span.segment)??f.clearPaint?[span.segment];
+            if(cuts==null)return true;
+            float centre=Vector3.Dot(span.origin-f.points[span.segment-1],span.dir)+span.length*.5f;
+            foreach(var range in cuts)if(centre+radius>range.x&&centre-radius<range.y)return false;
+            return true;
+        }
+        internal bool NearCrossing(Vector3 p,float radius,Vector3 axis=default){
+            int key=FloorToInt(p.x/8)+2048*FloorToInt(p.z/8);
+            for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)
+                if(zebras.TryGetValue(key+x+2048*z,out var list))
+                    foreach(var entry in list){
+                        var delta=p-entry.p;
+                        if(delta.sqrMagnitude>=radius*radius)continue;
+                        if(axis==default||delta.sqrMagnitude<2.85f*2.85f)return true;
+                        var other=graph.spans[entry.edge];
+                        if(Abs(Vector3.Dot(axis,other.dir))>.83f&&Abs(Vector3.Dot(delta,Right(axis)))<2.5f)return true;
+                    }
+            return false;
+        }
+        bool SurveyCrossing(Entry s){
+            int edge=Near(s.p,9,out var p);
+            if(edge<0)return false;
+            var span=graph.spans[edge];
+            // Opposite kerb observations can be several metres apart.
+            // Collapse along this carriageway only, keeping divided roads.
+            if(NearCrossing(p,7.9f,span.dir))return false;
+            int tile=TileAt(p),x=tile%Grid.N,z=tile/Grid.N;
+            for(int v=Max(0,z-2);v<=Min(Grid.N-1,z+2);v++)
+            for(int u=Max(0,x-2);u<=Min(Grid.N-1,x+2);u++)
+            for(int k=graph.streets[Grid.Index(u,v)];k>=0;k=graph.spans[k].link){
+                ref var road=ref graph.spans[k];
+                if(road.path||road.underpass||Abs(road.y-span.y)>.05f||
+                   Abs(Vector3.Dot(road.dir,span.dir))>.67f)continue;
+                var delta=p-road.origin;
+                float along=Vector3.Dot(delta,road.dir);
+                // A pin snapped to the centre of the junction can paint
+                // across flowing traffic. Leave the actual arms to the
+                // surveyed crossings or corner fallback.
+                if(along>=-.15f&&along<=road.length+.15f&&
+                   Abs(Vector3.Dot(delta,Right(road.dir)))<road.half+.45f)return false;
+            }
+            var f=span.road;
+            if(f==null)return false;
+            int key=FloorToInt(p.x/8)+2048*FloorToInt(p.z/8);
+            if(!zebras.TryGetValue(key,out var list))zebras[key]=list=new();
+            s.edge=edge;s.p=p;
+            list.Add(s);
+            for(int i=Max(1,span.segment-1);i<=Min(span.segment+1,f.points.Length-1);i++){
+                var d=f.points[i]-f.points[i-1];
+                float t=Vector3.Dot(p-f.points[i-1],d.normalized),len=d.magnitude;
+                if(t<=-1.6f||t>=len+1.6f)continue;
+                if(!paint.TryGetValue((f,i),out var ranges))
+                    paint[(f,i)]=ranges=f.clearPaint?[i] is List<Vector2> masks?new(masks):new();
+                RealRegion.InsertCut(ranges,new(Max(0,t-1.6f),Min(len,t+1.6f)));
+            }
+            return true;
+        }
         void IndexActivity(RealRegion region){
             var tables=new HashSet<int>();
+            // Prefer a marked, tactile or signal-controlled observation.
+            static int Rank(Entry row)=>(row.a&7)==1?0:1+(row.a&248);
+            category[12]?.Sort((a,b)=>Rank(b).CompareTo(Rank(a)));
             foreach(int k in new[]{31,1,2,3,4,5,6,8,12,32,33,34,35,36,37,38,39}){
                 if(category[k]==null)continue;
                 foreach(var s in category[k]){
                     if(k==4)PlaceEntrance(s,region);
                     if(k is 8 or 39)trees.Add(TreeKey(s.p));
                     if(k==12&&(s.a&128)!=0)controlled.Add(TileAt(s.p));
+                    if(k==12&&!SurveyCrossing(s))continue;
                     if(k is 1 or 31){
                         s.edge=Near(s.p,27,out var p);
                         if(s.edge<0)continue;

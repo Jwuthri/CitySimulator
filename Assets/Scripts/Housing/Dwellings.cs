@@ -55,12 +55,14 @@ namespace Haven
 
         // Wear is a closed form of the last renovation day, so an untouched
         // flat costs nothing to simulate. About 2.4 points are lost a year.
-        internal static int Renovated(long flat,int stored)=>stored!=0?stored:-(int)(Hash(flat)%9000)-1;
-        internal static int Condition(long flat,int stored,int day)=>
-            math.clamp(100-(day-Renovated(flat,stored))/150,15,100);
+        internal static int OriginalDate(uint hash)=>-(int)(hash%9000)-1;
+        internal static int Renovated(long flat,int stored)=>stored!=0?stored:OriginalDate(Hash(flat));
+        internal static int Condition(long flat,int stored,int day)=>Wear(Renovated(flat,stored),day);
+        internal static int Wear(int since,int day)=>math.clamp(100-(day-since)/150,15,100);
         // Percent above or below the building's average flat.
         internal static int Quality(long flat,int stored,int day)=>
-            (Condition(flat,stored,day)-70)/4+(int)((Hash(flat)>>16)%9)-4;
+            QualityAt(Condition(flat,stored,day),Hash(flat));
+        internal static int QualityAt(int condition,uint hash)=>(condition-70)/4+(int)((hash>>16)%9)-4;
         // Monthly heating and power for one flat. A renovated flat pays about a
         // quarter of what a neglected one does. The living costs in
         // HousingJob already hold the bill of a typical flat.

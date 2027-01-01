@@ -93,7 +93,11 @@ namespace Haven
             this.unionSquare=id==6&&unionSquare;
             world=id;
             this.mixedUse=mixedUse;
-            var r=new RegionReader(File.ReadAllBytes(path));
+            var tunnels=Path.ChangeExtension(path,".roads");
+            if(labels!=null&&!File.Exists(tunnels))tunnels=Path.Combine(labels,id+".roads");
+            bool hasSurvey=id>=5&&id<=11&&File.Exists(tunnels);
+            var source=File.ReadAllBytes(path);
+            var r=new RegionReader(source);
             if(r.ReadUInt32()!=0x31414854||r.ReadInt32()!=id)throw new InvalidDataException("Region format");
             lat=r.ReadSingle();lon=r.ReadSingle();
             float x=r.ReadSingle(),z=r.ReadSingle();
@@ -141,7 +145,6 @@ namespace Haven
                 f.rings=r.ReadIndices(rings);
                 f.triangles=r.ReadIndices(tris);
                 if(f.type==1){
-                    buildingCount++;
                     buildings.Add(f);
                     heights[f.tile]=Max(heights[f.tile],f.height);
                     float d=(mid-new Vector3(x,0,z)).sqrMagnitude;
@@ -149,8 +152,17 @@ namespace Haven
                     if(id==10&&d<47*47&&f.height>12)continue;
                     if(id==5 && d<68*68 || id==8 && d<13*13 && f.height>44)continue;
                     Site(f,mid);
+                    if(id==5 && Vendome.Lookup(f) is Vendome.Site site){
+                        // Keep the simulation's original floor areas and occupations.
+                        float top=site.eave+(f.seed==88198367?7.8f:5.6f);
+                        heights[f.tile]=Max(heights[f.tile],top);
+                        var hi=f.pickBounds.max;
+                        hi.y=Max(hi.y,top);
+                        f.pickBounds.SetMinMax(f.pickBounds.min,hi);
+                    }
                 }
                 if(f.type==2){
+                    if(f.height<0&&hasSurvey)continue; // supersedes the old Central Park subset
                     roadCount++;
                     IndexStreet(f);
                     corners.Add(f);
@@ -179,7 +191,12 @@ namespace Haven
                     }
                 }
             }
+            if(id>=5&&id<=11)FitBlocks(path,labels,source,buildings);
+            // WalkField allocates one slot per shell, including splits.
+            buildingCount=buildings.Count;
             NameBuildings(buildings,labels??Path.GetDirectoryName(path));
+            if(hasSurvey)LoadTunnels(tunnels);
+            if(id>=5&&id<=11){GradeBridges();IndexApproaches();IndexPaint();}
         }
         static float FootprintArea(MapFeature f)=>Abs(PhotoFacade.Area(f,0,PhotoFacade.Faces(f)));
         // Prefer a principal face looking at a nearby surveyed road,
@@ -215,7 +232,7 @@ namespace Haven
             return face;
         }
 
-        void Site(MapFeature f,Vector3 mid)
+        static void ShapeBounds(MapFeature f,Vector3 mid)
         {
             var bounds=new Bounds(mid,Vector3.zero);
             foreach(var p in f.points)bounds.Encapsulate(p);
@@ -225,6 +242,10 @@ namespace Haven
             hi.y=f.height+(f.height>31?31:7);
             f.pickBounds.SetMinMax(lo-new Vector3(3,0,3),hi+new Vector3(3,0,3));
 
+        }
+
+        void Site(MapFeature f,Vector3 mid){
+            ShapeBounds(f,mid);
             if(f.minHeight>.29f || f.height<=4.69f)return;
             ref Tile t=ref template[f.tile];
             // The survey describes geometry. Simulated retail is seeded by

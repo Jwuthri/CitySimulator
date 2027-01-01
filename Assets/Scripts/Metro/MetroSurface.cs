@@ -55,10 +55,11 @@ namespace Haven
             outside.SetFloat("_MetroLighting",1);
             cuts=new Mesh[count];roofs=new Mesh[count];pools=new Mesh[count];
         }
+        internal readonly InstanceStream signals=new(false);
         internal void Lamps(Camera cam,Material ink,Vector3 position,Vector3 forward,bool lead)
         {
             var pose=Matrix4x4.TRS(position,Quaternion.LookRotation(lead?forward:-forward),Vector3.one);
-            Graphics.DrawMesh(lead?head:tail,pose,ink,0,cam,0,null,ShadowCastingMode.Off,false);
+            signals.Add(cam,lead?head:tail,ink,pose);
             if(lead&&ink==outside&&(position-cam.transform.position).sqrMagnitude<230*230)
                 Graphics.DrawMesh(beams,pose,lights,0,cam,0,null,ShadowCastingMode.Off,false);
         }

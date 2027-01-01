@@ -34,6 +34,13 @@ namespace Haven
             double now=Time.realtimeSinceStartupAsDouble;
             parts.Append($" {part}={(now-prior)*1000:F1}");prior=now;
         }
+        // These are subdivisions of accountsWait. Only the main thread
+        // formats them, after joining the completed simulation worker.
+        internal static void Worker(long ledger,long visits){
+            if(!Active)return;
+            double ms=1000.0/System.Diagnostics.Stopwatch.Frequency;
+            parts.Append($" housingWork={ledger*ms:F1} visitWork={visits*ms:F1}");
+        }
         internal static string End(){
             Active=false;
             if(slowestPoll>0)parts.Append($" pollMax={slowestPoll:F1} replayMax={slowestReplay:F1}");
@@ -94,12 +101,18 @@ namespace Haven
             }
         }
 
-        internal void AuditGrowth(){
+        internal void AuditGrowth(bool final=false){
+            var labor=Stats.Labor;
+            var pipeline=Pipeline;
+            if(Stats.wasteDemand!=pipeline.demand||Stats.wasteCapacity!=pipeline.capacity)
+                throw new InvalidOperationException("Utility warning differs from construction survey");
+            Debug.Log($"Labor day={State.Day} seekers={labor.Seekers} resting={labor.Resting} distant={labor.OutOfReach} openings={labor.Open} trained={labor.Grades.y} senior={labor.Grades.z} wages={labor.Wages}");
             Debug.Log($"Competition day={State.Day} exits={competitiveExits} displaced={competitiveLayoffs}");
             int homes=0,lowMood=0,pressure=0,unserved=0,closed=0,open=0,loss=0;
             long stressSum=0,moodSum=0;
             var groups=new[]{Kind.Shops,Kind.Industry,Kind.Offices};
             int suspended=0,viable=0,popular=0,unpopular=0;
+            int idleSpace=0,viableSpace=0,repeatPosts=0,underused=0,staffed=0;
             var jobs=new int[3];var filled=new int[3];var shut=new int[3];var sales=new long[3];var bills=new long[3];var costs=new long[3];
             for(int j=0;j<BuildingCount;j++){
                 int i=BuildingId(j);ref var t=ref Tiles[i];
@@ -115,6 +128,15 @@ namespace Haven
                 var r=Report(i);
                 int g=Array.IndexOf(groups,r.Kind);
                 if(g<0)continue;
+                if(Catalog.Business(t.kind)){
+                    idleSpace+=t.condition.closed;
+                    if(!r.Bankrupt&&r.LastMonth.Profit>0&&r.Crew.Vacancies==0)viableSpace+=t.condition.closed;
+                }
+                if(r.Bankrupt&&r.FailedAgain)repeatPosts+=r.Crew.Positions;
+                if(!r.Bankrupt&&r.Crew.Vacancies==0){
+                    staffed+=r.Crew.Positions;
+                    if(r.Demand<r.ServiceLimit&&r.Today.Profit<0)underused+=r.Crew.Positions;
+                }
                 int held=t.condition.suspended;
                 suspended+=held;
                 if(r.LastMonth.Profit>0&&!r.Bankrupt)viable+=held;
@@ -125,6 +147,7 @@ namespace Haven
                 open++;if(r.Today.Profit<0)loss++;
                 sales[g]+=r.Today.Revenue;bills[g]+=r.GoodsBill;costs[g]+=r.DailyCosts;
             }
+            Debug.Log($"Premises day={State.Day} withdrawn={idleSpace} profitableFull={viableSpace} repeatFailure={repeatPosts} staffed={staffed} lossWithSpareCapacity={underused}");
             int waiting=0,patients=0,visits=0,carry=0,delayed=0;
             int overdue=0,routine=0,urgent=0,critical=0,unstaffed=0,maxWait=0;
             var backlog=new System.Collections.Generic.Dictionary<int,int>();
@@ -155,7 +178,7 @@ namespace Haven
             foreach(var pair in backlog)if(pair.Value>worstSize){worst=pair.Key;worstSize=pair.Value;}
             Debug.Log($"Care day={State.Day} routine={routine} urgent={urgent} critical={critical} overdue={overdue} oldestMin={maxWait} unstaffed={unstaffed} clinics={backlog.Count} worst={worst} size={worstSize} staff={(worst>=0?Tiles[worst].jobs:0)}");
             Debug.Log($"Finances day={State.Day} treasury={State.Money} reserve={State.Reserve} debt={State.Debt} rent={Market.AverageRent} price={Market.AveragePrice} income={Market.AverageIncome} savings={Market.AverageSavings} equity={Market.AverageEquity} burdened={Market.Burdened} households={Market.Households} homeless={Market.Homeless}");
-            if(State.Day%30==0){
+            if(final||State.Day%30==0){
                 int rent=0,arrears=0,insufficient=0,deposit=0,unplaced=0;
                 foreach(ref readonly var h in Ledger){
                     if(!h.Homeless)continue;
@@ -181,7 +204,8 @@ namespace Haven
             get
             {
                 var args=Environment.GetCommandLineArgs();
-                return Array.IndexOf(args,"-haven1000")>=0?1000000:
+                return Array.IndexOf(args,"-haven5000")>=0?5000000:
+                       Array.IndexOf(args,"-haven1000")>=0?1000000:
                        Array.IndexOf(args,"-haven500")>=0?500000:
                        Array.IndexOf(args,"-haven250")>=0?250000:0;
             }
@@ -241,7 +265,8 @@ namespace Haven
                 ref var t=ref tiles[id];
                 if(t.kind!=Kind.Homes||t.lotParent!=0||t.people==0)continue;
                 int ward=(id%Grid.N>=v.centerX?1:0)+(id/Grid.N>=v.centerZ?2:0);
-                int local=wallet.compact.WardEffect(wallet.Day,ward)+(stats.Happiness+t.mood)/2+(t.park?3:-3)-penalty[ward]-t.condition.damage/4-(t.power&&t.water?0:15);
+                int local=wallet.compact.WardEffect(wallet.Day,ward)+(stats.Happiness+t.mood)/2+(t.park?3:-3)
+                    -penalty[ward]-sim.UnrestAt(id)-t.condition.damage/4-(t.power&&t.water?0:15);
                 for(int i=0;i<t.people;i++){
                     if(!sim.TryResident(id,i,out var c))throw new InvalidOperationException("Missing voter");
                     if(c.SeekingWork)jobless++;
@@ -254,7 +279,7 @@ namespace Haven
             }
             for(int w=0;w<4;w++)
                 if(penalty[w]!=v.firePenalty[w]||wards[w]!=v.population[w]||votes[w]/Math.Max(1,wards[w])!=v.support[w])
-                    throw new InvalidOperationException("Ward poll mismatch "+w);
+                    throw new InvalidOperationException($"Ward poll mismatch {w} day={wallet.Day} fire={penalty[w]}/{v.firePenalty[w]} residents={wards[w]}/{v.population[w]} support={votes[w]/Math.Max(1,wards[w])}/{v.support[w]}");
             var tax=basis.Collect(wallet.Rates);
             if(total/stats.Population!=v.approval||v.unemployed!=jobless||v.workforce!=workers||
                tax.Low!=stats.Taxes.Low||tax.Middle!=stats.Taxes.Middle||tax.High!=stats.Taxes.High)
@@ -288,13 +313,22 @@ namespace Haven
                 }
                 return value;
             }
-            (int day,long cash,int pop,long roster,long homes) Stamp()=>(wallet.Day,wallet.Money,sim.Stats.Population,Roster(),Homes());
+            (int day,long cash,int pop,int jobs,long roster,long homes) Stamp()=>
+                (wallet.Day,wallet.Money,sim.Stats.Population,sim.Stats.Employed,Roster(),Homes());
             var timer=new System.Diagnostics.Stopwatch();
-            void Restore(string path,(int day,long cash,int pop,long roster,long homes) stamp){
+            void Restore(string path,(int day,long cash,int pop,int jobs,long roster,long homes) stamp){
                 if(!File.Exists(path+".preview"))throw new InvalidOperationException("Missing save card");
                 timer.Restart();
-                Begin(false,ReadSave(path));rate=0;
+                var restored=ReadSave(path);
+                long decode=timer.ElapsedMilliseconds;
+                MidnightProbe.Begin();
+                Begin(false,restored);rate=0;
                 long ms=timer.ElapsedMilliseconds;
+                MidnightProbe.Mark("ready");
+                Debug.Log("Restore work"+MidnightProbe.End());
+                Debug.Log($"Restore stages decode={decode} ms rebuild={ms-decode} ms");
+                view.CheckLoadedView();
+                Debug.Log($"Restore camera ready day={wallet.Day} offscreen={view.PendingViewBlocks}");
                 var actual=Stamp();
                 Debug.Log($"Scale reload day={wallet.Day} bytes={new FileInfo(path).Length} ms={ms} pop={sim.Stats.Population} workers={sim.Stats.Employed} tickets={passengers.Count}");
                 if(actual!=stamp)throw new InvalidOperationException($"Save state {actual} expected {stamp}");
@@ -337,6 +371,14 @@ namespace Haven
                 do{yield return null;}while(midnightPending);
                 CheckScaleCensus();
                 if(wallet.Day!=second.day+1||!CheckRideSeats())throw new InvalidOperationException("Restored clock");
+                traffic.CheckVisitBatches();
+                // Time completion separately from the first playable view.
+                int outstanding=view.PendingViewBlocks;
+                timer.Restart();
+                view.Rebuild(true);
+                view.CheckLoadedView();
+                if(view.PendingViewBlocks!=0)throw new InvalidOperationException("Deferred district mesh");
+                Debug.Log($"Restore offscreen completion blocks={outstanding} ms={timer.ElapsedMilliseconds}");
                 Debug.Log($"Scale saves passed day={wallet.Day}");
             }finally{
                 FinishSave();branch=prior;
@@ -445,7 +487,7 @@ namespace Haven
                     if(wallet.Day!=begin+1||cityHours!=2||midnightRequested||streamedDays-priorDays!=i+1||wallet.Insolvent)
                         throw new InvalidOperationException("Midnight clock or solvency failure");
                     if(wallet.Day<=5||wallet.Day%(days>365?30:5)==0||wallet.Day==31||i==days-1){
-                        sim.AuditGrowth();
+                        sim.AuditGrowth(i==days-1);
                         for(int k=0;k<passengers.lines.Length;k++){
                             var line=passengers.lines[k];
                             if(line==null)continue;

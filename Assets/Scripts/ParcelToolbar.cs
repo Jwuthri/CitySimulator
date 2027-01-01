@@ -25,7 +25,7 @@ namespace Haven
         bool LayoutTools=>reviewingRow&&ZoneCompact&&ShowGrips&&CanExtend&&
             parcelDrag==null&&zoneSlider==0&&reviewSites.Count>0;
 
-        bool ZoneGesture(Event e)=>(parcelPressed||parcelDrag!=null||zoneSliding)&&e.button==0&&
+        bool ZoneGesture(Event e)=>(parcelPressed||parcelDrag!=null||zoneSliding||reviewingRow&&paintingStage&&stagePressed)&&e.button==0&&
             (e.type==EventType.MouseDrag||e.type==EventType.MouseUp);
 
         void ClearParcelTool(){

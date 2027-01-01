@@ -15,8 +15,8 @@ namespace Haven
             int i=Array.IndexOf(args,"-liveMapTest");
             // The street capture needs a fully loaded map. Avoid coupling this
             // rendering test to the menu's 45 second interaction deadline.
-            if(Array.IndexOf(args,"-mappedWalkQA")>=0||Array.IndexOf(args,"-parisReliefQA")>=0){
-                int world=i>=0&&i+1<args.Length&&int.TryParse(args[i+1],out int requested)&&requested is >=5 and <=11?requested:5;
+            if(Array.IndexOf(args,"-streetQA")>=0||Array.IndexOf(args,"-drainageQA")>=0||Array.IndexOf(args,"-tunnelQA")>=0||Array.IndexOf(args,"-mappedWalkQA")>=0||Array.IndexOf(args,"-parisReliefQA")>=0){
+                int world=i>=0&&i+1<args.Length&&int.TryParse(args[i+1],out int requested)&&requested is >=5 and <=12?requested:5;
                 yield return LaunchLiveParis(world);
                 yield break;
             }
@@ -266,6 +266,15 @@ namespace Haven
             var s=liveParis;var data=s.data;
             void Check(bool ok,string msg){
                 if(!ok){Debug.LogError("Live Paris QA failed · "+msg);Application.Quit(1);}
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-drainageQA")>=0){
+                yield return DrainageFlight(s);yield break;
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-streetQA")>=0){
+                yield return StreetFlight();yield break;
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-tunnelQA")>=0){
+                yield return TunnelFlight();yield break;
             }
             if(s.Paris&&Array.IndexOf(Environment.GetCommandLineArgs(),"-parisReliefQA")>=0){
                 yield return null;

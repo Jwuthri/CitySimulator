@@ -197,12 +197,37 @@ namespace Haven
         static readonly int[] Grasses={0x719953,0x68964f,0x769d56,0x619354,0x73984b,0x6b9451};
         [System.ThreadStatic] static float[] crossings;
 
+        // A park can span several hundred metres in just two triangles.
+        // Subdivide the cap near the same cuts used by the street and
+        // ground meshes so the grass cannot form a lid over an entrance.
+        static void LawnTriangle(Geo g,RealRegion region,Vector3 a,Vector3 b,Vector3 c,Color32 tint){
+            float ab=(a-b).sqrMagnitude,bc=(b-c).sqrMagnitude,ca=(c-a).sqrMagnitude;
+            if(Max(ab,Max(bc,ca))<3.6f||!region.TouchesCut(a,b,c)){
+                if(Vector3.Cross(b-a,c-a).y<0)g.Tri(a,c,b,tint);
+                else g.Tri(a,b,c,tint);
+                return;
+            }
+            if(bc>ab&&bc>=ca)(a,b,c)=(b,c,a);
+            else if(ca>ab&&ca>bc)(a,b,c)=(c,a,b);
+            var mid=(a+b)*.5f;
+            LawnTriangle(g,region,a,mid,c,tint);
+            LawnTriangle(g,region,mid,b,c,tint);
+        }
         static void Garden(Geo g,MapFeature f,int lod,uint seed)
         {
             var triangles=f.triangles;
             if(triangles==null || triangles.Length<3) return;
             var p=f.points;
-            g.SurveyCap(f,.039f+seed%7*.001f,Surface(Grasses[seed%Grasses.Length],Lawn),false);
+            float elevation=.039f+seed%7*.001f;
+            var tint=Surface(Grasses[seed%Grasses.Length],Lawn);
+            var region=GeometryRegion;
+            bool split=false;
+            if(region!=null)for(int j=2;j<triangles.Length&&!split;j+=3)
+                split=region.TouchesCut(p[triangles[j-2]],p[triangles[j-1]],p[triangles[j]]);
+            if(!split)g.SurveyCap(f,elevation,tint,false);
+            else for(int j=2;j<triangles.Length;j+=3)
+                LawnTriangle(g,region,At(p[triangles[j-2]],elevation),At(p[triangles[j-1]],elevation),
+                    At(p[triangles[j]],elevation),tint);
             float area=0;
             for(int j=2;j<triangles.Length;j+=3)
             {
@@ -477,8 +502,10 @@ namespace Haven
                 float edge=half+(lod==Close && !path && !rail ? 1.34f : 0);
                 if(Abs(Vector3.Dot(n0-n1,dir))*edge>=length-.012f)
                     n0=n1=Right(dir);
-                var a=At(p[j-1],y);
-                var b=At(p[j],y);
+                bool onWestminster=city==8&&bridge&&!rail&&RealRegion.Westminster(p[j-1])&&RealRegion.Westminster(p[j]);
+                var deck=bridge&&!rail&&(!path||onWestminster)?GeometryRegion:null;
+                var a=At(p[j-1],y+(deck?.Deck(p[j-1])??0));
+                var b=At(p[j],y+(deck?.Deck(p[j])??0));
                 // Quai Jacques Chirac, the long footpath beside the landing.
                 if(city==5 && path && lod!=Far && length>160 &&
                     (p[j-1]-new Vector3(1737,0,4218)).sqrMagnitude<3)
@@ -508,11 +535,62 @@ namespace Haven
                     }
                     var packed=new Color32((byte)Clamp(RoundToInt(length*2),1,255),
                         (byte)RoundToInt(Repeat(travelled/6f,1)*255),(byte)Clamp(periods,1,255),(byte)(code*4));
-                    Patch(g,al,bl,br,ar,packed);
+                    // Keep long strips on the same curved approach as the
+                    // car and the two-metre pavement grid underneath.
+                    int cuts=!bridge&&length>2&&GeometryRegion?.AtCut((a+b)*.5f)==true?CeilToInt(length/2):1;
+                    var masks=GeometryRegion?.atlas?.life?.PaintMasks(f,j)??f.clearPaint?[j];
+                    if(cuts==1&&masks==null)Patch(g,al,bl,br,ar,packed);
+                    else{
+                        void Slice(float from,float to,bool blank){
+                            int count=CeilToInt((to-from)/(cuts==1?120f:2f));
+                            for(int part=0;part<count;part++){
+                                float x=Lerp(from,to,part/(float)count),z=Lerp(from,to,(part+1f)/count);
+                                float t=x/length,u=z/length;
+                                var piece=packed;
+                                piece.r=blank?(byte)0:(byte)Max(1,RoundToInt((z-x)*2));
+                                piece.g=(byte)RoundToInt(Repeat((travelled+x)/6,1)*255);
+                                if(piece.b<240)piece.b=1;
+                                Patch(g,Vector3.Lerp(al,bl,t),Vector3.Lerp(al,bl,u),
+                                    Vector3.Lerp(ar,br,u),Vector3.Lerp(ar,br,t),piece);
+                            }
+                        }
+                        float startAt=0;
+                        if(masks!=null)foreach(var mask in masks){
+                            Slice(startAt,mask.x,false);
+                            Slice(mask.x,mask.y,true);
+                            startAt=mask.y;
+                        }
+                        Slice(startAt,length,false);
+                    }
                 }
                 if(bridge && !path)
                 {
+                    if(onWestminster){previous=dir;travelled+=length;continue;}
                     float baseY=Min(-.48f,y-.64f);
+                    if(deck!=null&&Max(a.y,b.y)>.29f){
+                        var down=Vector3.down*.51f;
+                        g.Quad(bl+down,bl,al,al+down,Metal);
+                        g.Quad(ar+down,ar,br,br+down,Metal);
+                        g.Quad(al+down,ar+down,br+down,bl+down,Dark);
+                        if(lod!=Far){
+                            foreach(int side in new[]{-1,1}){
+                                var l=side<0?al:ar;var r=side<0?bl:br;
+                                g.Beam(l+Vector3.up*.28f,r+Vector3.up*.28f,.42f,C(0x999692));
+                                g.Beam(l+Vector3.up*.94f,r+Vector3.up*.94f,.093f,Metal);
+                                if(lod==Close)for(int u=0;u<3;u++){
+                                    var p0=Vector3.Lerp(l,r,u/3f);
+                                    g.Beam(p0,p0+Vector3.up*.94f,.068f,Metal);
+                                }
+                            }
+                            if(a.y>2.2f&&j%6==0&&deck.atlas?.life?.PierClear(a)!=false){
+                                float yaw=Atan2(dir.x,dir.z)*Rad2Deg;
+                                g.Box(a-Vector3.up*(a.y*.5f+.24f),new Vector3(Min(width*.44f,3),a.y,1.19f),C(0x96928b),yaw);
+                                g.Box(a-Vector3.up*.78f,new Vector3(width*.87f,.57f,1.55f),Metal,yaw);
+                            }
+                        }
+                        travelled+=length;previous=dir;
+                        continue;
+                    }
                     g.Quad(At(bl,baseY),bl,al,At(al,baseY),Metal);
                     g.Quad(At(ar,baseY),ar,br,At(br,baseY),Metal);
                     if(lod!=Far && width>4 && !(lod==Close && !rail && width<=5 && length>=4))
@@ -542,7 +620,7 @@ namespace Haven
                         float side=(seed&1)==0 ? 1 : -1;
                         var normal=Right(dir)*side;
                         var curb=a+dir*dist;
-                        if(marker>4 && (j<p.Length-1 || length-dist>4))
+                        if(marker>4 && (j<p.Length-1 || length-dist>4) && !(city==5 && Vendome.PavedSquare(curb)))
                         {
                             float offset=half+(boulevard ? 1.47f:1.18f);
                             float height=(boulevard?10.4f:width>5.5f?8.3f:6.3f)+(r>>6)%19*.104f;

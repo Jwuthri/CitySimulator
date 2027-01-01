@@ -457,6 +457,8 @@ Shader "Haven/AtlasGeometry"
                         tar=lerp(tar,tint,.73)*(1+fade*(.22*(grain-.5)-.34*gaps));
                     }
                 }
+                // Zero length reserves the asphalt underneath junctions and zebras.
+                if(payload.r<.001)return tar;
                 half curb=rule(abs(x)-.478,.02,w);
                 half paint=rule(abs(x)-.432,.015,w);
                 half stripe=rule(frac(phase)-.5,.228,dy);

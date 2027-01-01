@@ -6,7 +6,7 @@ namespace Haven
 {
     public sealed partial class Geo
     {
-        internal static int Patina(Tile t)=>t.condition.damage>0?5+t.condition.damage/10:t.condition.repaired||t.build>0||t.mapped?0:Min(4,t.age/180);
+        internal static int Patina(Tile t)=>t.condition.damage>0?5+t.condition.damage/10:t.build>0||t.mapped?0:Min(4,t.condition.Exposure(t.age)/24);
         internal void WeatherWalls(int first,int age){
             if(age<=0)return;
             for(int i=first;i<Count;i++){

@@ -26,6 +26,7 @@ namespace Haven
         readonly Dictionary<(Line,bool),Mesh> models=new();
         readonly HashSet<Path> seen=new();
         readonly HashSet<Line> lines=new();
+        readonly InstanceStream fleetBatches=new(false);
         readonly Mesh guides=new(){name="Paris • scheduled routes"};
         readonly Material ink=new(Resources.Load<Shader>("GuideInk"));
         readonly Material trains=new(Resources.Load<Shader>("MetroRail")){renderQueue=3051};
@@ -151,8 +152,8 @@ namespace Haven
                 var rotation=Quaternion.LookRotation(j>0&&j==n-1?-forward:forward);
                 var scale=line.mode>=ParisTransit.Tram?Vector3.one:
                     new Vector3(1,line.mode==ParisTransit.Rer?1.16f:1,size/(bus?8.5f:11.2f));
-                Graphics.DrawMesh(Model(line,j==0||j==n-1),Matrix4x4.TRS(center,rotation,scale),
-                    background||bus||tram&&v!=selected?street:trains,0,cam,0,null,ShadowCastingMode.Off,false);
+                fleetBatches.Add(cam,Model(line,j==0||j==n-1),background||bus||tram&&v!=selected?street:trains,
+                    Matrix4x4.TRS(center,rotation,scale));
             }
         }
         internal static Color32 Tint(Line line){
@@ -210,6 +211,7 @@ namespace Haven
                 if(bus&&distance>700&&v!=selected)continue;
                 DrawRide(cam,street,v);
             }
+            fleetBatches.Flush(cam);
         }
         public void Dispose(){
             foreach(var mesh in models.Values)UnityEngine.Object.Destroy(mesh);

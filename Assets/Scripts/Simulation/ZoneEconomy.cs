@@ -18,7 +18,7 @@ namespace Haven
         public int ReachSeekers, ReachOrders;  // Job seekers, and spending in residents at par, for firms here.
         public int ReachShops;                 // Shop posts that compete for those orders.
         public int Residents, Homes;           // Homes counts the residents there is room for.
-        public int Posts, Openings;
+        public int Posts, Openings, Coming, ReachComing;
         public int Strength, Spending;         // As in MarketGroup, averaged over grouped residents.
         public int Wages;                      // Monthly pay per resident.
         public int3 Crews, Profit;             // Private posts and daily profit in shops, industry and offices.
@@ -46,6 +46,16 @@ namespace Haven
             int k=Sector(trade);
             return Supports(trade,posts)&&(demand>=30||
                 (ReachSeekers>=posts&&Crews[k]>0&&Profit[k]>0));
+        }
+        // Shop receipts draw on the connected market. A replacement tenant
+        // can use that demand only where nearby shops earn a margin, local
+        // spending covers three quarters of the usual sales test and spare
+        // applicants remain after filling every other reachable opening.
+        internal bool RetailRecovery(int posts,in Network market){
+            if(posts<=0||Crews.x<=0||Profit.x<=0||ReachSeekers-(long)ReachOpenings<posts||!Manned(posts))return false;
+            // Network.Shops already includes the empty premises.
+            return market.Shops>=posts && OrdersEach*(long)math.floor(market.OrderBase)>=SalesPerPost*(long)market.Shops &&
+                4L*OrdersEach*ReachOrders>=3L*SalesPerPost*(ReachShops+posts/2L);
         }
         internal bool Manned(int posts)=>2L*(ReachJobs-ReachOpenings+ReachSeekers)>=(long)ReachJobs+posts;
         internal bool Visited(int posts)=>(long)OrdersEach*ReachOrders>=SalesPerPost*(ReachShops+posts/2L);
@@ -106,7 +116,7 @@ namespace Haven
                     // Builders count the posts that others are building already.
                     if(Catalog.Business(t.kind)){
                         int coming=Catalog.JobCapacity(t);
-                        e.Posts+=coming;e.Openings+=coming;e.Crews[ZoneEconomy.Sector(t.kind)]+=coming;
+                        e.Posts+=coming;e.Openings+=coming;e.Coming+=coming;e.Crews[ZoneEconomy.Sector(t.kind)]+=coming;
                         Economies[zone]=e;
                     }
                     continue;
@@ -148,17 +158,17 @@ namespace Haven
                 residents[Zones[z].Group]=others+e.Residents;
             }
             for(int z=0;z<n;z++){
-                long jobs=0,open=0,seekers=0,buyers=0,shops=0;
+                long jobs=0,open=0,coming=0,seekers=0,buyers=0,shops=0;
                 for(int k=0;k<n;k++){
                     var other=Economies[k];
                     int go=ZoneEconomy.Reach(Skim[z*n+k]),come=ZoneEconomy.Reach(Skim[k*n+z]);
-                    jobs+=(long)go*other.Posts;open+=(long)go*other.Openings;
+                    jobs+=(long)go*other.Posts;open+=(long)go*other.Openings;coming+=(long)go*other.Coming;
                     seekers+=(long)come*seeking[k];
                     buyers+=(long)come*other.Residents*other.Spending;
                     shops+=(long)come*other.Crews.x;
                 }
                 var e=Economies[z];
-                e.ReachJobs=(int)(jobs>>8);e.ReachOpenings=(int)(open>>8);
+                e.ReachJobs=(int)(jobs>>8);e.ReachOpenings=(int)(open>>8);e.ReachComing=(int)(coming>>8);
                 e.ReachSeekers=(int)(seekers>>8);e.ReachOrders=(int)(buyers/25600);e.ReachShops=(int)(shops>>8);
                 e.WorkValue=ZoneEconomy.Work(e.ReachJobs,residents[Zones[z].Group]);
                 e.Idle=ZoneEconomy.NoWork(e,residents[Zones[z].Group]);

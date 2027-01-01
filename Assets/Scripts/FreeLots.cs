@@ -264,6 +264,7 @@ namespace Haven
         }
 
         void PreviewShape(){
+            hoverOrder=null;
             frontParcels.Clear();frontArea=frontBays=0;
             var ring=outline.ring;
             ring.Clear();ring.AddRange(corners);
@@ -287,6 +288,7 @@ namespace Haven
                     frontArea=p.fit.area;
                     frontBays=ParkingRows.Count(model.wings.site,p.fit.Width,p.fit.Depth);
                     if(Catalog.ServiceSite(model.kind))ShowReach(Footprint.At(p.address,model),model);
+                    StudyBlockSite(p,model);
                     price=Catalog.Price(model);
                     if(price>wallet.Money)problem="Insufficient funds";
                     view.ShowPlan(default,model,pinInk,parcels:frontParcels);

@@ -276,7 +276,7 @@ namespace Haven
                             var q=run.PointAt(s)+run.NormalAt(s)*offset;
                             var cell=new Vector2Int(RoundToInt(q.x/Size),RoundToInt(q.z/Size));
                             if(!Inside(cell.x,cell.y))return false;
-                            if(tiles[Index(cell.x,cell.y)].kind!=Kind.Road)return fillFace.Has(cell);
+                            if(tiles[Index(cell.x,cell.y)].kind!=Kind.Road)return fillFace.Has(cell)&&fillFace.Interior(q);
                         }
                         return false;
                     }
@@ -342,10 +342,96 @@ namespace Haven
         sealed class StreetFace {
             internal readonly HashSet<int> land=new();
             internal Vector2Int lo,hi;
+            // Refine the coarse candidate against swept pavement, including
+            // intervals donated to adjoining curve cells at junctions.
+            int width,height;
+            Vector3 origin;
+            byte[] mask;
+            int Pixel(Vector3 v){
+                int x=FloorToInt((v.x-origin.x)*2),y=FloorToInt((v.z-origin.z)*2);
+                return (uint)x<width&&(uint)y<height?x+y*width:-1;
+            }
+            internal bool Interior(Vector3 v){
+                int i=Pixel(v);return i>=0&&mask[i]==2;
+            }
+            internal bool Enclosed(Tile[] map,int seed,out Vector3 gap){
+                // A diagonal's last road cell can be two tiles beyond
+                // the last patch of open ground at an acute junction.
+                const int reach=2;
+                origin=Pos(lo.x-reach-1,lo.y-reach-1);
+                width=(hi.x-lo.x+2*reach+2)*32;height=(hi.y-lo.y+2*reach+2)*32;
+                gap=default;
+                if(width*height>3000000)return false;
+                mask=new byte[width*height];
+                void Sweep(Vector3 a,Vector3 b,float half){
+                    var d=b-a;d.y=0;float length=d.magnitude;
+                    if(length<.001f)return;
+                    d/=length;a-=origin;b-=origin;
+                    int x0=Max(0,FloorToInt(2*(Min(a.x,b.x)-half))),x1=Min(width-1,CeilToInt(2*(Max(a.x,b.x)+half)));
+                    int y0=Max(0,FloorToInt(2*(Min(a.z,b.z)-half))),y1=Min(height-1,CeilToInt(2*(Max(a.z,b.z)+half)));
+                    for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){
+                        float u=x*.5f+.25f-a.x,v=y*.5f+.25f-a.z;
+                        float along=Clamp(u*d.x+v*d.z,0,length);
+                        u-=along*d.x;v-=along*d.z;
+                        if(u*u+v*v<=half*half)mask[y*width+x]=1;
+                    }
+                }
+                for(int z=Max(0,lo.y-reach);z<=Min(N-1,hi.y+reach);z++)
+                for(int x=Max(0,lo.x-reach);x<=Min(N-1,hi.x+reach);x++){
+                    int id=Index(x,z);var t=map[id];
+                    if(t.kind!=Kind.Road)continue;
+                    float half=t.RoadWidth*.5f;
+                    if(Curves.Curved(t)){
+                        Curves.PavementAxis(t,0,out var a,out _);
+                        for(int j=1;j<=12;j++){
+                            Curves.PavementAxis(t,j/12f,out var b,out _);
+                            Sweep(a,b,half);a=b;
+                        }
+                    }else{
+                        var c=Pos(x,z);
+                        for(int k=0;k<4;k++){
+                            int n=EarthField.Next(id,k);
+                            if(n<0||map[n].kind!=Kind.Road)continue;
+                            var neighbour=map[n];
+                            // A curve terminus owns the centre of its tile. The
+                            // joining straight arm extends to that mouth.
+                            if(Curves.Curved(neighbour)){
+                                if((neighbour.curveA==n&&neighbour.curveFrom==0)||
+                                    (neighbour.curveB==n&&neighbour.curveTo==1))
+                                    Sweep(c,Pos(n%N,n/N),Min(half,neighbour.RoadWidth*.5f));
+                                continue;
+                            }
+                            Sweep(c,(c+Pos(n%N,n/N))*.5f,half);
+                        }
+                    }
+                }
+                int root=Pixel(Pos(seed%N,seed/N));
+                if(root<0||mask[root]!=0)return false;
+                // Save the incoming direction so a leak points at the opening
+                // in the road barrier instead of the edge of our search box.
+                var back=new sbyte[mask.Length];
+                var todo=new Queue<int>();todo.Enqueue(root);mask[root]=2;
+                void Visit(int i,sbyte dir){if(mask[i]==0){mask[i]=2;back[i]=dir;todo.Enqueue(i);}}
+                while(todo.Count>0){
+                    int i=todo.Dequeue(),x=i%width,y=i/width;
+                    if(x==0||y==0||x==width-1||y==height-1){
+                        while(i!=root){
+                            var q=origin+new Vector3(i%width*.5f+.25f,0,i/width*.5f+.25f);
+                            int a=RoundToInt(q.x/Size),b=RoundToInt(q.z/Size);
+                            if(Inside(a,b)&&map[Index(a,b)].kind==Kind.Road)gap=q;
+                            i+=Abs(back[i])==1?back[i]:back[i]/2*width;
+                        }
+                        return false;
+                    }
+                    Visit(i-1,1);Visit(i+1,-1);Visit(i-width,2);Visit(i+width,-2);
+                }
+                land.RemoveWhere(i=>!Interior(Pos(i%N,i/N)));
+                return true;
+            }
             internal bool Has(Vector2Int p)=>Inside(p.x,p.y)&&land.Contains(Index(p.x,p.y));
             internal bool Has(Vector3 v)=>Has(new Vector2Int(RoundToInt(v.x/Size),RoundToInt(v.z/Size)));
             internal bool Allows(CurveParcel p,Tile[] map){
-                if(!Has(p.fit.Center))return false;
+                if(!Has(p.fit.Center)||mask!=null&&!Interior(p.fit.Center))return false;
                 // IndexCells includes every intersecting tile. Boundary road
                 // cells are checked against the actual curb by the survey.
                 foreach(int id in p.cells)if(!land.Contains(id)&&map[id].kind!=Kind.Road)return false;
@@ -353,8 +439,9 @@ namespace Haven
             }
         }
         StreetFace fillFace,heldFace;
+        Vector3 faceBreak;
         StreetFace TraceFace(int seed,out string issue){
-            issue="Click inside a block";
+            faceBreak=default;issue="Pick open land";
             if((uint)seed>=Count||tiles[seed].kind==Kind.Road)return null;
             var face=new StreetFace{lo=Coord(seed),hi=Coord(seed)};
             var queue=new Queue<int>();queue.Enqueue(seed);face.land.Add(seed);
@@ -362,12 +449,15 @@ namespace Haven
                 int cell=queue.Dequeue();var v=Coord(cell);
                 face.lo=Vector2Int.Min(face.lo,v);face.hi=Vector2Int.Max(face.hi,v);
                 if(v.x==0||v.y==0||v.x==N-1||v.y==N-1||face.land.Count>1024){
-                    issue="Open or large · drag area";return null;
+                    issue=face.land.Count>1024?"Too large · drag area":"Open edge · drag area";return null;
                 }
                 void Visit(int id){
                     if(tiles[id].kind!=Kind.Road&&face.land.Add(id))queue.Enqueue(id);
                 }
                 Visit(cell+1);Visit(cell-1);Visit(cell+N);Visit(cell-N);
+            }
+            if(!face.Enclosed(tiles,seed,out faceBreak)){
+                issue=faceBreak==default?"Unclear · drag area":"Open curb · drag area";return null;
             }
             issue=null;return face;
         }
@@ -438,6 +528,40 @@ namespace Haven
                 if(grid.At(x,z)!=PlantChoice.Auto)throw new System.InvalidOperationException("Plant left on driveway");
             }
         }
+        // The inside corner of this south-facing L used to split by a
+        // fraction of a millimetre where two clipping paths met.
+        static void CheckRoofSupport(Tile[] map){
+            var parcel=CurveParcel.Rectangle(new Vector2Int(824,1016),Vector2Int.right,Vector2Int.down,20,40,Index(52,64));
+            if(parcel.SurveyShape()!=null)throw new System.InvalidOperationException("Invalid roof fixture");
+            parcel.compactDrive=true;
+            parcel.Assign(Index(52,62));
+            var rules=LotRules.Preset(2);rules.parking=0;
+            var home=new Tile{kind=Kind.Homes,design=2,rules=rules,level=1};
+            var shape=parcel.Envelope(parcel.Plan(home));
+            var wing=new Vector2(-7.9f,4);
+            if(shape==null||!shape.ell||!shape.RoofSupported()||!shape.RoofSpace(wing,1.8f))
+                throw new System.InvalidOperationException("Unsupported L roof at "+parcel.address);
+            if(shape.RoofSpace(wing,2.6f))
+                throw new System.InvalidOperationException("Roof equipment overhangs the side wing");
+            shape.roof.RemoveRange(0,3);
+            if(shape.RoofSupported())throw new System.InvalidOperationException("Missing roof triangle accepted");
+
+            // The shallow bend on the triangular block must survive wall
+            // simplification and rebuilding the parcel from its saved survey.
+            int a=Index(48,59),c=Index(52,63),b=Index(55,68);
+            var ids=new List<int>();
+            if(!Curves.Plan(map,a,c,b,ids,out var error))throw new System.InvalidOperationException(error);
+            Curves.Apply(map,ids,a,c,b);
+            var front=new Curves.Front(default,Vector3.right,a);
+            var run=new Curves.FrontRun(map,front,front,1);
+            var bend=run.Slice(map,113,133,2200);
+            if(bend==null)throw new System.InvalidOperationException("Missing curved roof fixture");
+            bend.compactDrive=true;
+            bend.Assign(Index(54,64));
+            var restored=Curves.Restore(bend,map);
+            if(restored==null||restored.Envelope(restored.Plan(home))?.RoofSupported()!=true)
+                throw new System.InvalidOperationException("Unsupported curved roof at "+bend.address);
+        }
         public static void Run(){
             CheckPlanting();
             var starter=Bay.Generate(true);
@@ -490,6 +614,7 @@ namespace Haven
                     var t=parcel.Plan(new Tile{kind=kind,design=kind==Kind.Industry?3:kind==Kind.Offices?2:1,level=1});
                     var shell=parcel.Envelope(t);
                     if(shell!=null&&!far){
+                        if(!shell.RoofSupported())throw new System.InvalidOperationException($"Unsupported roof {kind} {size} {back}");
                         var test=new FloorPlan{Kind=t.kind,Lot=parcel.address};
                         if(!test.FitSurvey(shell,t,default,0)||test.Check()!=null)throw new System.InvalidOperationException($"Survey failure {kind} {size} {test.Surveyed?.rooms.Count} {test.Surveyed?.bounds}");
                     }
@@ -514,7 +639,7 @@ namespace Haven
                 if(elbow.SurveyShape()!=null)throw new System.InvalidOperationException("Invalid elbow");
                 elbow.Assign(elbow.cells[0]);
                 var shell=elbow.Envelope(elbow.Plan(new Tile{kind=Kind.Shops,level=1,design=2}));
-                if(shell==null)throw new System.InvalidOperationException("No generated elbow");
+                if(shell==null||!shell.RoofSupported())throw new System.InvalidOperationException("Unsupported elbow roof "+angle);
                 var elbowPlan=new FloorPlan{Kind=Kind.Shops,Lot=elbow.address};
                 if(!elbowPlan.FitSurvey(shell,elbow.Plan(new Tile{kind=Kind.Shops,level=1,design=2}),default,0)||elbowPlan.Check()!=null)
                     throw new System.InvalidOperationException($"Survey failure elbow {angle} {elbowPlan.Surveyed?.rooms.Count}");
@@ -552,6 +677,7 @@ namespace Haven
                     throw new System.InvalidOperationException("Restored paint outside the lot");
                 map[shape.address]=default;
             }
+            CheckRoofSupport(map);
             Debug.Log($"Street parcel checks passed. {checkedModels} models across four orientations and both detail levels.");
         }
     }

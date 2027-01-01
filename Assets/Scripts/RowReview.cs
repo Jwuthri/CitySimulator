@@ -5,7 +5,7 @@ namespace Haven {
     public sealed partial class Mayor {
         bool reviewingRow,paintingRow,holdNextRow,reviewFollow,streetStudy;
         byte[] rowForms;
-        int selectedRoom,rowIndex,rowBill,reviewDoors,reviewArea,usableBays;
+        int bidDemand,selectedRoom,rowIndex,rowBill,reviewDoors,reviewArea,usableBays;
         string rowDetail,rowStatus,rowError;
         int rowProblem,loadingStreet,loadingMetres;
         bool walkShop;
@@ -61,6 +61,7 @@ namespace Haven {
             ResetRow();
         }
         void ResetRow(){
+            paintingStage=stagePressed=false;stageStroke.Clear();
             parcelDrag=null;originalMix=otherMix=null;mixReceipt=null;schoolQuote=default;
             showFuture=false;works=new WorkPlan();stageChoice=blockTab=0;foldBlock=false;issueGroup=2;issuePage=0;pinnedLots.Clear();surveyLand=passageArea=0;crossing=null;paired=pickingFront=issueList=false;frontOption=0;
             bankPoints.Clear();activeWedge=0;
@@ -85,6 +86,7 @@ namespace Haven {
             ReviewQuote();initialBill=rowBill;initialCapacity=reviewCapacity;
         }
         void ReviewQuote(){
+            comparedStage=null;
             if(blockTab!=10)schoolQuote=default;
             if(guideMode==3)guideMode=0;
             Shader.SetGlobalFloat("_DataLayer",0);Shader.SetGlobalFloat("_OverlayActive",0);
@@ -128,7 +130,7 @@ namespace Haven {
                 if(lot.fromStreet!=null)reviewDoors++;
                 else if(p!=null&&!p.free)rowError??="Lot "+(i+1)+" · No entrance path";
                 if(i!=rowIndex)continue;
-                selectedRoom=available;
+                selectedRoom=available;bidDemand=demand;
                 walkShop=t.kind==Kind.Shops&&!Catalog.Office(t)&&road>=0;
                 if(walkShop){
                     loadingStreet=sim.LoadingPoint(road,out _);
@@ -208,34 +210,42 @@ namespace Haven {
         void SkipLot(){
             if(reviewSites.Count<=1)return;
             if(pinnedLots.Contains(RowId(rowIndex))){Notify("Unpin this title before skipping");return;}
-            RememberStreet();
+            RememberStreet();DeferTitle();ReviewQuote();
+        }
+        void DeferTitle(){
             skipped.Add((reviewSites[rowIndex],gridReview?reviewBoxes[rowIndex]:default,reviewTiles[rowIndex],rowIndex));
             if(gridReview)reviewBoxes.RemoveAt(rowIndex);
             reviewSites.RemoveAt(rowIndex);reviewTiles.RemoveAt(rowIndex);
-            rowIndex%=reviewSites.Count;ReviewQuote();
+            rowIndex%=reviewSites.Count;
         }
         void ReturnLot(int index){
             var gap=skipped[index];
             if(gap.site!=null)foreach(var p in reviewSites)
                 if(p.Overlaps(gap.site)||p.address==gap.site.address){Notify("Restore the original boundary first");return;}
-            RememberStreet();
+            RememberStreet();RestoreTitle(index);ReviewQuote();
+        }
+        void RestoreTitle(int index){
+            var gap=skipped[index];
             rowIndex=Mathf.Min(reviewSites.Count,gap.at);
             if(gridReview)reviewBoxes.Insert(rowIndex,gap.box);
             reviewSites.Insert(rowIndex,gap.site);reviewTiles.Insert(rowIndex,gap.plan);
-            skipped.RemoveAt(index);ReviewQuote();
+            skipped.RemoveAt(index);
         }
         void RememberStreet(){
+            var restore=StreetSnapshot();
+            undoStreet=()=>{restore();undoStreet=null;ReviewQuote();};
+        }
+        System.Action StreetSnapshot(){
             var saved=reviewSites.ToArray();var boxes=reviewBoxes.ToArray();var plans=reviewTiles.ToArray();int selectedLot=rowIndex;
             var gaps=skipped.ToArray();var marks=new List<int>(drawnSites);
             int savedArea=passageArea;int oldSurvey=surveyLand;var savedWay=crossing;bool wasPaired=paired;
             var bank=bankPoints.ToArray();var strips=heldGaps.ToArray();var bends=heldBends.ToArray();
-            undoStreet=()=>{
+            return ()=>{
                 bankPoints.Clear();bankPoints.AddRange(bank);surveyLand=oldSurvey;passageArea=savedArea;crossing=savedWay;paired=wasPaired;
                 heldGaps.Clear();heldGaps.AddRange(strips);heldBends.Clear();heldBends.AddRange(bends);
                 skipped.Clear();skipped.AddRange(gaps);drawnSites.Clear();drawnSites.UnionWith(marks);
                 reviewSites.Clear();reviewSites.AddRange(saved);reviewBoxes.Clear();reviewBoxes.AddRange(boxes);
                 reviewTiles.Clear();reviewTiles.AddRange(plans);rowIndex=selectedLot;
-                undoStreet=null;ReviewQuote();
             };
         }
         // A row can contain different uses, market bands and floor rules.
@@ -323,7 +333,7 @@ namespace Haven {
         void ApplyRow(){
             int expected=rowBill,shared=orderQuote.price;
             var forecast=schoolQuote;
-            var priorMix=mixReceipt==null?null:MixStamp();
+            var priorMix=mixReceipt==null&&resumedFrom==0&&!paintingStage?null:MixStamp();
             ReviewQuote();
             if(forecast.site>0){
                 QuoteSchool();
@@ -331,7 +341,7 @@ namespace Haven {
                 if(!updated.Equals(forecast)){Notify("School estimate changed · review again");return;}
                 schoolQuote=updated;
             }
-            if(priorMix!=null&&priorMix!=MixStamp()){
+            if((priorMix!=null||resumedFrom>0)&&priorMix!=MixStamp()){
                 if(blockTab==9)RefreshMix();
                 Notify("Opening conditions changed · review again");return;
             }
@@ -355,7 +365,11 @@ namespace Haven {
                 SetPaths(paths.ToArray());
             }
             reviewingRow=false;TrackBlock(edit,true);wallet.Money-=rowBill;Record(edit);ApplyEdit(edit);
-            if(works.active)PurchaseWorks(orderQuote,edit.saleNumber);
+            if(works.active){
+                PurchaseWorks(orderQuote,edit.saleNumber);
+                int start=history.IndexOf(edit);
+                if(start>=0)for(int k=start+1;k<history.Count;k++)history[k].previousInOrder=history[k-1];
+            }
             PlayBuild();PickTool(0);
         }
         bool BendVisible=>!gridReview&&!streetStudy&&reviewSites.Count>0&&
@@ -366,9 +380,14 @@ namespace Haven {
                 resumedFrom==0&&r.Overlaps(R(W-468,84,124,54))||
                 walkShop&&r.Overlaps(R(16,86,380,190)));
         void RowSheet(){
-            if(blockTab!=9&&blockTab!=10)originalMix=otherMix=null;
-            if(BendVisible&&blockTab!=9&&blockTab!=10)BendPanel();
-            if(ZoneCompact){BatchMap();if(reviewingRow||addingLots)ZoneDock();return;}
+            if(paintingStage){StageBrush();return;}
+            if(streetStudy){
+                var key=R((W-350)*.5f,79,350,27);
+                Fill(key,Ink,9);Txt(key,showFuture?"Permitted heights · includes deferred lots":"First openings · dotted means under review",13,White,true,1);
+            }
+            if(blockTab!=9&&blockTab!=10&&blockTab!=13)originalMix=otherMix=null;
+            if(BendVisible&&blockTab!=9&&blockTab!=10&&blockTab!=13)BendPanel();
+            if(ZoneCompact){BatchMap();if(reviewingRow||addingLots)ZoneDock();if(reviewingRow)ReachKey();return;}
             if(resumedFrom==0&&DockReturn(W-464,98))return;
             float x=W-350,y=Mathf.Clamp(H-640,58,98);
             int n=reviewSites.Count;
@@ -378,6 +397,8 @@ namespace Haven {
             if(crossing!=null)for(int k=1;k<crossing.trace.Length;k++)
                 DesignLine(Project(crossing.trace[k-1]),Project(crossing.trace[k]),4,Gold);
             if(blockTab==4)DrawWorks(x);
+            if(!pickingFront&&works.pick==0)ReachKey();
+
             if(pickingFront){
                 var pick=R(8,84,x-10,H-176);
                 if(frontOption>=4){
@@ -486,6 +507,8 @@ namespace Haven {
                     DesignLine(Project(focusLot.Point(j)),Project(focusLot.Point((j+1)%focusLot.ring.Length)),3,Gold);
             for(int j=0;j<n;j++){
                 int i=(j+rowIndex)%n;
+                if(blockTab==9&&alternative&&mixBase.TryGetValue(RowId(i),out var original)&&
+                    original!=(reviewTiles[i].kind,(int)reviewTiles[i].rules.minFloors))continue;
                 bool group=(distance>180||n>16)&&n>=8&&i!=rowIndex&&i!=rowProblem;
                 if(group&&i>0&&i%6!=0&&i-1!=rowIndex&&i-1!=rowProblem&&QuotePermit(i-1)==QuotePermit(i))continue;
                 int repeat=1;
@@ -516,6 +539,7 @@ namespace Haven {
                 int pick=reviewSites.FindIndex(p=>InsideTitle(p,point));
                 if(pick>=0){rowIndex=pick;ReviewQuote();Event.current.Use();return;}
             }
+            if(blockTab==9&&alternative)ShowMixChanges(x);
             ParcelGrips(x);
             if(BlockInspector(x,y))return;
             x+=14;y+=101;

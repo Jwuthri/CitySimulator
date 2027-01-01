@@ -47,6 +47,9 @@ namespace Haven
 
         internal static Vector4 Interaction(in StreetActor a,double seconds,Vector4 motion){
             switch(a.Activity){
+                case StreetActivity.Label:return GripPose(ShopPose.LabelHand(a.PickupProgress),false);
+                case StreetActivity.Menu:return GripPose(ShopPose.MenuHand(a.PickupProgress),false);
+                case StreetActivity.Inspecting:return GripPose(MarketPose.Hand(a.PickupProgress),false);
                 case StreetActivity.Handshake:{
                     float u=a.PickupProgress;
                     float beat=PairClock(a.Id,a.Partner,seconds);
@@ -90,7 +93,9 @@ namespace Haven
                     return GripPose(Vector3.Lerp(hand,new Vector3(.288f+.094f*Sin(time*9),pupil?1.38f:1.66f,.26f),wave),false);
                 }
                 case StreetActivity.LockingBike:return GripPose(new Vector3(.126f,.74f+.12f*a.PickupProgress,.445f));
-                case StreetActivity.Serving:return GripPose(new Vector3(.202f,1.01f,.305f));
+                case StreetActivity.Serving:
+                    return GripPose(a.TableService?ShopPose.Tray(a.PickupProgress):
+                        new Vector3(.162f,1.04f,.325f),a.TableService);
                 case StreetActivity.TakingOrder:case StreetActivity.Clearing:return GripPose(new Vector3(.171f,1.103f,.277f),false);
                 case StreetActivity.Phone:return GripPose(PhoneGrip(a.Id,seconds),false);
                 case StreetActivity.Watch:return GripPose(WatchGrip(a.Id,seconds),false);

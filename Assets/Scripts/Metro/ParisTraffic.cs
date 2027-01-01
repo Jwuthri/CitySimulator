@@ -39,9 +39,9 @@ namespace Haven
             int style=StreetVehicles.PrivateModel(index+1);
             int imported=ImportedFleet.Select(new StreetActor{Kind=StreetKind.Driver,Id=index+1,Model=style});
             var model=imported>=0?models.Fleet(imported):models[style];
-            stride.SetVector("_Stride",CarMotion.State(style,tracked?a.RouteMeter:time*7,tracked&&a.Braking));
+            var wheels=CarMotion.State(style,tracked?a.RouteMeter:time*7,tracked&&a.Braking);
             var mesh=(camera.transform.position-p).sqrMagnitude<125*125?model.near:model.far;
-            Graphics.DrawMesh(mesh,Matrix4x4.TRS(p,Quaternion.LookRotation(dir),Vector3.one),model.ForDetail(mesh==model.near),0,camera,0,stride);
+            streetBatches.Add(camera,mesh,model.ForDetail(mesh==model.near),Matrix4x4.TRS(p,Quaternion.LookRotation(dir),Vector3.one),wheels);
         }
         sealed class Body
         {
@@ -212,9 +212,9 @@ namespace Haven
                 if(a.Through||b.key<0&&a.Response!=ResponseKind.Fire&&CityKits.Active){
                     int imported=b.key<0&&!a.Urgent?10:ImportedFleet.Select(a);
                     var model=imported>=0?models.Fleet(imported):models[a.Model];
-                    stride.SetVector("_Stride",CarMotion.State(a.Model,a.RouteMeter,a.Braking));
+                    var wheels=CarMotion.State(a.Model,a.RouteMeter,a.Braking);
                     var body=(cam.transform.position-a.Position).sqrMagnitude<125*125?model.near:model.far;
-                    Graphics.DrawMesh(body,Matrix4x4.TRS(a.Position,Quaternion.LookRotation(a.Forward),Vector3.one),model.ForDetail(body==model.near),0,cam,0,stride);
+                    streetBatches.Add(cam,body,model.ForDetail(body==model.near),Matrix4x4.TRS(a.Position,Quaternion.LookRotation(a.Forward),Vector3.one),wheels);
                     if(a.Urgent)lamps.Beacon(a);
                 }else if(b.key<0){
                     int mesh=a.Ambulance?TransitModels.Ambulance:a.Response==ResponseKind.Police?

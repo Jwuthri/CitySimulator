@@ -119,7 +119,7 @@ namespace Haven
                 }
             }
             if(e.type!=EventType.Repaint)return;
-            if(reviewingRow&&!streetStudy){
+            if(reviewingRow){
                 var p=reviewSites[rowIndex];var t=reviewTiles[rowIndex];t.level=1;
                 int id=RowId(rowIndex),road=p?.street??sim.SiteFront(Footprint.At(id,t));
                 if(road>=0){

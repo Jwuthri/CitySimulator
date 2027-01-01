@@ -7,7 +7,7 @@ namespace Haven
     public sealed partial class Mayor
     {
         // A quote is disposable. Check the live site again when the player orders work.
-        enum Intervention:byte { Wait,Repair,Reopen,Convert }
+        enum Intervention:byte { Wait,Repair,Reopen,Convert,Homes }
         struct RescueQuote
         {
             internal int cost,days,capacity,upkeep;
@@ -16,7 +16,7 @@ namespace Haven
         }
         int streetPageLot=-1,traceSlot,traceMode;
         Intervention chosenWork;
-        static readonly string[] workLabels={"Wait","Repair","Reopen","Convert"};
+        static readonly string[] workLabels={"Wait","Repair","Reopen","Convert","Homes"};
         RescueQuote PriceWork(int id,Intervention action){
             var t=tiles[id];
             var q=new RescueQuote{plan=t,capacity=Catalog.Capacity(t),upkeep=Catalog.Upkeep(t)};
@@ -42,6 +42,35 @@ namespace Haven
                     if(state.closed==0)q.error="No closed space";
                     after.condition.closed/=2;
                     q.cost=Max(60,basis/8);q.days=5;break;
+                case Intervention.Homes:
+                    // Reuse the normal edit, utility and affordability checks.
+                    // Never evict an active firm or strip a protected shell.
+                    if(t.kind!=Kind.Offices&&t.kind!=Kind.Industry)q.error="Select a vacant office or factory";
+                    else if(t.people!=0||Catalog.FilledJobs(t)>0||sim.TryWorker(id,0,out _))q.error="Requires zero workers";
+                    else if(t.district.Active||t.rules.Planned||t.wings.Custom||t.lotParent!=0||
+                        !Lot.StreetRenovation(t)||t.style.Key!=0)q.error="Retain the existing plan";
+                    else if(sim.Report(id).Bankrupt)q.error="Resolve the closure first";
+                    if(q.error!=null)return q;
+                    after.kind=Kind.Homes;after.design=t.kind==Kind.Industry?4:0;
+                    after.income=2;after.age=after.distress=after.declineSince=0;after.declineCause=0;
+                    after.condition=new Viability{relief=90};
+                    if(t.parcel.Active){
+                        if(!ParcelBook.For(tiles).sites.TryGetValue(id,out var parcel)){
+                            q.error="Missing parcel";return q;
+                        }
+                        after=parcel.Measure(after);
+                        if(parcel.Envelope(after)==null){q.error="Keep the apartment entrance clear";return q;}
+                    }
+                    if(Catalog.Capacity(after)<1){q.error="No usable dwelling space";return q;}
+                    // Converted workshops keep masonry piers around a retail
+                    // ground floor. Use the existing, editable finish table.
+                    if(t.kind==Kind.Industry){
+                        if(Catalog.JobCapacity(after)<1){q.error="No space for ground-floor jobs";return q;}
+                        after.style=new BuildingStyle{wall=2,trim=3,roof=RoofStyle.Gravel,
+                            ground=Facade.Piers,middle=Facade.Frames,top=Facade.Frames};
+                    }
+                    q.plan=after;q.cost=Max(300,basis/2+Catalog.Price(after)/4);
+                    break;
                 case Intervention.Convert:
                     // A vacant shell can change occupancy class immediately.
                     // Never carry residents, contracts or an active shop ledger across.
@@ -75,7 +104,7 @@ namespace Haven
             edit.ids.Add(id);edit.before.Add(tiles[id]);
             tiles[id]=q.plan;wallet.Money-=q.cost;
             Record(edit);ApplyEdit(edit);PlayBuild();
-            Notify(q.days==0?"Converted to "+Names[(int)q.plan.kind]:workLabels[(int)action]+" ordered   ·   "+q.days+" days");
+            Notify(q.days==0?Catalog.Mixed(q.plan)?"Converted to mixed use":"Converted to "+Names[(int)q.plan.kind]:workLabels[(int)action]+" ordered   ·   "+q.days+" days");
             return true;
         }
         static string StageLabel(Tile t){
@@ -89,22 +118,29 @@ namespace Haven
         }
         void RescueCard(float x,float y,int id,Tile t){
             var v=t.condition;
-            for(int j=0;j<4;j++)
-                if(LotTab(R(x+j*76,y+56,73,30),workLabels[j],(int)chosenWork==j))chosenWork=(Intervention)j;
+            int options=t.kind==Kind.Offices||t.kind==Kind.Industry?5:4;
+            if((int)chosenWork>=options)chosenWork=Intervention.Wait;
+            float tabWidth=304f/options;
+            for(int j=0;j<options;j++)
+                if(LotTab(R(x+j*tabWidth,y+56,tabWidth-2,30),workLabels[j],(int)chosenWork==j))chosenWork=(Intervention)j;
             var q=PriceWork(id,chosenWork);
             int now=Catalog.Capacity(t);
-            string label=chosenWork==Intervention.Convert?"Reuse as "+(t.kind==Kind.Offices?"shops":"offices"):
+            string label=chosenWork==Intervention.Homes?(t.kind==Kind.Industry?"Convert to mixed use":"Convert to apartments"):
+                chosenWork==Intervention.Convert?"Reuse as "+(t.kind==Kind.Offices?"shops":"offices"):
                 chosenWork==Intervention.Wait?"Current outlook":chosenWork==Intervention.Repair?v.damage>0?$"Repair   ·   {v.damage}% fire damage":"Full repair":"Open half the closed space";
             Txt(R(x,y+91,306,24),label,15,Mint,true);
             Txt(R(x,y+117,306,22),$"Space   {now} → {q.capacity}     ·     {Max(v.unsafeSpace,v.closed)} closed",13,White,true);
             int residents=t.kind==Kind.Homes?t.people:0;
-            Txt(R(x,y+141,306,22),$"{residents} residents   ·   {Catalog.FilledJobs(t)} staff   ·   0 moves",13,Pearl);
+            string occupancy=chosenWork==Intervention.Homes&&q.error==null?
+                $"{q.capacity} resident spaces   ·   {Catalog.JobCapacity(q.plan)} jobs":
+                $"{residents} residents   ·   {Catalog.FilledJobs(t)} staff   ·   0 moves";
+            Txt(R(x,y+141,306,22),occupancy,13,Pearl);
             Txt(R(x,y+165,306,22),$"Work {Money(q.cost)}   ·   Upkeep {Money(q.upkeep)}/mo",13,Pearl);
             Fill(R(x-3,y+194,308,60),Recess,7);
             bool wait=chosenWork==Intervention.Wait;
             string message=q.error??(wait?StageLabel(t):q.days>0?q.days+" days   ·   Open during work":"Immediate change of use");
             string hint=!wait&&wallet.RenewalDiscount>0&&q.error==null?$"Charter saving   ·   {wallet.RenewalDiscount}% included":wait&&v.damage>0?(t.kind==Kind.Homes?"The owner repairs it if the rent pays for it":"The owner repairs it if the lost sales pay for it"):wait?(v.closed>0?$"Recovery   {v.goodDays} / 30 healthy days":$"Low value {v.valueDays}d   ·   Low demand {v.demandDays}d"):
-                q.error!=null?"No work ordered":q.days>0?"Scaffolds   ·   90 days of relief":"New business hires independently";
+                q.error!=null?"No work ordered":q.days>0?"Scaffolds   ·   90 days of relief":chosenWork==Intervention.Homes?"Vacant homes enter the housing market":"New business hires independently";
             Txt(R(x+6,y+198,296,25),message,13,q.error==null?Mint:Gold,true);
             Txt(R(x+6,y+224,296,23),hint,12,Pearl);
             if(Button(R(x,y+268,111,37),"Cancel")){streetPageLot=-1;return;}

@@ -63,6 +63,11 @@ namespace Haven
         public int Size,Tariffs;
 
         internal static int Cell(int lot,int size)=>lot%size/Zone.Side+lot/size/Zone.Side*((size+Zone.Side-1)/Zone.Side);
+        // Comparable costs in tenths of a minute. Keep forecast delays out
+        // of the physical timetable used to reserve the actual seats.
+        internal static int QueueCost(int delay)=>(delay*10+Unit/2)/Unit;
+        internal static int BusWait(float headway)=>headway>0?math.max(1,(int)math.ceil(headway*.5f)):2;
+        internal static int RoadMinutes(int blocks,int from,int to)=>math.min(MaxDelay,(int)((long)blocks*(from+to)/(2*Unit*60)));
         float Crowding(int service)=>Delays[service]*(1f/Unit);
         int Fare(int service)=>TransitPass?0:TicketPrice.For(service,Tariffs);
 
@@ -76,8 +81,7 @@ namespace Haven
             int minutes=math.min(150,Journey.Drive(blocks,Sites[home].Traffic)+
                 Journey.QueueMinutes(home,work,Size,blocks,start,end,Sites,Route));
             // Seconds per block that yesterday's cars lost beyond the forecast.
-            int late=Delays[Passengers.Services+Cell(home,Size)]+Delays[Passengers.Services+Cell(work,Size)];
-            return minutes+blocks*late/(2*Unit*60);
+            return minutes+RoadMinutes(blocks,Delays[Passengers.Services+Cell(home,Size)],Delays[Passengers.Services+Cell(work,Size)]);
         }
 
         // Fastest service including the wait for a seat. Zero when none helps.
@@ -90,9 +94,7 @@ namespace Haven
                 if(start<0||end<0||start==end)continue;
                 int walk=Journey.Blocks(home,start,Size)+Journey.Blocks(work,end,Size);
                 if(walk>=blocks)continue;
-                // Residents allow five minutes, which is a bus every four.
-                float minutes=math.min(130,Journey.Bus(walk,blocks,0,regional)+
-                    (Headways[line]>0?Headways[line]*.5f:2))+Crowding(line);
+                float minutes=Journey.Bus(walk,blocks,BusWait(Headways[line]),regional)+Crowding(line);
                 if(minutes<best){best=minutes;fare=Fare(line);}
             }
             int shared=blocks<8?0:Map[home].metroMask&Map[work].metroMask;
@@ -424,8 +426,17 @@ namespace Haven
         // a completed day sets tomorrow's, because a refresh or a reload plans
         // the streets again after the day's growth and would measure another day.
         internal TripTimes TripRules { get; private set; }
+        bool serviceCostChanged,roadCostChanged;
         TripTimes PlanTrips(bool advance){
-            if(advance)delays.CopyFrom(nextDelays);
+            serviceCostChanged=roadCostChanged=false;
+            if(advance){
+                for(int i=0;i<delays.Length;i++){
+                    if(delays[i]==nextDelays[i])continue;
+                    if(i<Passengers.Services)serviceCostChanged|=TripTimes.QueueCost(delays[i])!=TripTimes.QueueCost(nextDelays[i]);
+                    else roadCostChanged=true;
+                }
+                delays.CopyFrom(nextDelays);
+            }
             for(int s=0;s<Passengers.Services;s++){
                 if(s<Passengers.M){
                     int n=serviceCounts[s],first=s*ServiceId.Slots;

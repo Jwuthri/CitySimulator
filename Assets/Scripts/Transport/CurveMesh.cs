@@ -170,6 +170,21 @@ namespace Haven
                         float x=side*3.26f;
                         if(!walk&&t.design!=1)Band(g,a,b,x-.066f,x+.066f,PaintY,Mark);
                         if(parking==side) continue;
+                        if(!walk&&!sea&&t.design!=1&&!CycleTracks.Active(t)){
+                            float lip=side*(Edge-.125f);
+                            Band(g,a,b,lip-.115f,lip+.115f,RoadY+.004f,C(0x49525a));
+                            if(!clearApron&&k==(steps+1)/2&&(seed&3)==(side<0?1u:2u)){
+                                var origin=(a.Point(lip,RoadY+.01f)+b.Point(lip,RoadY+.01f))*.5f;
+                                var sideVector=(a.side+b.side).normalized*.107f;
+                                var forward=(b.p-a.p).normalized*Min(.39f,(b.p-a.p).magnitude*.47f);
+                                g.Quad(origin-sideVector-forward,origin-sideVector+forward,origin+sideVector+forward,origin+sideVector-forward,Iron);
+                                for(int slot=0;slot<6;slot++){
+                                    var q=origin+Vector3.up*.005f+forward*(slot*.31f-.82f);
+                                    var bar=forward*.065f;
+                                    g.Quad(q-sideVector-bar,q-sideVector+bar,q+sideVector+bar,q+sideVector-bar,C(0x182125));
+                                }
+                            }
+                        }
                         x=side*(Edge+.1f);
                         Band(g,a,b,x-.11f,x+.11f,.11f,Kerb);
                         x=side*6.95f;

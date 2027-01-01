@@ -4,6 +4,26 @@ using static Haven.Grid;
 
 namespace Haven
 {
+    internal static class StreetDetailBudget
+    {
+        internal static float CrowdDistance(float sq,float quality,int id){
+            // Gradually move far walkers onto the indirect proxy path under
+            // load. The per-person offset stays fixed even after reordering.
+            if(sq<32*32)return 1;
+            float blend=InverseLerp(32*32,72*72,sq);
+            float jitter=(Geo.Hash((uint)id)&255)/255f-.5f;
+            return 1+blend*(.16f*jitter+.85f*(1-quality));
+        }
+        internal static float Advance(float current,float cost,ref int recovery){
+            if(cost>.020f){recovery=0;return Max(.48f,current-.022f);}
+            // Protect the nearest actors. Ease down secondary animation,
+            // reflections and weather before falling below 90 Hz for long.
+            if(cost>.0111f){recovery=0;return current>.74f?Max(.74f,current-.006f):Min(.74f,current+.003f);}
+            if(cost<.01025f&&++recovery>36){recovery=36;return Min(1,current+.008f);}
+            return current;
+        }
+    }
+
     public sealed partial class Transit
     {
         // Point sampled, one texel per parcel root. Keep the district map separate
@@ -18,11 +38,8 @@ namespace Haven
             sweepPose=Shader.PropertyToID("_SweepPose"),sweepCount=Shader.PropertyToID("_SweepCount");
         float streetQuality=1;
         int detailRecovery;
-        internal static float Budget(float current,float cost,ref int recovery){
-            if(cost>.020f){recovery=0;return Max(.48f,current-.022f);}
-            if(cost<.016f&&++recovery>36){recovery=36;return Min(1,current+.008f);}
-            return current;
-        }
+        internal static float Budget(float current,float cost,ref int recovery)=>
+            StreetDetailBudget.Advance(current,cost,ref recovery);
         internal float StreetQuality=>streetQuality;
         internal int BrushCount{get;private set;}
         void LocalConditions(Vector3 target){
@@ -61,11 +78,17 @@ namespace Haven
                     if(t.lotParent!=0||t.kind<Kind.Homes||t.build>0||t.kind==Kind.Park||t.kind==Kind.Parking)continue;
                     int type=t.kind==Kind.Homes?(Catalog.Mixed(t)?7:1):Catalog.Office(t)?2:
                         t.kind==Kind.Shops?(t.level==3?4:t.design==4?6:3):t.kind==Kind.Industry?5:8;
+                    // Upper nibble of the existing room byte. Zero keeps a
+                    // bespoke exterior unchanged. 1..12 identify the decor,
+                    // 13 is a vacant unit and 14/15 are repair phases.
+                    bool changeable=(t.kind==Kind.Homes||t.kind==Kind.Shops||t.kind==Kind.Offices)&&Adaptable(t);
+                    int decor=changeable&&t.kind==Kind.Homes&&t.people==0?13:0;
                     float presence=0;
                     if(t.kind==Kind.Homes&&t.people>0){
                         int sample=Min(8,(int)t.people),home=0,known=0;
                         for(int j=0;j<sample;j++){
                             if(!sim.TryResident(lot,j*t.people/sample,out var c)||c.Id<=0)continue;
+                            if(known==0&&changeable)decor=1+(int)(Geo.Hash((uint)c.Id)%12);
                             known++;
                             if(c.Destination(hour)==lot&&!StreetTrip(ref c,hour,out _,out _,out _,out _))home++;
                         }
@@ -75,12 +98,29 @@ namespace Haven
                         }
                     }else if(t.kind!=Kind.Homes){
                         var shift=sim.Report(lot);
+                        if(changeable){
+                            if(ShopChange(shift,sim.State.Day)<0)decor=13;
+                            else if(shift.Home!=0)decor=1+(int)(Geo.Hash((uint)shift.Brand)%12);
+                        }
                         int jobs=Catalog.FilledJobs(t);
                         float open=1-Shutter(t,shift,hour);
                         presence=jobs>0?Clamp01(1-(float)shift.Crew.Absent/jobs)*open:0;
                     }
                     float upkeep=Clamp01(.48f+.12f*t.quality-.005f*t.distress-.004f*t.condition.damage);
-                    rooms[k]=new Color32((byte)type,(byte)RoundToInt(255*presence),(byte)RoundToInt(255*upkeep),
+                    if(changeable){
+                        if(t.kind==Kind.Homes&&t.people>0){
+                            var tenancy=sim.Property(lot);
+                            upkeep=Clamp01(upkeep-.00155f*Clamp(tenancy.Stress,0,100));
+                        }
+                        if(t.condition.daysLeft>0){
+                            float progress=RenewalProgress(t);
+                            decor=progress<.58f?14:15;
+                            upkeep=Lerp(upkeep,.92f,progress);
+                        }else if(t.condition.repaired&&t.condition.relief>0)
+                            upkeep=Lerp(upkeep,.91f,t.condition.relief/90f);
+                        if(decor==13){presence=0;upkeep*=.8f;}
+                    }
+                    rooms[k]=new Color32((byte)(type+16*decor),(byte)RoundToInt(255*presence),(byte)RoundToInt(255*upkeep),
                         (byte)(t.power?255:0));
                     if(--limit==0){roomCursor++;break;}
                 }

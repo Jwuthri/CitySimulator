@@ -63,6 +63,12 @@ namespace Haven
             return new DistrictUpload(pos,normal,color,indices,uv,narrow:compact);
         }
         public void Upload(Mesh mesh){
+            if(!CityRendering.Reference&&pos.Count>0){
+                // One buffer upload per stream, no Unity channel repacking.
+                mesh.Clear(false);
+                PrepareDistrict().Write(mesh);
+                return;
+            }
             mesh.Clear();
             if(pos.Count>65534)mesh.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.SetVertices(pos);mesh.SetNormals(normal);mesh.SetUVs(0,uv);

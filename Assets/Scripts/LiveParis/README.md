@@ -163,6 +163,18 @@ The December 2026 player test found the following coverage. The middle column co
 | Barcelona | 62,908 | 23,794 |
 | Dubai | 22,284 | 1,530 |
 
+### Paris utility networks
+
+Run `python3 Tools/Maps/paris_utilities.py` from the project root with requests, numpy, scipy, shapely and osmium. The importer caches raw files in `Build/inputs/paris-utilities`. For a new vintage, use a fresh input directory and update the years, annual totals and verification targets together. The bundled `ParisUtilities.bin` is an offline snapshot. The live updater handles other datasets independently. Source URLs and credits are in [NOTICE.txt](../../StreamingAssets/Regions/NOTICE.txt).
+
+The importer joins Enedis aggregated address records to unique Base Adresse Nationale entries in the same arrondissement. It infers unknown IRIS neighbourhoods from nearby matches. Published sector totals bound address amounts. The remaining MWh are distributed over unmatched addresses in each neighbourhood, or throughout the arrondissement for masked codes. Address strings stay out of the game asset. Annual MWh become average kW over 8,760 hours.
+
+The drinking-water estimate assigns 75% of Paris's 2024 volume by neighbourhood population weighted by dwelling counts. The other 25% uses non-residential electricity demand as a proxy. The annual average uses all 366 days. The hourly curve is illustrative. The five reservoir locations, supply aqueduct sections and named northern main are geographic references. Main alignment follows one carriageway through the documented corridor. Inferred routes use street centrelines, prioritising the main and major streets. Reservoir access costs approximate the reach of distant sources. Raw-water aqueducts carry no assigned consumer flow.
+
+For both networks, a shortest-path forest assigns each demand point to a source. Summing downstream withdrawals in reverse distance order preserves demand through branches. Nearby dangling cable ends can be joined across gaps of up to 8 m. Disconnected components use the nearest supply point. Inferred cable connections to sources over 45 m are omitted from the drawing. Transformer totals become demand on the medium-voltage network. Physical connectivity, radial routing and source shares are model assumptions. This omits losses, hydraulic pressure, voltage drops and equipment limits.
+
+The game scales all branches together using the time profile or fresh regional demand. The compact resource stores the RTE mean and 48 normalized half-hour factors, sites and oriented line segments. The Unity player indexes segments in 320 m cells for inspection. It groups each network into 1,024 m blocks for drawing and uploads the lines to a single GPU buffer on first use. The camera skips offscreen blocks. Zoom controls stroke width and opacity without filtering by load. Exiting the session releases the buffer. Run `-liveParisQA -parisGameQA` to verify totals, non-stale RTE readings, map controls, the combined section and return to the previous city. Add `-parisFlowPerf` for a separate uncapped benchmark with a centred hover probe. It writes 180 frame times per camera path and network mode to `frames.csv` beside the player log.
+
 ### Weather, air and water
 
 The packaged [helper](../../../Tools/Maps/live_pulse.py) requests these network layers when the viewer opens and rechecks them while focused. It writes complete files to the city's history directory by atomic replacement. A failed download leaves the last valid file in place. The player checks for changes every two seconds and takes the last eligible sample at the displayed time. It can be a few seconds before the first download finishes.
@@ -213,6 +225,60 @@ The pulse files are `sunlight.json`, `atmosphere.json`, `level.json`, `agenda.js
 - A bike inventory can be up to 195 seconds old. Replay compares it to the preceding recorded frame only if they are 30–180 seconds apart. The two inventories give possible departures. Real trip endpoints, route, rider and GPS are unknown. The separate Vélib example never fills global replay gaps.
 - Paris city, national and cycle-work samples expire after 20, 15 and 120 minutes respectively. Notices are also checked against their published active interval. Live Batobus countdowns, the separate live boat gauge panel, catalogue searches and the independent preview modes stay out of historical playback. Incoming live observations continue to be recorded while replaying.
 - Daylight preview changes lighting only. The installed timetable may be used for the equivalent weekday if a date lies outside its coverage. Archive mode is labeled. Timetables do not contain actual delays. Activity counts and flight tracks cannot establish the absence of incidents.
+
+## Streets at close range
+
+Paris, San Francisco, New York, London, Tokyo, Barcelona and Dubai share the same driving and street rendering code. The base map uses OpenStreetMap geometry via OpenFreeMap. The [street importer](../../../Tools/Maps/street_extract.py) joins an independent OSM survey of rules, crossings and facilities to it. The game ships a compressed snapshot for each city. The updater checks the local copy when the city opens, refreshes the road survey after 30 days and retries failures after a day. A successful download replaces the file atomically. Reopening the city loads the new geometry and road attributes. It takes no player rebuild. Coverage differs by neighbourhood and city.
+
+| Input | What you see | What is estimated |
+|---|---|---|
+| Mapped bridges, tunnel portals, terrain grid and road widths | Graded decks, abutments, railings, piers, a shallow dip into longer bores and level covered passages | The closest bank controls the bridge profile. A long span rises up to 5.15 m over 114 m. Up to four nearby approaches descend 1.18 m over 26 m. A crossing immediately over a portal keeps the approach level. These are visual profiles, not engineering surveys. |
+| Street direction, turn restrictions, way class, surface, lanes, cycle facilities, width, signed percent incline and smoothness | Curved corners, stop bars, markings, rough patches, access restrictions and lower speeds on rough surfaces and grades | Kerb geometry, drain locations, patch and pothole decals and tyre wear are procedural. A missing tag does not establish a condition. |
+| OSM crossings, local signals and transit footfall | Small groups cross together. At a matching signal the group waits for a red phase for the conflicting traffic and a sufficient gap. Occasional unmarked crossings use narrow streets. Moving people enter the same proximity checks as drivers. | Signal timing, individual walkers, routes and driver decisions are simulated. |
+| Street parking, parking meters, local inventories and loading activity | Cars line eligible curbs. Some signed spaces get a reversing manoeuvre when the adjacent space and lane are clear. Vans can occupy a lane to unload. | Space occupancy, double parking, vehicle makes, taxi trim, deliveries and individual trips are inferred. A local taxi, charger or motorcycle facility influences the mix. |
+| Local traffic feeds, public road incidents and weather | Cars steer, slow for turns and queues and can move around slow vehicles on sufficiently long unrestricted multilane one-way streets. Rain affects braking and spray. Lights, wet headlight reflections and indicators follow the car. | No individual car tracking. Roadside vehicles, cones and flashing lights illustrate matched reports. A permit does not confirm that a crew is present. Rare simulated breakdowns and crash scenes can also occur. They never enter the report list or history. No emergency dispatch locations are observed. |
+
+[StreetDriving](StreetDriving.cs) uses nearby active crash, hazard, closure and roadwork records with a road match within 11 m. It skips underground segments and unsuitable sites. Drivers prefer other turns around obstructions. They can queue behind a stopped vehicle when there is no clear passing path. Existing explicit road closures remain in effect. The reports tab lists only the feed records. Source and refresh details for each city appear below.
+
+### Repeating the street audit
+
+Use a signed Mac build and run this from the checkout, setting `id` to each number from 5 through 11.
+
+```sh
+id=5
+out="$PWD/Build/Roads/audit/$id"
+mkdir -p "$out"
+./Tools/mac.sh play --no-build --foreground -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$out/flight.log" -liveParisQA -streetQA -liveMapTest "$id"
+```
+
+[StreetAudit](StreetAudit.cs) drives the tunnel probes, checks the graded deck slopes and exports a spatial review list to `review.csv`. The file records lane midpoint and building centre tests against nearby building footprints. The local car router avoids affected surface lanes when choosing a new route. A 2D overlap can be an archway, canopy, courtyard or a nested building part. Inspect these candidates before changing the map. Compare `live-junction.png`, `live-bridge.png`, `live-portal.png` and `live-night.png` with the visible vehicle counts, vertical offsets and tree exclusions in `flight.log`. A separate controlled traffic test checks a pedestrian stop and restart, a blocked merge, an overtaking manoeuvre and response vehicle placement. These are sampled camera views. The test cannot certify every point of every route.
+
+## Building fit and road markings
+
+For maps 5 through 11, [fit_blocks.py](../../../Tools/Maps/fit_blocks.py) compares the projected building polygons, including courtyards, and their surveyed base and roof heights. The source is the same OpenStreetMap / OpenFreeMap survey as the city file. It leaves touching walls and separate storeys alone. Where two solids intersect, the higher roof wins, then the higher base, area and source order break ties. A lower building can continue underneath an elevated one. Cuts allow a 14 mm seam, with extra clearance for rounding slivers. Very small fragments (below 0.75 m²) and narrow remnants are discarded. These are estimated visual corrections. They do not change the addresses, occupants, parcel IDs or saved city.
+
+The compiler writes a gzip-compressed `<id>.fit` next to each `.city`. [BlockFit](../Mapped/BlockFit.cs) checks the FIT1 header and SHA-256 of the exact city file before applying any replacements. Each record carries a building index followed by zero or more shells with heights, ring offsets, points and roof triangles. A fully covered shell has no visible replacement. A missing or mismatched file leaves the original geometry intact. Paris publishes the corrections with the central map. A current cached edition with `5.roads` can receive its first `5.fit` offline on the next updater run. Reopening Live Paris picks up a newly published map. The other six central maps use the installed files.
+
+[RoadPaint](../Mapped/RoadPaint.cs) clips road strips against neighbouring carriageways at the same level in a spatial grid when loading the map. At intersections the asphalt continues while paint stops. Parallel duplicate strips defer to one set of lines. The [live street index](StreetActivity.cs) snaps mapped crossings to roads, merges duplicate observations and clears space for zebra stripes. Surveyed crossings take precedence over inferred crossings. Turn arrows, cycle markings and stop bars use the available space. Paint and access signs are inferred from geometry and tags, not camera observations.
+
+Run from the repository root with the map dependencies installed. Omitting city IDs processes all seven regions.
+
+```sh
+python3 Tools/Maps/fit_blocks.py
+python3 Tools/Maps/check_fit_blocks.py
+python3 Tools/Maps/check_live_update.py
+```
+
+The second command reads back the shipped float coordinates and checks for positive-height polygon intersections over 0.0001 m². It checks surveyed building solids. Projecting balconies, rooftop equipment, hand-built landmarks and lane-to-building clearance need separate visual review.
+
+## Road tunnels and street connections
+
+The seven playable surveys (Paris, San Francisco, New York, London, Tokyo, Barcelona and Dubai) read `Regions/<id>.roads` alongside `<id>.city`. [The map compiler](../../../Tools/Maps/compile.py) takes drivable lines tagged `brunnel=tunnel` from OpenStreetMap via OpenFreeMap (ODbL). It retains the projected centreline, one-way direction, layer and a width estimate from the road class. Footpaths, railways, indoor ways and service drives are excluded from the underground import. A surface service drive that meets a tunnel endpoint can complete a route. The small binary file begins with `TUN1`, the map ID and a section count. Each section stores width, direction, layer, point count and X/Z pairs in metres. A section can be one part of a longer road.
+
+- Paris refreshes this file with the monthly central map. Older verified caches can use the installed companion until the next refresh. The other six maps ship their geometry with the game. The extended Paris overview has no local driving simulation.
+- [TunnelSurvey](../Transport/TunnelSurvey.cs) joins clipped sections and places entrances where they meet streets. [MappedStreets](../Transport/MappedStreets.cs) keeps the underground network separate at overhead crossings. [TunnelRoutes](../Transport/TunnelRoutes.cs) checks directed exits and repairs small gaps between compatible surface roads within 0.81 m. It prefers an on-map surface exit. When the survey cuts off a continuing tunnel, a car can travel to the actual map edge. A blind local passage gets an access gate and a no-through-road sign. Where the far road only allows incoming vehicles, the entrance shows a red cross. The signs and gates are visual interpretations.
+- [ParisFlow](ParisFlow.cs) checks direction, turn rules and closures before entering. [ThroughTraffic](../Transport/ThroughTraffic.cs) uses the same connected paths in playable mapped cities. A car keeps its identity, distance, speed and queue state inside. The exterior model is hidden under cover and drawn again on exit. Short covered streets can remain open to daylight. The portals, lighting and vertical profile are procedural estimates. The map has no measured interior scan or underground driving camera.
+- To regenerate just the companions, run `python3 Tools/Maps/tunnels.py` from the repository root with the map import dependencies and cached vector tiles. Full map compilation also writes the companions. In the Mac player, run `./Tools/mac.sh play --no-build --foreground -liveParisQA -tunnelQA -liveMapTest 5 -logFile "$PWD/tunnel.log"` and repeat for IDs 6 through 11 in separate output directories. [The test](TunnelFlight.cs) drives an isolated car from an approach across each eligible directed entrance, checks identity and motion through the exit, and records `crossings.csv`, `road-ends.csv`, `tunnel-ends.csv` and three camera views beside the log. The street audit above produces the same CSVs. Run `python3 Tools/Maps/check_tunnel_approaches.py Build/Roads/audit` on those seven numbered directories to recheck the 34 original problem locations and write `approaches.csv`. The check distinguishes on-map drives, outbound drives, access restrictions and local passages. It reports blocked or incomplete routes separately. This test does not model a full rush-hour queue.
 
 ## Coverage by map
 
@@ -327,7 +393,7 @@ The first-run and fallback files come from [Assets/StreamingAssets/Regions](../.
 
 | Bundled file | Raw input and transformation | Importer and cache |
 | --- | --- | --- |
-| `5.city`, `Paris7.png`, `Paris9.png`, `Paris11.png`, `ParisWorld.bin` | OpenStreetMap via OpenFreeMap and OpenMapTiles. Project, clip, simplify and triangulate roads, water and buildings. Some heights are estimated. | [Base and regional map instructions](../../../Tools/Maps/README.md). Base map inputs and the earlier Greater Paris pipeline have their own caches. |
+| `5.city`, `5.roads`, `5.fit`, `Paris7.png`, `Paris9.png`, `Paris11.png`, `ParisWorld.bin` | OpenStreetMap via OpenFreeMap and OpenMapTiles. Project, clip, simplify and triangulate roads, water and buildings. Some heights are estimated. | [Base and regional map instructions](../../../Tools/Maps/README.md). Base map inputs and the earlier Greater Paris pipeline have their own caches. |
 | `ParisRail.json`, `ParisRegion.bin`, `ParisTracks.bin`, `ParisLife.bin`, `ParisLinks.bin` | Shared regional city assets, including station alignments, simulated passenger activity and a separate 8 Jan 2027 timetable. Live vehicle timing comes from the two timetable files below. | [Regional model](../../../docs/PARIS-RAIL.md), `Build/ParisImport` and the map importers. |
 | `ParisCounts.bin` | Seven daily compressed JSON exports of the [city counts](https://opendata.paris.fr/explore/assets/comptages-routiers-permanents/). Directed geometry and 168 hourly slots per road section. | [live_paris.py](../../../Tools/Maps/live_paris.py), `ParisCounts/` |
 | `ParisTransit.bin` | [Île-de-France Mobilités GTFS ZIP](https://eu.ftp.opendatasoft.com/stif/GTFS/IDFM-gtfs.zip). Service dates 29 Dec 2026–27 Jan 2027. Stop order, shapes, colours, branches, calendar exceptions and overnight trips. Trips without usable paths can be omitted. | [live_transit.py](../../../Tools/Maps/live_transit.py), `ParisTransit/IDFM.zip` |
@@ -434,3 +500,54 @@ mkdir -p Build/LiveParis/layers
 Add `-parisGameQA` to the Paris test to exercise the game toolbar, utility section, metro interior, feeds and city restoration. Look for `Paris game QA finished · passed`.
 
 For the browser test look for `Live Paris QA finished` and review the log and screenshots in that directory. The test exercises the update panel, the activity tabs, the gauge conversion, catalogue search, aircraft motion, Paris time changes, fallback data and return to the previous city. Provider outages can skip online samples. Verify the actual counts in the log before declaring a live feed healthy. If a panel is missing, look for a missing or incompatible region file. If the map is empty, check the query centre, report date, licensing, response size and HTTP status. If trains show **Archive**, refresh the timetables.
+
+### Sewers and street drains
+
+Open **Drains** in the Live Cities activity panel. In playable Paris, **Water → Drains** opens the same view. Use **Find** to center the nearest feature of a given type, click a dot or line for its source and coordinates, and choose **Street view** for a close look with the overlay hidden. The 3D overlay follows the surface for legibility. The street renderer adds generic grates and lids in central close-detail tiles. Hardware size, orientation and finish are illustrative. Positions may disagree with road edges from other map editions.
+
+Coverage varies by city. Paris includes selected OpenStreetMap collectors and the departmental network in nearby Hauts-de-Seine. San Francisco and New York have municipal inlet registers. Amsterdam uses Waternet's in-service mains, drains, manholes and gullies. London, Barcelona and Tokyo have sparse OpenStreetMap records. Open drains are separate from pipes, and unclassified covers may serve other utilities. Dubai had no matching features in this extract. Totals count source points and sum projected segment lengths across the extract. Lines can overlap. Wide views thin dense point symbols.
+
+Run `python3 Tools/Maps/drainage.py` from the root with requests installed. Optional numeric city IDs limit generation. Use a fresh `Build/inputs/drainage` cache for a new vintage and update the credits in [NOTICE.txt](../../StreamingAssets/Regions/NOTICE.txt). The gzip-compressed DRN1 files ship separately from the live updater. For a player check, supply `-liveParisQA -drainageQA -liveMapTest 5` to `./Tools/mac.sh play --no-build --foreground` with a dedicated absolute `-logFile` path. Substitute IDs 6–12 for the other cities.
+
+
+### Rain and flooding
+
+Choose **Drains → Rain & flooding**. **Recorded storm** opens a three-hour station replay at the time of maximum modeled street water. Click a rainfall bar to inspect an interval or play through six-minute steps. The chart uses the city's local time, independently of the live scene clock. Each reading ends at the displayed time. The chart shows the mean rate across stations. In Paris the solver interpolates four Météo-France gauges by inverse squared distance, with a 50 m minimum distance. Other cities apply one station uniformly. Half-hourly and hourly totals are spread evenly over the source interval. Run `python3 Tools/Maps/storm_rain.py` to rebuild the station excerpts, then `python3 Tools/Maps/check_drainage.py` to check the packaged data.
+
+**Live gauge** opens the most recent completed station interval at its last step. This is a separate run from dry conditions. The bars divide the measured total evenly over that interval. Tokyo uses five-minute steps. The source interval and local end time are displayed. Return to live time to use the gauge. Recorded storm works offline. See [NOTICE.txt](../../StreamingAssets/Regions/NOTICE.txt) for sources.
+
+Moving white chevrons follow estimated flow. Amber marks at least 96% of capacity. Red dots mark local spill during the interval. Blue shows road segments holding at least 1 cm of water at the end of the interval. Counts refer to spill points and drainage areas with ponding. Select a point, line or wet street for the local flow rate, assumed capacity and maximum pool depth in its drainage area. **Deepest pool** and **Next** center the camera on the low road in each affected area.
+
+Choose **3D street** to look along a flooded road. **Next** keeps the low camera and **Overhead** brings back the pipe diagram. Hiding the diagram leaves the depth-tested water in view. Close up, the surface follows the asphalt and terrain, blends successive depths over 0.46 seconds and tapers toward dry ends and curbs. Rain ripples, reflections and wakes are visual effects. The replay uses the chart's rain for scene wetness and umbrellas. The live clock and weather report remain independent.
+
+Local traffic and walkers respond while the rain simulation is open in the Live Cities viewer. Vehicles favor dry turns, slow on wet spans and brake before entering 12 cm of water. Cars caught inside a rising pool can crawl out. Walkers slow and move away from the wet curb, wait before crossing 8 cm of water and resume when it drains. The panel counts affected agents in the nearby simulation, including those outside the camera frame. Paris uses the game's estimated traffic for streets with missing counter data during the scenario. These thresholds describe game behavior only. The experiment does not change saved city traffic, recorded counts or public transport schedules.
+
+This is an uncalibrated game scenario for the central map. It starts dry. It cannot establish actual inundation or safe routes. The model excludes river and tidal flooding, pump schedules, pipe backwater, blockages, soil saturation, wastewater base flow and flood spread through buildings. Blank space may lack data.
+
+- The solver connects matching line types on a 20 cm endpoint grid. Each component routes toward a low terminal using a shortest path by segment count. Loops outside the tree are omitted. Paris OSM sewer collectors are assumed to accept runoff. Dedicated foul-water pipes and unclassified lids are excluded. Inlets feed the closest eligible junction within 45 m or act as local drains. The model invents no pipe paths between disconnected components. Amsterdam assumes flat ground where no terrain is loaded.
+- A road midpoint within 75 m contributes its width plus 22 m of adjacent land, with 80% runoff. Areas, pipe diameters, grades and directions are inferred. Each minute the solver routes water through volume-limited storage with a travel lag. Full-pipe Manning capacity uses roughness 0.014, grades 0.15–1.8% and assumed diameters 0.24–2.4 m. Inlets accept 14 L/s. Flow leaving the modeled network counts as discharge.
+- Surcharge can pond on mapped pavement, drain back into available capacity or move downhill across connected street ends. Relative road heights use 15% of coarse terrain differences, limited to 18 cm. Water above a nominal 15 cm curb leaves the street model. For every frame the solver checks cumulative runoff against discharge, stored pipe water, surface water and water lost over curbs.
+
+### Rain in playable cities
+
+In **Auto**, mapped games with drainage and playable Live Paris use the latest measured precipitation at one station per city. Open **Traffic** with **Shift + T** to see the station, total in mm, interval length and UTC end time. The provider may report less often than the accumulation interval, particularly at Orly. A station can miss rain elsewhere in a city. Reports are provisional and may include water-equivalent precipitation. Live Paris skips input during reported snowfall.
+
+| City | Station | Accumulation | Expires after |
+| --- | --- | --- | --- |
+| Paris | Orly, DWD 07149 | 1 hour | 4 hours |
+| San Francisco | SFO, Iowa Environmental Mesonet | 1 hour | 2 hours |
+| New York | Central Park, IEM NYC | 1 hour | 2 hours |
+| London | Heathrow, DWD 03772 | 1 hour | 2 hours |
+| Tokyo | JMA AMeDAS 44132 | 10 minutes | 30 minutes |
+| Barcelona | Observatori Fabra, Meteocat D5 | 30 minutes | 90 minutes |
+| Amsterdam | Schiphol, DWD 06240 | 1 hour | 2 hours |
+
+The game checks every ten real minutes while focused, every five in Tokyo. Each new accumulation is distributed uniformly across its duration on the running city clock. A newer observation supersedes the previous one. Each report supplies at most its measured total regardless of game speed or reloads. Missed intervals are not filled in. Water continues draining between reports and during outages. The archived storm is independent. Fictional cities and explicit **Shift + N** weather presets retain the simulated rate of 54 × liquid intensity² mm/h.
+
+Manual saves, autosaves and the checkpoint used when visiting another city keep the water in pipes, ponded volume at drain nodes, built-road depths, fractional minute of input and the outstanding part of the current gauge observation. Reloading restores water and routing restrictions before dispatch. No off-screen time passes while a save is closed. A stale reading cannot add new water. Older saves start dry. If the drainage survey no longer matches, the game skips the incompatible pipe and pond records and logs a warning. Terrain-tool water remains independent.
+
+Mapped streets use the available drainage data, with a uniform rainfall field. On player-built ground-level roads a separate local runoff estimate uses adjacent road grades and a repeatable inlet capacity per tile. This approximation excludes bridges, curved alignments, ramps, medians and metro stops. The terrain editor continues to manage its own flood closures.
+
+Open **Traffic** with **Shift + T** to see affected road tiles in blue and choose **View flood** to look along a flooded street. Detours are favored from 8 cm for walking and 12 cm for driving. New journeys consider these costs on both the mapped and grid networks. Nearby drivers can change the remaining route, and walkers on ordinary trips can take a short dry path around water while retaining their destination. If a dry path cannot be found, the local agents can wait at the water. Vehicles caught in a rising pool can clear it slowly. These thresholds describe game behavior only.
+
+Player checks use `-havenQA -rainGameQA` for the starter network and `-liveParisQA -parisGameQA -rainGameQA` for playable Paris. Each test advances a controlled shower, writes and reopens a temporary city save and verifies water, detours and reopening. Use `-havenQA -rainGameQA -rainGaugeQA` for the separate online station checks.

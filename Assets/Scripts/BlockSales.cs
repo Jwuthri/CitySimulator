@@ -6,15 +6,18 @@ namespace Haven {
     [Serializable] public struct BlockReading {
         public int sold,building,occupied,residents,jobs,receipts,missing;
     }
+    public enum TitleEvent : byte { Bid, Filed, Approved, Refused, Sold, Built, Occupied }
     [Serializable] public struct ListingChange {
+        public TitleEvent step;
         public int title,age,capacity;
         public Permit permit;
     }
     [Serializable] public struct BlockSale {
         public BlockBudget budget;
+        public StreetCollection collection;
         public CashBasis basis;
         public DeferredTitle[] deferred;
-        public int[] lastOffers;
+        public int[] lastOffers,changedOffers;
         public string stageNotice;
         public int parentBlock,paidFrontage;
         public bool replacement;
@@ -42,10 +45,37 @@ namespace Haven {
         public long paidOperations,paidInterest,landProceeds,accruedTax;
     }
     public sealed partial class CitySim {
+        // A response can be settled before the next nightly reading.
+        internal void RecordDecision(long address,bool approved){
+            if(address>=0||State.rows==null)return;
+            int id=(int)(-1-address);
+            if((uint)id>=Tiles.Length)return;
+            for(int i=0;i<State.rows.Length;i++){
+                var r=State.rows[i];
+                if(r.changes==null||r.lots==null||r.fees==null)continue;
+                int k=Array.IndexOf(r.lots,id);
+                if(k<0||k>=r.fees.Length||r.fees[k]==-1||r.Use(k)!=Tiles[id].kind)continue;
+                var last=Array.FindLast(r.changes,e=>e.title==k);
+                if(last.step>=TitleEvent.Built)return;
+                last.step=approved?TitleEvent.Approved:TitleEvent.Refused;
+                last.age=State.Day-r.day;last.title=k;
+                Array.Resize(ref r.changes,r.changes.Length+1);
+                r.changes[^1]=last;
+                var rows=(BlockSale[])State.rows.Clone();
+                rows[i]=r;State.rows=rows;
+                return;
+            }
+        }
         // Never mutate an array held by a pending autosave.
         void SettleBlocks(int day){
             if(State.rows==null||State.rows.Length==0)return;
             var rows=(BlockSale[])State.rows.Clone();
+            System.Collections.Generic.Dictionary<int,TitleEvent> filings=null;
+            foreach(var p in Book.projects){
+                if(p.address>=0||p.finished||p.plan==PlanState.Settled)continue;
+                (filings??=new())[(int)(-1-p.address)]=p.plan==PlanState.Waiting?TitleEvent.Filed:
+                    p.plan==PlanState.Approved?TitleEvent.Approved:TitleEvent.Refused;
+            }
             for(int j=0;j<rows.Length;j++){
                 ref var r=ref rows[j];
                 int age=day-r.day;
@@ -64,14 +94,21 @@ namespace Haven {
                         }
                         continue;
                     }
-                    if(r.changes!=null&&(r.fees[k]>0||r.fees[k]==-2)){
+                    if(r.changes!=null){
                         int prior=r.changes.Length-1;
                         while(prior>=0&&r.changes[prior].title!=k)prior--;
+                        var last=prior>=0?r.changes[prior]:default;
                         var reason=t.level==0?WaitingOn(id,out _):Permit.Ready;
+                        var step=t.level==0?TitleEvent.Bid:t.build>0?TitleEvent.Sold:
+                            (t.kind==Kind.Homes?t.people:Catalog.FilledJobs(t))>0?TitleEvent.Occupied:TitleEvent.Built;
+                        if(filings!=null&&filings.TryGetValue(id,out var filing)&&last.step<TitleEvent.Built)step=filing;
                         int size=OpeningSize(t);
-                        if(prior<0||r.changes[prior].permit!=reason||r.changes[prior].capacity!=size){
+                        // Record the first opening only. Later vacancies and
+                        // renovations must not restart the original timeline.
+                        if(last.step!=TitleEvent.Occupied&&!(last.step==TitleEvent.Built&&step==TitleEvent.Sold)&&
+                           (prior<0||last.step!=step||step==TitleEvent.Bid&&(last.permit!=reason||last.capacity!=size))){
                             updates??=new(r.changes);
-                            updates.Add(new ListingChange{title=k,age=age,capacity=size,permit=reason});
+                            updates.Add(new ListingChange{title=k,age=age,capacity=size,permit=reason,step=step});
                         }
                     }
                     if(t.level==0)continue;
@@ -96,6 +133,7 @@ namespace Haven {
                 }
                 if(updates!=null)r.changes=updates.ToArray();
                 r.now=reading;
+                ReadCollection(ref r,day);
                 if(day%30==0&&r.HasHomes)r.families=ReadFamilies(r,day);
                 if(age==30)r.month=reading;
                 if(age==90)r.quarter=reading;
@@ -105,6 +143,30 @@ namespace Haven {
     }
     public sealed partial class Mayor {
         int blockPage,blockTitle,changePage;
+        static string TimelineLabel(ListingChange e)=>e.step switch{
+            TitleEvent.Filed=>"Plans filed",TitleEvent.Approved=>"Plans approved",TitleEvent.Refused=>"Plans refused",
+            TitleEvent.Sold=>"Work started",TitleEvent.Built=>"Completed",TitleEvent.Occupied=>"First occupant",
+            _=>Short(e.permit)
+        };
+        bool LatestTitle(int id,out int page,out int title,out string label){
+            page=title=-1;label=null;
+            if(wallet.rows==null)return false;
+            for(int j=0;j<wallet.rows.Length;j++){
+                var row=wallet.rows[j];
+                if(row.lots==null||row.fees==null||row.changes==null)continue;
+                int k=Array.IndexOf(row.lots,id);
+                if(k<0||k>=row.fees.Length||row.Use(k)!=tiles[id].kind||row.fees[k]==-1)continue;
+                for(int n=row.changes.Length-1;n>=0;n--){
+                    var e=row.changes[n];if(e.title!=k)continue;
+                    page=j;title=k;label=$"Day {row.day+e.age} · "+TimelineLabel(e);return true;
+                }
+            }
+            return false;
+        }
+        void TitleHistory(int page,int title){
+            OpenProjects();showCash=false;blockPage=page;blockTitle=title;accountTab=0;
+            changePage=int.MaxValue;
+        }
         // A replacement at the same address must not inherit an earlier sale.
         void UpdateTitles(Edit edit,bool undo){
             if(wallet.rows==null||edit.ids.Count==0)return;
@@ -113,6 +175,9 @@ namespace Haven {
             if(!undo){
                 for(int i=0;i<edit.ids.Count;i++){
                     int id=edit.ids[i];var before=edit.before[i];
+                    if(before.kind==Kind.Waste&&tiles[id].kind!=Kind.Waste){
+                        (removed??=new()).Add(id);continue;
+                    }
                     if(!Zoned(before.kind)||before.lotParent!=0)continue;
                     if(tiles[id].kind!=before.kind||tiles[id].lotParent!=0||id==edit.divided)
                         (removed??=new()).Add(id);
@@ -124,9 +189,14 @@ namespace Haven {
                 ref var r=ref rows[i];
                 if(undo){
                     foreach(var mark in edit.retired)if(mark.row==r.number){
+                        if(mark.index<0){r.collection.yardRemoved=false;continue;}
                         r.fees=(int[])r.fees.Clone();r.fees[mark.index]=mark.fee;
                     }
                     continue;
+                }
+                if(!r.collection.yardRemoved&&r.collection.yard>0&&removed.Contains(r.collection.yard-1)){
+                    (edit.retired??=new()).Add((r.number,-1,0));
+                    r.collection.yardRemoved=true;
                 }
                 bool copied=false;
                 for(int k=0;k<r.lots.Length;k++)if(r.fees[k]!=-1&&removed.Contains(r.lots[k])){
@@ -190,7 +260,23 @@ namespace Haven {
                 var estimate=EstimateStage(works.active?4:stageChoice);
                 int basis=works.active?4:estimate.unavailable?0:stageChoice;
                 if(estimate.unavailable)estimate=EstimateStage(0);
-                r.budget=new BlockBudget{known=true,school=schoolQuote,scenario=basis,quoted=estimate.capital,monthly=estimate.monthly,
+                var bill=EstimateStage(0);
+                var path=ProjectCash(wallet,sim.Stats.Net,3,bill.monthly,bill.capital);
+                var waste=works.active?orderQuote:new WorkOrder();
+                if(!works.active){
+                    foreach(int group in blockNetworks.Keys)waste.groups.Add(group);
+                    QuoteWaste(waste);
+                }
+                var yard=waste.services.Find(v=>v.model.kind==Kind.Waste);
+                r.collection=new StreetCollection{tracked=true,promised=waste.wasteFirst,load=waste.wasteNeed,
+                    yard=yard.model.kind==Kind.Waste?yard.id+1:0,
+                    hireCost=waste.firstHire?Catalog.Upkeep(yard.model)+waste.firstCost:0};
+                if(wallet.rows is {Length:>0}){
+                    r.collection.priorStreet=wallet.rows[0].number;
+                    r.collection.priorMissed=sim.StreetMisses(wallet.rows[0]);
+                }
+                r.collection.expectedOps=(wallet.BalanceRemainder+(long)(sim.Stats.Net+wallet.DebtService-bill.monthly)*(30-wallet.Day%30))/30;
+                r.budget=new BlockBudget{known=true,school=schoolQuote,cashForecast=new[]{path.first,path.second,path.third},scenario=basis,quoted=estimate.capital,monthly=estimate.monthly,
                     plannedStarts=QuoteStarts,supplied=servedTitles,places=servedPlaces,upkeep=reviewUpkeep,housing=wallet.HousingRevenue-wallet.HousingSpending};
             }
             edit.saleNumber=r.number;
@@ -278,15 +364,25 @@ namespace Haven {
                     string status=entry.permit switch{
                         Permit.Both=>"Power + water",Permit.Size=>"Too large",Permit.Demand=>"Low demand",
                         Permit.Road=>"No road",Permit.Review=>"In review",_=>Short(entry.permit)};
-                    then=$"Lot {k+1}  ·  Day {entry.age}  ·  {status}  ·  Capacity {entry.capacity}";
+                    if(entry.step!=TitleEvent.Bid)status=TimelineLabel(entry);
+                    then=$"Lot {k+1} · Day {r.day+entry.age} · {status} · {entry.capacity} places";
                     if(entries.Length>1&&Button(R(x+322,y+343,58,32),$"{changePage+1}/{entries.Length} ›"))
                         changePage=(changePage+1)%entries.Length;
                 }
             }
             Txt(R(x,y+344,320,30),then,13,Pearl,true);
             var slot=R(x+44,y+383,292,33);
-            if(pending){
+            if(pending&&sim.Book.PlanAt(-1L-id)<0){
                 if(Button(slot,"Inspect waiting property   ›"))Watch(id);
+            }else if(r.fees[k]!=-1&&tiles[id].kind==r.Use(k)){
+                var t=tiles[id];
+                bool plans=sim.Book.PlanAt(-1L-id)>=0;
+                if(Button(slot,plans?"Review proposal":t.build>0?"Follow construction":t.kind==Kind.Homes&&t.people>0?"Follow resident":Catalog.Business(t.kind)?"Business report":"Inspect address")){
+                    if(plans)OpenPlan(-1L-id);
+                    else if(t.build>0)Watch(id);
+                    else if(t.kind==Kind.Homes&&t.people>0)ShowPerson(id,0);
+                    else{InspectLot(id);if(Catalog.Business(t.kind))OpenReports();}
+                }
             }else Txt(slot,r.fees[k]==-1?"Title retired":r.saleDays!=null&&k<r.saleDays.Length&&r.saleDays[k]>0?
                 $"Sold on day {r.saleDays[k]}":"Sold",14,Mint,true,1);
         }

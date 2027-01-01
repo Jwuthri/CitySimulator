@@ -9,7 +9,6 @@ namespace Haven
         // batch or service outlet must never escape into the live block.
         Geo shell;
         internal bool assemblingFacade;
-        int[] belowDeck;
         internal Geo BeginShell(){
             shell??=new Geo{plants=new PlantBatch{Lod=2},assemblingFacade=true};
             shell.Clear();shell.plants.Reset();shell.low=low;shell.roofArea=0;
@@ -28,7 +27,7 @@ namespace Haven
             roofArea=area;
             eaveA=P(a);eaveB=P(b);eaveC=P(c);eaveD=P(d);ridgeA=P(r);ridgeB=P(s);
         }
-        internal bool FrameRoof(float deck){
+        internal bool FrameRoof(float deck,Vector3 axis,float limit){
             var src=shell;
             if(src.roofArea<16||Mathf.Abs(src.eaveA.y-deck)>.55f)return false;
             var saved=origin;var heading=yaw;var size=scale;
@@ -39,73 +38,106 @@ namespace Haven
             float run=(d-a).magnitude;
             float inset=Vector3.Distance((a+b)*.5f,new Vector3(r.x,a.y,r.z))/run;
             int bays=Mathf.CeilToInt(run/(low?2.4f:1.13f));
-            Beam(r,s,.21f,wood);
+            // Only expose timber on the unroofed side of the tiling front.
+            void Rafter(Vector3 start,Vector3 end,float width,Color32 tint){
+                float x=Vector3.Dot(start,axis)-limit,y=Vector3.Dot(end,axis)-limit;
+                if(x<=0&&y<=0)return;
+                if(x<0)start=Vector3.Lerp(start,end,x/(x-y));
+                else if(y<0)end=Vector3.Lerp(start,end,x/(x-y));
+                if((start-end).sqrMagnitude>.0025f)Beam(start,end,width,tint);
+            }
+            Rafter(r,s,.21f,wood);
             var lift=Vector3.up*(deck+.28f-a.y);
             a+=lift;b+=lift;c+=lift;d+=lift;
-            Beam(a,d,.17f,wood);Beam(b,c,.17f,wood);
+            Rafter(a,d,.17f,wood);Rafter(b,c,.17f,wood);
             for(int j=0;j<=bays;j++){
                 float t=j/(float)bays;
                 var u=Vector3.Lerp(a,d,t);var v=Vector3.Lerp(b,c,t);
                 var peak=Vector3.Lerp(r,s,Mathf.InverseLerp(inset,1-inset,t));
-                Beam(u,peak,.153f,pine);Beam(v,peak,.153f,pine);
+                Rafter(u,peak,.153f,pine);Rafter(v,peak,.153f,pine);
                 if(!low){
-                    Beam(u,v,.105f,wood);
-                    if(t>=inset&&t<=1-inset)Beam((u+v)*.5f,peak,.109f,wood);
+                    Rafter(u,v,.105f,wood);
+                    if(t>=inset&&t<=1-inset)Rafter((u+v)*.5f,peak,.109f,wood);
                 }
             }
             if(inset>.02f&&!low)for(int j=1;j<6;j++){
-                Beam(Vector3.Lerp(a,b,j/6f),r,.136f,pine);
-                Beam(Vector3.Lerp(d,c,j/6f),s,.136f,pine);
+                Rafter(Vector3.Lerp(a,b,j/6f),r,.136f,pine);
+                Rafter(Vector3.Lerp(d,c,j/6f),s,.136f,pine);
             }
             origin=saved;yaw=heading;scale=size;
             return true;
         }
 
-        // Clip in world height. A single wall panel can run from street to
-        // parapet. Retain its actual texture coordinates at the slab edge.
-        internal void Enclose(float height){
+        // Work from the surveyed finish mesh. The lower storeys are complete;
+        // the next storey is installed from one end of the site to the other.
+        // Cut in world space so rotated and scaled parcels retain their joints.
+        struct ShellPoint {
+            internal Vector3 p,n,uv;
+            internal Color32 color;
+            internal static ShellPoint Between(ShellPoint a,ShellPoint b,float t){
+                return new ShellPoint{
+                    p=Vector3.LerpUnclamped(a.p,b.p,t),
+                    n=Vector3.LerpUnclamped(a.n,b.n,t).normalized,
+                    uv=Vector3.LerpUnclamped(a.uv,b.uv,t),
+                    color=Color32.Lerp(a.color,b.color,t)
+                };
+            }
+        }
+        readonly ShellPoint[] clipA=new ShellPoint[8],clipB=new ShellPoint[8];
+        static int ClipShell(ShellPoint[] from,ShellPoint[] to,int count,Vector3 normal,float limit){
+            if(count==0)return 0;
+            int n=0;
+            var a=from[count-1];float da=Vector3.Dot(normal,a.p)-limit;
+            for(int i=0;i<count;i++){
+                var b=from[i];float db=Vector3.Dot(normal,b.p)-limit;
+                if((da<=0)!=(db<=0))to[n++]=ShellPoint.Between(a,b,da/(da-db));
+                if(db<=0)to[n++]=b;
+                a=b;da=db;
+            }
+            return n;
+        }
+        void AppendShell(ShellPoint[] points,int count,bool textured){
+            if(count<3)return;
+            int start=Count;
+            for(int i=0;i<count;i++){
+                var p=points[i];
+                verts.Add(p.p);normals.Add(p.n);colors.Add(p.color);
+                if(textured)kitUv.Add(p.uv);
+            }
+            for(int i=1;i<count-1;i++){
+                indices.Add(start);indices.Add(start+i);indices.Add(start+i+1);
+            }
+        }
+        internal void EncloseSections(float baseHeight,float topHeight,Vector3 axis,float limit){
             var src=shell;
             var uv=src.KitUV();
-            if(uv!=null){
+            bool textured=uv!=null;
+            if(textured){
                 kitUv??=new List<Vector3>();
                 while(kitUv.Count<Count)kitUv.Add(default);
             }
-            if(belowDeck==null||belowDeck.Length<src.Count)belowDeck=new int[Mathf.NextPowerOfTwo(src.Count)];
-            for(int i=0;i<src.Count;i++){
-                var p=src.verts[i];
-                if(p.y>height){belowDeck[i]=-1;continue;}
-                belowDeck[i]=Count;
-                verts.Add(p);normals.Add(src.normals[i]);colors.Add(src.colors[i]);
-                if(uv!=null)kitUv.Add(uv[i]);
-            }
-            int Cut(int a,int b){
-                var u=src.verts[a];var v=src.verts[b];
-                if(u.y==height)return belowDeck[a];
-                if(v.y==height)return belowDeck[b];
-                float t=(height-u.y)/(v.y-u.y);
-                verts.Add(Vector3.LerpUnclamped(u,v,t));
-                normals.Add(Vector3.LerpUnclamped(src.normals[a],src.normals[b],t).normalized);
-                colors.Add(Color32.Lerp(src.colors[a],src.colors[b],t));
-                if(uv!=null)kitUv.Add(Vector3.LerpUnclamped(uv[a],uv[b],t));
-                return Count-1;
-            }
+            ShellPoint Point(int i)=>new ShellPoint{
+                p=src.verts[i],n=src.normals[i],color=src.colors[i],uv=textured?uv[i]:default
+            };
             var order=src.indices;
             for(int i=0;i<order.Count;i+=3){
-                int a=order[i],b=order[i+1],c=order[i+2];
-                int ia=belowDeck[a],ib=belowDeck[b],ic=belowDeck[c];
-                if((ia|ib|ic)>=0){indices.Add(ia);indices.Add(ib);indices.Add(ic);continue;}
-                if(ia<0&&ib<0&&ic<0)continue;
-                // Rotate until a is the vertex alone on its side of the cut.
-                if((ia<0)==(ib<0))(a,b,c)=(c,a,b);
-                else if((ia<0)==(ic<0))(a,b,c)=(b,c,a);
-                int ab=Cut(a,b),ac=Cut(a,c);
-                if(belowDeck[a]>=0){
-                    indices.Add(belowDeck[a]);indices.Add(ab);indices.Add(ac);
-                }else{
-                    indices.Add(ab);indices.Add(belowDeck[b]);indices.Add(belowDeck[c]);
-                    indices.Add(ab);indices.Add(belowDeck[c]);indices.Add(ac);
+                var a=Point(order[i]);var b=Point(order[i+1]);var c=Point(order[i+2]);
+                clipA[0]=a;clipA[1]=b;clipA[2]=c;
+                if(a.p.y<=baseHeight&&b.p.y<=baseHeight&&c.p.y<=baseHeight){
+                    AppendShell(clipA,3,textured);continue;
                 }
+                if(a.p.y<baseHeight||b.p.y<baseHeight||c.p.y<baseHeight){
+                    int lower=ClipShell(clipA,clipB,3,Vector3.up,baseHeight);
+                    AppendShell(clipB,lower,textured);
+                }
+                // Clip the next storey between its sill and head, then at
+                // the installation front. Every piece stays on its facade.
+                int n=ClipShell(clipA,clipB,3,Vector3.down,-baseHeight);
+                n=ClipShell(clipB,clipA,n,Vector3.up,topHeight);
+                n=ClipShell(clipA,clipB,n,axis,limit);
+                AppendShell(clipB,n,textured);
             }
         }
+
     }
 }

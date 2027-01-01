@@ -128,6 +128,7 @@ namespace Haven
             Buildings(g,tile);
             DrawDetail(g,tile,lod);
             DrawStreet(g,tile,lod);
+            Engineering(g,tile,lod);
             if(lod>2||props[tile]==null)return;
             var metal=C(0x47545c);var white=C(0xe6e4d8);var wood=C(0xad784b);
             var yellow=C(0xfbb135);var blue=C(0x2375a4);

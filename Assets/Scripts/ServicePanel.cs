@@ -291,7 +291,7 @@ namespace Haven
             }else if(PrimaryButton(expand,"Expand   ·   "+Money(cost))){
                 ExpandService();return;
             }
-            if(expand.Contains(mouseUI)&&!max)tip="At full funding and staffing   ·   "+Money(Catalog.FullUpkeep(next))+" per month";
+            if(expand.Contains(mouseUI)&&!max)tip=(t.kind==Kind.Waste&&t.jobs==0?"No output until hired   ·   ":"")+"At full staffing   ·   "+Money(Catalog.FullUpkeep(next))+" per month";
             }
             y+=clinic?325:311;
             if(response){

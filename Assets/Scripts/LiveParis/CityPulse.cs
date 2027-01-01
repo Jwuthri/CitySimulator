@@ -44,9 +44,10 @@ namespace Haven
         Sheet roads,pastRoads,lastRoads;
         long roadStamp;
         internal bool district;
-        internal void Terrain(float range){
+        internal void Terrain(float range,Vector3 center=default){
             if(atlas?.life==null)return;
-            float scale=.54f*SmoothStep(0,1,InverseLerp(28,185,range));
+            atlas.life.ApproachRelief(center,range);
+            float scale=.69f*SmoothStep(0,1,InverseLerp(110,245,range));
             atlas.life.scale=scale;
             Shader.SetGlobalFloat("_ReliefScale",scale*655.35f);
         }
@@ -241,6 +242,7 @@ namespace Haven
             Shader.SetGlobalTexture("_LiveHeat",Texture2D.blackTexture);
             Shader.SetGlobalFloat("_LiveWarm",0);
             if(heat!=null)UnityEngine.Object.Destroy(heat);
+            Shader.SetGlobalInt("_MouthCount",0);
             Shader.SetGlobalFloat("_ReliefScale",0);
             Shader.SetGlobalTexture("_LiveRelief",Texture2D.blackTexture);
             if(relief!=null)UnityEngine.Object.Destroy(relief);

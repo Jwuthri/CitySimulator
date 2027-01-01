@@ -32,6 +32,7 @@ namespace Haven
             public Unity.Mathematics.uint4x4 cells,species;
         }
         Snapshot SnapshotNow(bool deferState=false){
+            DrainResponses();
             int n=0;
             // Surveyed buildings normally come from the original map. Keep
             // their collection balances without serializing every whole tile.
@@ -93,6 +94,7 @@ namespace Haven
             data.waste=sim.LastWaste;data.streetDirt=sim.Cleaning.Save();data.parks=SaveParks();data.gardens=Gardens.For(tiles).Capture(tiles);data.paths=PublicPaths.For(tiles).lines;
             data.lanePlans=LaneConnections.For(tiles).Capture(tiles);
             data.grades=earth.CaptureGrades();data.runoff=earth.CapturePools();data.runoffMeter=earth.Meter;data.waterPhase=waterClock;
+            data.rainState=traffic?.SaveRain();
             data.streetReadings=CaptureStreet();
             data.values=SaveValues();data.decisions=CopyDecisions();
             data.streetWorksVersion=1;data.stopHours=passengers.SaveHours();data.stopArchive=passengers.CompletedStops();data.transitDays=CaptureLineDays();data.trials=trials.ToArray();data.alerts=CaptureAlerts();data.mayor=mayorMemory.Copy();data.mutedAlerts=(int[])quietUntil.Clone();

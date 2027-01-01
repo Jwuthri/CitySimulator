@@ -2,6 +2,31 @@
 from street_almanac import encode
 from street_sources import inside
 from city_profiles import project
+import re
+
+def road_details(tags):
+    """Extra OSM attributes packed into the existing per-way sign record."""
+    flags=0
+    quality=tags.get('smoothness')
+    if quality in ('excellent','good'):flags|=1<<11
+    if quality in ('intermediate','bad','very_bad','horrible','very_horrible','impassable'):flags|=1<<12
+    if tags.get('bridge','no')!='no':flags|=1<<13
+    if tags.get('junction') in ('roundabout','circular'):flags|=1<<14
+    if tags.get('lit')=='no':flags|=1<<15
+    if tags.get('traffic_calming','no')!='no':flags|=1<<16
+    if tags.get('highway','').endswith('_link'):flags|=1<<17
+    if any(k.startswith('cycleway') and v in ('lane','track','opposite_lane','opposite_track') for k,v in tags.items()):flags|=1<<18
+    if tags.get('highway') in ('motorway','trunk','motorway_link','trunk_link'):flags|=1<<19
+    if tags.get('sidewalk') in ('no','none'):flags|=1<<20
+    if tags.get('overtaking')=='no' or tags.get('change:lanes') in ('no|no','no|no|no'):flags|=1<<21
+    if any(tags.get('parking:'+side) in ('lane','street_side','on_kerb','half_on_kerb') for side in ('left','right','both')):flags|=1<<22
+    def numeric(key,suffix):
+        s=tags.get(key,'').replace(',','.').strip()
+        if not re.fullmatch(r'[+-]?\d{1,3}(?:\.\d+)?\s*'+suffix,s):return 0
+        return float(s.rstrip('m% '))
+    width=numeric('width','m?')
+    grade=numeric('incline','%')
+    return flags,(width if 2<=width<=40 else 0,grade if abs(grade)<=35 else 0)
 
 def extras(i,ways,items,schedule):
     for n,row in enumerate(ways,1):
@@ -18,7 +43,9 @@ def extras(i,ways,items,schedule):
         if any(t.get('parking:'+s) in ('no','no_parking','no_stopping') for s in ['both','left','right']):flags|=1024
         dest=t.get('destination',t.get('destination:forward','')).split(';')[0]
         if not dest and flags&512:dest=t['maxheight']+' m'
-        if flags or dest:yield encode(11,a=n,b=flags,name=dest)
+        extra,dimensions=road_details(t)
+        if flags or dest or extra or any(dimensions):
+            yield encode(11,a=n,b=flags|extra,name=dest,q=dimensions)
     for r in items('street'):
         t=r.get('tags',{})
         if t.get('highway') not in ('traffic_signals','crossing'):continue

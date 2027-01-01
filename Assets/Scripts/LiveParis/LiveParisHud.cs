@@ -35,7 +35,10 @@ namespace Haven
             Txt(R(222,47,165,18),displayTime.ToString("ddd d MMM · ",CultureInfo.InvariantCulture)+(s.history.Replay?"REPLAY":displayTime.ToString("zzz")),12,LiveMuted);
             if(Button(R(376,27,105,36),"City   3D",!s.map)&&s.map){if(destination!=null||s.Transit||s.Boats||s.Bikes||s.Layers)LiveMap(false);else LiveHome();}
             if(Button(R(488,27,149,36),"Regional map   M",s.map))LiveMap(!s.map);
-            if(s.Bikes){
+            if(s.Drainage){
+                if(!s.map&&Button(R(661,27,237,36),s.drains.storm.active?(s.drains.overlay?"Hide pipe diagram":"Show pipe diagram"):s.drains.overlay?"Hide drainage overlay":"Show drainage overlay",s.drains.overlay))
+                    s.drains.overlay=!s.drains.overlay;
+            }else if(s.Bikes){
                 var bikes=s.velib;
                 if(Button(R(661,27,120,36),bikes.lines?"Routes on":"Routes off",bikes.lines))bikes.lines=!bikes.lines;
                 if(Button(R(788,27,110,36),bikes.markers?"Labels on":"Labels off",bikes.markers))bikes.markers=!bikes.markers;
@@ -96,15 +99,17 @@ namespace Haven
             float top=90,x=right+16;
             var panelRect=R(right,top,LiveWidth,H-161);BlockInput(panelRect);
             Fill(panelRect,LiveSurface,11);Outline(panelRect,Line,11);
+            bool drains=s.drains!=null;
+            if(drains&&Button(R(x+119,top+10,79,32),"Drains",s.Drainage))OpenDrainage(s);
             if(!s.Paris){
-                if(Button(R(x,top+10,295,32),s.updates.problem??(s.updates.WorldRunning?"Refreshing local data…":"Sources and coverage"),s.tab==3)){
+                if(Button(R(x,top+10,drains?114:295,32),drains?"Sources":s.updates.problem??(s.updates.WorldRunning?"Refreshing local data…":"Sources and coverage"),s.tab==3)){
                     s.tab=3;s.transit?.Clear();s.velib?.Clear();
                 }
-            }else if(Button(R(x,top+10,173,32),s.updates.Status,s.tab==8)){
+            }else if(Button(R(x,top+10,drains?114:173,32),drains?ParisShort(s.updates.Status,14):s.updates.Status,s.tab==8)){
                 s.transit?.Clear();s.seine?.Clear();s.velib?.Clear();s.layers?.Clear();
                 s.tab=8;s.page=0;
             }
-            if(!s.history.Replay&&s.layers!=null&&Button(R(x+178,top+10,117,32),"Open data",s.Layers)){
+            if(!s.history.Replay&&s.layers!=null&&Button(R(x+(drains?203:178),top+10,drains?92:117,32),"Open data",s.Layers)){
                 s.transit?.Clear();s.seine?.Clear();s.velib?.Clear();
                 s.tracking=s.pan=false;s.incident=s.flight=null;s.road=null;s.tab=7;s.page=0;
                 if(!s.map)LiveMap(true);
@@ -139,6 +144,7 @@ namespace Haven
             Tab(6,"Vélib",169,45);Tab(1,"Incidents",217,69);Tab(2,"Flights",289,53);
             }
             y+=49;
+            if(s.Drainage){DrainageBoard(s,x,y);return;}
             if(!s.Paris&&s.tab==0){PlacesBoard(s,x,y);return;}
             if(!s.Paris&&s.tab==3){CitySources(s,x,y);return;}
             if(s.tab==8){
@@ -208,7 +214,7 @@ namespace Haven
             }
             int total=s.tab==0?s.listed.Count:s.tab==1?data.reports.Count:data.planes.Count;
             string title=s.tab switch {0=>"Nearest measured sections",1=>data.reports.Count+(s.place.id==9?" traffic counters":s.place.id==7?" permitted work sites":" reported road events"),_=>data.planes.Count+" airborne within 65 NM"};
-            string sub=s.tab switch {0=>"Hourly counts   ·   Simulated vehicles",1=>s.place.id==9?"MLIT   ·   5 min volumes   ·   ~20 min delay":s.place.id==7?"NYC DOT   ·   Work dates, actual hours vary":"Active only   ·   Crashes and hazards first",_=>"Observed tracks   ·   Estimated positions"};
+            string sub=s.tab switch {0=>s.traffic.SceneCount>0?"Simulated vehicles and roadside scenes":"Hourly counts   ·   Simulated vehicles",1=>s.place.id==9?"MLIT   ·   5 min volumes   ·   ~20 min delay":s.place.id==7?"NYC DOT   ·   Work dates, actual hours vary":"Active only   ·   Crashes and hazards first",_=>"Observed tracks   ·   Estimated positions"};
             Txt(R(x,y,342,24),title,16,White,true);Txt(R(x,y+24,342,23),sub,13,LiveMuted);
             y+=58;
             float row=56;
@@ -260,6 +266,7 @@ namespace Haven
         }
 
         void LiveDetail(LiveParisSession s){
+            if(s.Drainage)return;
             if(s.Layers){LayerDetail(s);return;}
             if(s.Bikes){BikeDetail(s);return;}
             if(s.Boats){SeineDetail(s);return;}
@@ -356,6 +363,20 @@ namespace Haven
             s.pins.Clear();
             s.pins.Add(R(365,90,destination==null?178:504,46));
             if(!s.tracking)s.pins.Add(R(16,90,337,s.conditions?499:46));
+            if(s.Drainage){
+                var d=s.drains;
+                var storm=d.storm;
+                if(!s.map&&d.overlay&&(storm.active?storm.selected>=0:d.selected>=0)){
+                    var p=storm.active?storm.Position(storm.selected):d.items[d.selected].Nearest(focus);
+                    var v=cam.WorldToScreenPoint(s.pulse.atlas?.life?.Raised(p)??p);
+                    if(v.z>0&&v.z<cam.farClipPlane){
+                        float x=v.x/scale,y=H-v.y/scale;
+                        Outline(R(x-14,y-14,28,28),Ink,14);
+                        Outline(R(x-13,y-13,26,26),White,13);
+                    }
+                }
+                return;
+            }
             if(s.Layers){LayerPins(s);return;}
             if(s.Bikes){BikePins(s);return;}
             if(s.Boats){SeinePins(s);return;}

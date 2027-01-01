@@ -36,9 +36,20 @@ namespace Haven {
         ResponseRecord[] responseBatch;
         int responseCount,responseLeft;
         void RecordResponses()=>RouteResponses(localTime,double.PositiveInfinity);
+        void UpdateResponses(){
+            // Fast forward can make a full journal due on a single daytime
+            // frame. Keep the ordered batch until the next frame, or drain
+            // it immediately for inspection, saves or a change of day.
+            bool slice=sim.StreamHousing&&PassiveCity&&(diagnostic||!NeedsPublishedInput());
+            RouteResponses(localTime,slice?Time.realtimeSinceStartupAsDouble+.004:double.PositiveInfinity);
+        }
+        void DrainResponses(){
+            if(responseBatch!=null)RecordResponses();
+        }
         bool RouteResponses(float hour,double until){
             if(RealRegion.Active)return true;
-            if(responseBatch==null)PrepareResponses(hour);
+            if(!FinishResponses(until))return false;
+            PrepareResponses(hour);
             return FinishResponses(until);
         }
         void PrepareResponses(float hour){

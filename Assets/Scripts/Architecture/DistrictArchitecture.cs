@@ -151,7 +151,7 @@ namespace Haven
 
         void SharedSpaces(BlockEnvelope s,Tile t){
             if(s.hasBalcony){
-                BalconyUse(s);
+                BalconyUse(s,t);
                 float y=s.balconyHeight;
                 var p=s.balcony;var n=s.balconyNormal;
                 float angle=Atan2(n.x,-n.y)*Rad2Deg;
@@ -168,12 +168,13 @@ namespace Haven
                 Top(x,.065f,z,2.73f,1.82f,Paving);
                 g.Cylinder(V(x,.07f,z),.063f,2.36f,Lead,8);
                 g.Cylinder(V(x,.79f,z),.52f,.08f,OakTable,12);
-                g.Cylinder(V(x,2.19f,z),.96f,.34f,Pick(74,2)==0?C(0xbd463a):C(0x31766e),10,.09f);
+                bool staffed=Transit.Adaptable(t);
+                if(!staffed)g.Cylinder(V(x,2.19f,z),.96f,.34f,Pick(74,2)==0?C(0xbd463a):C(0x31766e),10,.09f);
                 for(int k=-1;k<=1;k+=2){
                     B(x+k*.89f,.48f,z,.48f,.08f,.51f,OakTable);
                     B(x+k*1.1f,.74f,z,.07f,.54f,.51f,OakTable);
                     for(int j=-1;j<=1;j++)if(j!=0)B(x+k*.89f,.265f,z+j*.2f,.36f,.38f,.055f,Steel);
-                    g.Cylinder(V(x+k*.3f,.85f,z),.077f,.15f,Ivory);
+                    if(!staffed)g.Cylinder(V(x+k*.3f,.85f,z),.077f,.15f,Ivory);
                 }
             }
             if(s.court&&s.gardenRadius>4.4f&&t.kind==Kind.Homes){

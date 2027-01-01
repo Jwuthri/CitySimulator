@@ -64,8 +64,9 @@ namespace Haven
                 g.Beam(elbow+hose,Vector3.Lerp(elbow,wrist,.75f)+hose,.036f,Seal);
             }
             float curl=Ease(t,.46f,1.53f)-Ease(t,6.4f,8.88f);
-            var tilt=Quaternion.AngleAxis(-12+48*curl-110*dump,Vector3.right);
-            Vector3 Bucket(float x,float y,float z)=>wrist+tilt*V(x,y,z);
+            float tilt=(-12+48*curl-110*dump)*Deg2Rad;
+            float co=Cos(tilt),si=Sin(tilt);
+            Vector3 Bucket(float x,float y,float z)=>wrist+V(x,y*co-z*si,y*si+z*co);
             // Three bent plates and a cutting edge form an open bucket.
             var p0=Bucket(0,0,0);
             var p1=Bucket(0,-.36f,.12f);

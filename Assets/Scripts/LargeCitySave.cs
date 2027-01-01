@@ -91,10 +91,14 @@ namespace Haven
                     if(rows.Length>MaxRows)throw new InvalidDataException("Too many records");
                     new BinaryWriter(stream,Encoding.UTF8,true).Write(rows.Length);
                 }
+                Range(stream,rows,columns,transfer,0,rows.Length);
+            }
+            static void Range<T>(Stream stream,T[] rows,int columns,Record<T> transfer,int start,int length) where T:struct{
+                bool read=stream.CanRead;
                 var b=new Columns{values=new int[Batch*columns],reading=read};
                 byte[] bytes=new byte[b.values.Length*4];
-                for(int first=0;first<rows.Length;first+=Batch){
-                    int size=Math.Min(Batch,rows.Length-first);
+                for(int first=start;first<start+length;first+=Batch){
+                    int size=Math.Min(Batch,start+length-first);
                     if(read){
                         for(int offset=0;offset<bytes.Length;){
                             int n=stream.Read(bytes,offset,bytes.Length-offset);
@@ -122,9 +126,133 @@ namespace Haven
                     case 4:Table(gzip,ref state.Bonds,9,Transfer);break;
                 }
             }
+            // THB2 splits long tables into independently compressed ranges.
+            // Keep the THB1 record layout. Offsets follow from the header so a
+            // corrupt file cannot direct two workers to the same destination.
+            const int ChunkMagic=0x32424854;
+            const int RecordsPerPart=Batch*16;
+            const int JsonPerPart=2048;
+            static readonly ParallelOptions Parts=new ParallelOptions{MaxDegreeOfParallelism=Math.Min(12,Math.Max(1,Environment.ProcessorCount-2))};
+            static void JsonRange<T>(Stream stream,T[] rows,int first,int count){
+                if(stream.CanRead){
+                    using var input=new StreamReader(stream,Encoding.UTF8,true,65536,true);
+                    var slice=JsonUtility.FromJson<SaveRows<T>>(input.ReadToEnd())?.items;
+                    if(slice==null||slice.Length!=count)throw new InvalidDataException("Invalid city table range");
+                    Array.Copy(slice,0,rows,first,count);
+                }else{
+                    var slice=new SaveRows<T>{items=new T[count]};
+                    Array.Copy(rows,first,slice.items,0,count);
+                    using var output=new StreamWriter(stream,new UTF8Encoding(false),65536,true);
+                    output.Write(JsonUtility.ToJson(slice));
+                }
+            }
+            // Each operation owns a disjoint range of a preallocated table.
+            static Action<Stream>[] Ranges(CityState city,Tile[] tiles,Action<Stream> metadata=null){
+                var parts=new System.Collections.Generic.List<Action<Stream>>();
+                if(metadata!=null)parts.Add(metadata);
+                void Split(int length,int step,Action<Stream,int,int> process){
+                    for(int start=0;start<length;start+=step){
+                        int first=start,count=Math.Min(step,length-first);
+                        parts.Add(s=>process(s,first,count));
+                    }
+                }
+                Split(city.Citizens.Length,RecordsPerPart,(s,a,n)=>Range(s,city.Citizens,31,Transfer,a,n));
+                Split(city.Accounts.Length,RecordsPerPart,(s,a,n)=>Range(s,city.Accounts,28,Transfer,a,n));
+                Split(city.Families.Length,RecordsPerPart,(s,a,n)=>Range(s,city.Families,10,Transfer,a,n));
+                Split(city.Bonds.Length,RecordsPerPart,(s,a,n)=>Range(s,city.Bonds,9,Transfer,a,n));
+                Split(tiles.Length,JsonPerPart,(s,a,n)=>JsonRange(s,tiles,a,n));
+                Split(city.Businesses.Length,JsonPerPart,(s,a,n)=>JsonRange(s,city.Businesses,a,n));
+                Split(city.Properties.Length,JsonPerPart,(s,a,n)=>JsonRange(s,city.Properties,a,n));
+                return parts.ToArray();
+            }
+            static void WriteParts(BinaryWriter output,Action<Stream>[] work){
+                // Bound in-flight buffers even for cities larger than Eastbank.
+                const int window=24;
+                for(int first=0;first<work.Length;first+=window){
+                    var buffers=new MemoryStream[Math.Min(window,work.Length-first)];
+                    Parallel.For(0,buffers.Length,Parts,i=>{
+                        var part=buffers[i]=new MemoryStream();
+                        using var zip=new GZipStream(part,System.IO.Compression.CompressionLevel.Fastest,true);
+                        work[first+i](zip);
+                    });
+                    foreach(var stream in buffers){
+                        output.Write(checked((int)stream.Length));
+                        stream.WriteTo(output.BaseStream);stream.Dispose();
+                    }
+                }
+            }
+            static byte[] Member(BinaryReader reader){
+                int length=reader.ReadInt32();
+                if(length<18||length>512*1024*1024||length>reader.BaseStream.Length-reader.BaseStream.Position)
+                    throw new InvalidDataException("Invalid save section");
+                var bytes=reader.ReadBytes(length);
+                if(bytes.Length!=length)throw new EndOfStreamException();
+                return bytes;
+            }
             internal static void Write(Stream output,Snapshot snapshot){
                 if(!BitConverter.IsLittleEndian)throw new PlatformNotSupportedException();
-                var tables=snapshot.state.Copy();
+                var city=snapshot.state.Copy();
+                city.Citizens??=Array.Empty<CitizenRecord>();city.Accounts??=Array.Empty<HouseholdRecord>();
+                city.Families??=Array.Empty<FamilyMember>();city.Bonds??=Array.Empty<SocialBond>();
+                city.Businesses??=Array.Empty<Operations>();city.Properties??=Array.Empty<PropertyRecord>();
+                var tiles=snapshot.tiles??Array.Empty<Tile>();
+                using var writer=new BinaryWriter(output,Encoding.UTF8,true);
+                writer.Write(ChunkMagic);
+                foreach(int n in new[]{city.Citizens.Length,city.Accounts.Length,city.Families.Length,city.Bonds.Length,
+                    tiles.Length,city.Businesses.Length,city.Properties.Length}){
+                    if(n>MaxRows)throw new InvalidDataException("Too many records");
+                    writer.Write(n);
+                }
+                var shell=snapshot.CopyForSave();
+                shell.tiles=null;shell.state=city.Copy();
+                shell.state.Citizens=null;shell.state.Accounts=null;shell.state.Families=null;shell.state.Bonds=null;
+                shell.state.Businesses=null;shell.state.Properties=null;
+                // The shell is independent of the tables. Compress it with
+                // the first window, preserving the same order on disk.
+                WriteParts(writer,Ranges(city,tiles,s=>{
+                    using var text=new StreamWriter(s,new UTF8Encoding(false),65536,true);
+                    text.Write(JsonUtility.ToJson(shell));
+                }));
+            }
+            static Snapshot ReadParts(BinaryReader input){
+                var n=new int[7];
+                long expected=1;
+                for(int i=0;i<n.Length;i++){
+                    n[i]=input.ReadInt32();
+                    int step=i<4?RecordsPerPart:JsonPerPart;
+                    if(n[i]<0||n[i]>(i<4?MaxRows:Grid.Count))throw new InvalidDataException("Invalid city table count");
+                    expected+=(n[i]+step-1)/step;
+                }
+                if(n[0]==0||input.BaseStream.Length-input.BaseStream.Position<expected*22)
+                    throw new InvalidDataException("Missing city tables");
+                Snapshot result;
+                using(var raw=new MemoryStream(Member(input),false))
+                using(var zip=new GZipStream(raw,CompressionMode.Decompress))
+                using(var text=new StreamReader(zip,Encoding.UTF8,true,65536))
+                    result=JsonUtility.FromJson<Snapshot>(text.ReadToEnd());
+                var city=result?.state??throw new InvalidDataException("Missing snapshot");
+                city.Citizens=new CitizenRecord[n[0]];city.Accounts=new HouseholdRecord[n[1]];
+                city.Families=new FamilyMember[n[2]];city.Bonds=new SocialBond[n[3]];
+                result.tiles=new Tile[n[4]];city.Businesses=new Operations[n[5]];city.Properties=new PropertyRecord[n[6]];
+                var work=Ranges(city,result.tiles);
+                const int window=24;
+                for(int first=0;first<work.Length;first+=window){
+                    var buffers=new byte[Math.Min(window,work.Length-first)][];
+                    for(int i=0;i<buffers.Length;i++)buffers[i]=Member(input);
+                    Parallel.For(0,buffers.Length,Parts,i=>{
+                        using var raw=new MemoryStream(buffers[i],false);
+                        using var zip=new GZipStream(raw,CompressionMode.Decompress);
+                        work[first+i](zip);
+                        if(zip.ReadByte()!=-1)throw new InvalidDataException("Trailing city table data");
+                    });
+                }
+                if(input.BaseStream.Position!=input.BaseStream.Length)throw new InvalidDataException("Trailing city tables");
+                return result;
+            }
+            // The editor uses the old encoder for compatibility tests.
+            internal static void WriteLegacy(Stream output,Snapshot snapshot){
+                if(!BitConverter.IsLittleEndian)throw new PlatformNotSupportedException();
+                var tables=snapshot.state;
                 var shell=tables.Copy();
                 shell.Citizens=null;shell.Accounts=null;shell.Families=null;shell.Bonds=null;
                 var parts=new MemoryStream[5];
@@ -150,7 +278,9 @@ namespace Haven
             internal static Snapshot Read(Stream file){
                 if(!BitConverter.IsLittleEndian)throw new PlatformNotSupportedException();
                 using var reader=new BinaryReader(file,Encoding.UTF8,true);
-                if(reader.ReadInt32()!=Magic)throw new InvalidDataException("Unrecognized city save");
+                int version=reader.ReadInt32();
+                if(version==ChunkMagic)return ReadParts(reader);
+                if(version!=Magic)throw new InvalidDataException("Unrecognized city save");
                 var parts=new byte[5][];
                 for(int i=0;i<parts.Length;i++){
                     int size=reader.ReadInt32();

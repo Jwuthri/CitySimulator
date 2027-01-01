@@ -202,6 +202,7 @@ namespace Haven
                     builder.yaw=Atan2(p.heading.x,p.heading.z)*Rad2Deg+(measured?.side<0?180:0);
                     bool corner=(p.center-Curves.Center(tiles,id)).sqrMagnitude>55;
                     BusArt.Stop(builder,i,corner);
+                    coverLengths[stopCount]=(corner?3.17f:4.63f)*.5f+.105f;
                     boardLine[stopCount]=i;boardStop[stopCount]=j;
                     stopTransforms[stopCount++]=Matrix4x4.TRS(p.center,Quaternion.Euler(0,builder.yaw,0),Vector3.one);
                 }

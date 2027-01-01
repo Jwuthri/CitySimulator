@@ -202,7 +202,8 @@ namespace Haven
                     var p=s.p+step*(i+.5f);
                     if(Geo.Hash((uint)(p.x*771+p.z*103+hour/4))%100>63)continue;
                     int k=s.edge>=0?s.edge:Near(p,12,out _);
-                    if(k>=0&&NoParking(k,p))continue;
+                    if(k>=0&&(NoParking(k,p)||Crossing(p)||(Features(k)&(Cycle|Express|Link))!=0))continue;
+                    if(graph.PortalClearance(p)||InBuilding(p))continue;
                     parked.Add(Matrix4x4.TRS(p+Vector3.up*.085f,Quaternion.LookRotation(dir),Vector3.one));
                     if(parked.Count>=300)return;
                 }

@@ -37,9 +37,10 @@ namespace Haven
                 return ()=>{(at,demand,exchange)=sample;};
             });
         }
+        internal bool Recent(double now)=>at!=default&&demand>0&&now>=at.ToUnixTimeSeconds()&&now-at.ToUnixTimeSeconds()<=10800;
         internal string Reading(double now){
             if(at==default)return "RTE   ·   "+feed.Status(now);
-            if(now-at.ToUnixTimeSeconds()>10800)return "RTE   ·   No recent regional reading";
+            if(!Recent(now))return "RTE   ·   No recent regional reading";
             return $"{at:HH:mm}   {demand:N0} MW used   ·   {Math.Abs((long)exchange):N0} MW net {(exchange<0?"out":"in")}";
         }
         public void Dispose()=>feed.Dispose();

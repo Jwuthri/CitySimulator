@@ -42,7 +42,7 @@ namespace Haven
         bool sirenNear;
         readonly (Vector3 at,Vector3 velocity)[] passingCars=new (Vector3,Vector3)[48];
         int carCount;
-        float CrossingGlance(in StreetActor walker){
+        float CrossingGlance(in StreetActor walker,bool walking=false){
             float best=0,look=0;
             for(int i=0;i<carCount;i++){
                 var car=passingCars[i];
@@ -57,13 +57,14 @@ namespace Haven
                 best=priority;
                 look=Atan2(offset.x*walker.Forward.z-offset.z*walker.Forward.x,Vector3.Dot(offset,walker.Forward));
             }
+            if(walking)return Clamp(look,-.52f,.52f)*best;
             // Check the opposite approach during gaps in traffic.
             float scan=.54f*Sin((float)(CitySecond%3600)*1.68f+walker.Id%29);
             return Lerp(scan,Clamp(look,-.82f,.82f),best);
         }
         // Cache only nearby visible walkers. Work stays bounded even at
         // a packed station and never reads the population from a render job.
-        readonly (int id,Vector3 pos,Vector3 dir,float speed)[] neighbours=new (int,Vector3,Vector3,float)[80];
+        readonly (int id,Vector3 pos,Vector3 dir,float speed,Vector3 shift)[] neighbours=new (int,Vector3,Vector3,float,Vector3)[80];
         int neighbourCount;
         internal static float PassOffset(Vector3 delta,Vector3 forward,Vector3 dir,float speed,float otherSpeed){
             if(Abs(delta.y)>.84f||delta.sqrMagnitude>3.8f*3.8f)return 0;
@@ -94,7 +95,7 @@ namespace Haven
                 ref var a=ref Street.Items[j];
                 if(a.Kind==StreetKind.Walker&&!a.Bicycle&&!a.GardenSeat&&neighbourCount<neighbours.Length&&
                    (a.Position-eye).sqrMagnitude<48*48)
-                    neighbours[neighbourCount++]=(a.Id,a.Position-a.PassingShift,a.Forward,Max(0,a.Speed));
+                    neighbours[neighbourCount++]=(a.Id,a.Position-a.PassingShift,a.Forward,Max(0,a.Speed),a.PassingShift);
                 if(a.Kind!=StreetKind.Driver)continue;
                 float d=(a.Position-eye).sqrMagnitude;
                 if(d<64*64&&a.Speed>.75f&&carCount<passingCars.Length)
@@ -110,9 +111,15 @@ namespace Haven
         }
         bool Umbrella(in StreetActor a)=>a.Id>0&&Rain>.085f&&!a.Stroller&&!a.Bicycle&&
             !a.GardenStop&&!a.GardenSeat&&a.Activity==StreetActivity.None&&
-            !a.AtEntrance&&!a.Shopping&&a.Sill<=0&&a.DoorFraction==0&&CanopyOpen(Rain,a.Id)>.02f;
+            !(Rain>.38f&&a.ShelterOffset.sqrMagnitude>.22f)&&!a.AtEntrance&&(!a.Shopping||!a.Returning)&&a.Sill<=0&&a.DoorFraction==0&&CanopyOpen(Rain,a.Id)>.02f&&cover?.Under(a.Position)!=true;
         // Offset only the visual pavement pose. Keep the actual queue position,
         // arrival time, doorway and road crossing reservations intact.
+        // Carry the last submitted lateral step through the pass. Ignore
+        // stale samples after turns, teleports and changes of travel mode.
+        internal static float EasePass(float last,float desired,float dt){
+            float speed=Abs(desired)>Abs(last)?1.65f:1.08f;
+            return MoveTowards(last,desired,speed*Clamp(dt,0,.12f));
+        }
         void PassingSpace(ref StreetActor a){
             if(avoidanceLeft<=0||a.GardenSeat||a.GardenStop||a.Bicycle||a.Stroller||a.Partner!=0||
                (a.Phase!=RidePhase.None&&a.Phase!=RidePhase.LastWalk&&a.Phase!=RidePhase.ToStop)||a.Activity!=StreetActivity.None||a.Hold!=TrafficHold.None||
@@ -121,21 +128,38 @@ namespace Haven
             var forward=a.Forward;
             var right=new Vector3(forward.z,0,-forward.x);
             Vector3 ahead=a.Position+forward*.68f;
-            float amount=0;
+            float amount=0,previous=0;
             for(int k=0;k<neighbourCount;k++){
                 ref var b=ref neighbours[k];
-                if(a.Id==b.id)continue;
+                if(a.Id==b.id){
+                    if(Vector3.Dot(forward,b.dir)>.72f&&(a.Position-b.pos).sqrMagnitude<2.25f)
+                        previous=Vector3.Dot(b.shift,right);
+                    continue;
+                }
                 float passing=PassOffset(b.pos-a.Position,forward,b.dir,a.Speed,b.speed);
                 if(Abs(passing)>Abs(amount))amount=passing;
             }
             if(Abs(amount)<.021f&&!LocalTraffic&&Blocked(ahead,false,true,false))amount=.39f;
-            if(Abs(amount)<.021f&&Rain>.3f){
+            // Fans of passengers leaving the same train clear the entrance
+            // in loose files. Fade smoothly before crossing the next street.
+            if(Abs(amount)<.021f&&a.Network>=Passengers.M&&a.Network<Passengers.R&&
+               (a.Phase==RidePhase.LastWalk||a.Phase==RidePhase.ToStop)&&a.SeatNumber>0)
+                amount=StationFile(a.SeatNumber,a.StationDistance,a.Phase==RidePhase.LastWalk);
+            if(Abs(amount)<.021f&&Rain>.18f&&!Umbrella(a)){
+                for(int j=0;j<shelterCount;j++){
+                    float shelter=ShelterStep(shelters[j]-ahead,right,Rain);
+                    if(Abs(shelter)>Abs(amount))amount=shelter;
+                }
+            }
+            if(Abs(amount)<.021f&&Film>.3f){
                 // The same low drainage basins are projected onto paving.
                 float x=Repeat(ahead.x,6)-3,z=Repeat(ahead.z,6)-3;
                 float edge=1-SmoothStep(0,1,InverseLerp(.24f,1.35f,x*x+z*z));
-                amount=Sign(x*right.x+z*right.z)*edge*.34f*Rain;
+                amount=Sign(x*right.x+z*right.z)*edge*.34f*Film;
             }
-            if(Abs(amount)<.021f)return;
+            if(Abs(amount)<.021f)amount=0;
+            amount=EasePass(previous,amount,Time.unscaledDeltaTime);
+            if(Abs(amount)<.001f)return;
             var p=a.Position+right*amount;
             if(!Blocked(p,false,true,false)&&sim.Geometry.Dry(p)&&sim.Geometry.Check(a.Position,p)&&
                sim.Geometry.Check(p,ahead)){
@@ -176,7 +200,9 @@ namespace Haven
         void PavementPose(in StreetActor a,int cycle,ref Vector4 pose){
             if(cycle>=0&&!a.GardenStop&&(a.Activity==StreetActivity.Friends||a.Activity==StreetActivity.Couple)&&a.Partner>0){
                 pose=new Vector4(pose.x,a.PickupProgress,1,a.Activity==StreetActivity.Couple?6:7);
-            }else if(a.Activity==StreetActivity.Receiving&&a.Home<0&&a.PickupProgress>0){
+            }else if(a.Activity==StreetActivity.Refit&&a.GardenStop){
+                pose=new Vector4(.19f,a.PickupProgress,.32f,-7);
+            }else if((a.Activity is StreetActivity.Receiving or StreetActivity.Removal or StreetActivity.Refit)&&a.Home<0&&a.PickupProgress>0){
                 pose=new Vector4(pose.x,0,1,9);
             }else if(a.Activity==StreetActivity.Sanitation&&a.GardenStop){
                 pose=new Vector4(.18f,.862f+.14f*a.PickupProgress,.412f-.19f*a.PickupProgress,-6);
@@ -187,6 +213,16 @@ namespace Haven
                     turn=Clamp(Atan2(delta.x*a.Forward.z-delta.z*a.Forward.x,Vector3.Dot(delta,a.Forward)),-.87f,.87f);
                 }else if(a.Hold==TrafficHold.Crossing||a.Hold==TrafficHold.Signal){
                     turn=CrossingGlance(a);
+                }
+                else if(cycle>=0&&a.Phase==RidePhase.None&&carCount>0&&a.Partner==0&&
+                    (a.Position-eye).sqrMagnitude<18*18){
+                    // Short looks, staggered by resident. Ignore cars behind
+                    // the walker or moving away from the pavement.
+                    float phase=Repeat((float)(CitySecond%3600)+a.Id%67,9);
+                    if(phase<1.6f){
+                        float look=CrossingGlance(a,true);
+                        turn=look*SmoothStep(0,1,Clamp01(Min(phase,1.6f-phase)*2.4f));
+                    }
                 }
                 if(Umbrella(a)&&propBudget>0)pose=new Vector4(cycle<0?-1:pose.x,turn,1,8);
                 else if(Abs(turn)>.001f)pose=cycle<0?new Vector4(turn,0,.056f,-3):new Vector4(pose.x,turn,1,10);

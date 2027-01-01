@@ -397,13 +397,16 @@ namespace Haven
             if(lots!=null)while(lots.Count<verts.Count)lots.Add(-1);
             if(verts.Count>65534)return new DistrictUpload(verts,normals,colors,indices,uv:KitUV(),lots:lots);
             if(lots==null)return default;
+            return new DistrictUpload(verts,normals,colors,indices,uv:KitUV(),lots:lots,narrow:CompactIndices());
+        }
+        ushort[] CompactIndices(){
             if(compact==null||compact.Length<indices.Count){
                 int capacity=4096;
                 while(capacity<indices.Count)capacity*=2;
                 compact=new ushort[capacity];
             }
             for(int j=0;j<indices.Count;j++)compact[j]=checked((ushort)indices[j]);
-            return new DistrictUpload(verts,normals,colors,indices,uv:KitUV(),lots:lots,narrow:compact);
+            return compact;
         }
         // For generated blocks measure bounds alongside the time-sliced
         // material resolution pass, before committing the new mesh.
@@ -421,7 +424,10 @@ namespace Haven
             if(parcelVertices){
                 if(urbanSurfaces)ResolveSurfaces(0,colors.Count);
                 mesh.Clear(false);
-                new DistrictUpload(verts,normals,colors,indices,uv:KitUV(),lots:ParcelLots()).Write(mesh);
+                // Small generated street and building blocks fit in narrow
+                // indices just like mapped districts. Vertex data stays exact.
+                var narrow=!CityRendering.Reference&&verts.Count<=65534?CompactIndices():null;
+                new DistrictUpload(verts,normals,colors,indices,uv:KitUV(),lots:ParcelLots(),narrow:narrow).Write(mesh);
                 return;
             }
             mesh.Clear(false);

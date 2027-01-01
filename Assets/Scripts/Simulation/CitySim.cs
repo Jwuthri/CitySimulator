@@ -71,6 +71,7 @@ namespace Haven
     {
         public int Population, PopulationChange, Jobs, Employed, Happiness, Traffic, LandValue, Pollution;
         public int PowerUsed, PowerCapacity, WaterUsed, WaterCapacity;
+        internal int wasteDemand,wasteCapacity;
         public int Income, Expenses, Net, Policies, TransitCost, FilterCost, OutreachCost;
         public TaxBands Taxes;
         public long Gdp,LandAssessment;
@@ -129,7 +130,11 @@ namespace Haven
         NativeArray<int> queue;
         NativeArray<CityStats> stats;
 
-        public CitySim(Tile[] tiles, int size, CityState state = null)
+        public CitySim(Tile[] tiles,int size,CityState state=null):this(tiles,size,state,false){}
+
+        // The player can attach transit before the first census of a complete
+        // save. Standalone simulations and older saves still open immediately.
+        internal CitySim(Tile[] tiles,int size,CityState state,bool attachFirst)
         {
             if (tiles == null || size < 1 || (long)size * size != tiles.Length)
                 throw new ArgumentException("Expected a square array of city tiles.", nameof(tiles));
@@ -166,11 +171,11 @@ namespace Haven
                 networks = new NativeArray<Network>(tiles.Length + 2, Allocator.Persistent);
                 queue = new NativeArray<int>(tiles.Length, Allocator.Persistent);
                 stats = new NativeArray<CityStats>(1, Allocator.Persistent);
-                InitRail();
-                InitCitizens();
-                InitGroups();
+                InitRail();MidnightProbe.Mark("parcelsInit");
+                InitCitizens();MidnightProbe.Mark("peopleInit");
+                InitGroups();MidnightProbe.Mark("groupsInit");
                 gridMarket=new HousingMarket(this);gridMarket.LoadRecent();
-                Book=new HousingBook(this);
+                Book=new HousingBook(this);MidnightProbe.Mark("propertyInit");
                 ImportUtilities();
                 if (state == null)
                 {
@@ -183,8 +188,8 @@ namespace Haven
                         if (t.age == 0) t.age = (int)(math.hash(new uint2((uint)i, 47u)) % 180);
                     }
                 }
-                OpenPast();Refresh();
-                ReviewZones();
+                OpenPast();MidnightProbe.Mark("pastInit");
+                if(!attachFirst)OpenCensus();
                 if (state == null) State.MonthStartPopulation = Stats.Population;
             }
             catch
@@ -192,6 +197,11 @@ namespace Haven
                 Dispose();
                 throw;
             }
+        }
+
+        internal void OpenCensus(){
+            Refresh();
+            ReviewZones();MidnightProbe.Mark("zoneReview");
         }
 
         // Imported utility mains are a fixed asset inherited at the start, not
@@ -240,6 +250,7 @@ namespace Haven
         bool dayQueued,parcelPhase;
         Task<bool> moves;
         Task accounts;
+        long accountsTicks,visitTicks;
         System.Collections.Generic.IEnumerator<JobHandle> weeklyReview;
         int publishedTiles=-1;
         Action prepareStreet;
@@ -342,7 +353,7 @@ namespace Haven
         }
 
         internal bool PollDay(){
-            if(!dayQueued||lodgingPass!=null)return true;
+            if(!dayQueued||publicationPass!=null)return true;
             if(weeklyReview!=null){
                 if(weeklyReview.Current.IsCompleted)StartMoves(false);
                 return false;
@@ -376,8 +387,12 @@ namespace Haven
             BeginPublication(queuedDay.Day,queuedDay.Advanced);
             publishedTiles=-1;
             accounts=Task.Run(()=>{
+                long start=System.Diagnostics.Stopwatch.GetTimestamp();
                 Book.Daily(queuedDay.Day,queuedDay.Advanced,true);
+                long settled=System.Diagnostics.Stopwatch.GetTimestamp();
                 prepareStreet?.Invoke();
+                accountsTicks=settled-start;
+                visitTicks=System.Diagnostics.Stopwatch.GetTimestamp()-settled;
             });
             return false;
         }
@@ -389,31 +404,48 @@ namespace Haven
             JobHandle.ScheduleBatchedJobs();
         }
 
-        System.Collections.Generic.IEnumerator<int> lodgingPass;
+        // Passive replay can yield between publication steps. A synchronous
+        // join (input, save or shutdown) drains the same iterator exactly once.
+        System.Collections.Generic.IEnumerator<int> publicationPass;
+        System.Collections.Generic.IEnumerator<int> PublishSlices(int day,bool advance){
+            PublishHomes();
+            dayQueued=false;
+            Book.PublishDaily(day,advance);MidnightProbe.Mark("books");
+            dayQueued=true;
+            yield return 0;
+
+            dayQueued=false;
+            PublishWorkforce(day,advance);MidnightProbe.Mark("workforce");
+            dayQueued=true;
+            yield return 0;
+
+            dayQueued=false;
+            SettleServices(day,advance);
+            dayQueued=true;
+            yield return 0;
+
+            if(State.evacuees?.Length>0){
+                using var lodging=LodgingPass(advance);
+                while(lodging.MoveNext())yield return lodging.Current;
+            }
+            dayQueued=false;
+            ClosePublication(day,advance);
+        }
+
         internal bool FinishDay(bool slice=false)
         {
             if(!dayQueued)return true;
             if(weeklyReview!=null)StartMoves(true);
             if(moves!=null)FinishMoves();
-            if(lodgingPass!=null||accounts!=null){
-                if(lodgingPass==null){
+            if(publicationPass!=null||accounts!=null){
+                if(publicationPass==null){
                     accounts.GetAwaiter().GetResult();accounts=null;
                     MidnightProbe.Mark("accountsWait");
-                    PublishHomes();
-                    dayQueued=false;
-                    Book.PublishDaily(queuedDay.Day,queuedDay.Advanced);
-                    SettlePublication(queuedDay.Day,queuedDay.Advanced);
-                    if(State.evacuees?.Length>0){
-                        lodgingPass=LodgingPass(queuedDay.Advanced);
-                        dayQueued=true;
-                    }
+                    MidnightProbe.Worker(accountsTicks,visitTicks);
+                    publicationPass=PublishSlices(queuedDay.Day,queuedDay.Advanced);
                 }
-                if(lodgingPass!=null){
-                    while(lodgingPass.MoveNext())if(slice)return false;
-                    lodgingPass.Dispose();lodgingPass=null;
-                    dayQueued=false;
-                }
-                ClosePublication(queuedDay.Day,queuedDay.Advanced);
+                while(publicationPass.MoveNext())if(slice)return false;
+                publicationPass.Dispose();publicationPass=null;
             }else{
                 if(parcelPhase)StartRoutines();
                 // Input or shutdown during the copy must not settle twice.
@@ -485,7 +517,7 @@ namespace Haven
                 dayQueued=true;
                 return;
             }
-            FinishPopulation(work);
+            FinishPopulation(work);MidnightProbe.Mark("population");
             PublishDay(day, advance);
             ScheduleEvents(advance);
         }
@@ -557,7 +589,8 @@ namespace Haven
 
             BeginPublication(day,advance);
             Book.Daily(day,advance);MidnightProbe.Mark("book");
-            SettlePublication(day,advance);
+            PublishWorkforce(day,advance);
+            SettleServices(day,advance);
             CheckLodging(advance);
             ClosePublication(day,advance);
         }
@@ -583,7 +616,7 @@ namespace Haven
             MidnightProbe.Mark("copy");
         }
 
-        void SettlePublication(int day,bool advance){
+        void PublishWorkforce(int day,bool advance){
             operating.AverageCommute=operating.CommuteMinutes/Math.Max(1,operating.Students+operating.Employed);
             operating.Scores=CityScores.Measure(operating,Market);
             // Apply a modest productivity adjustment to annual output only, once per snapshot.
@@ -596,6 +629,11 @@ namespace Haven
             {
                 State.Day = day;
                 PublishFirms(day);NotePatrons(day);
+            }
+        }
+
+        void SettleServices(int day,bool advance){
+            if(advance){
                 CloseServices(day);
                 int priorEvents=State.compact.disasters;
                 State.compact.Close(State,operating);

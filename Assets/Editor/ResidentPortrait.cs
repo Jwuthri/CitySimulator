@@ -29,8 +29,17 @@ static class ResidentPortrait
             float shoulder=.21f*Clamp01((.095f-Abs(v.y-origin.y*.87f))/.068f);
             return Max(shoe,outside*Max(cuff,shoulder));
         }
+        // Subdivide the visible hairline too, without smoothing a helmet or hat.
+        int style=Haven.Complexion.Hair(model);
+        float Scalp(Vector3 v){
+            if(style==0)return 0;
+            var q=v-origin;
+            float d=v.y-eye;
+            return .49f*SmoothStep(0,1,InverseLerp(.049f,.09f,d))*
+                Clamp01((.168f-Abs(q.x))/.035f)*Clamp01((q.z+.27f)/.037f);
+        }
         var refined=new bool[p.Count];
-        for(int i=0;i<p.Count;i++)refined[i]=Head(p[i])||Detail(p[i])>.045f;
+        for(int i=0;i<p.Count;i++)refined[i]=Head(p[i])||Detail(p[i])>.045f||Scalp(p[i])>0;
         int Mid(int a,int b){
             if(!refined[a]||!refined[b])return -1;
             if(a>b)(a,b)=(b,a);
@@ -70,7 +79,7 @@ static class ResidentPortrait
         for(int i=0;i<p.Count;i++){
             if(!weld.TryGetValue(p[i],out var g))weld[p[i]]=g=i;
             group[i]=g;
-            if(!Head(p[i])){amount[i]=Detail(p[i]);continue;}
+            if(!Head(p[i])){amount[i]=Max(Detail(p[i]),Scalp(p[i]));continue;}
             var v=p[i];
             float weight=Clamp01((.10f-Abs(v.y-eye))/.025f)*Clamp01((v.z-origin.z+.131f)/.044f);
             if(model==77){
@@ -83,15 +92,37 @@ static class ResidentPortrait
                 float cap=.063f+.017f*SmoothStep(0,1,InverseLerp(eye-.087f,eye-.026f,v.y));
                 float side=v.x-origin.x;
                 float ear=(v.z-origin.z+.124f)/.022f,tip=(v.y-eye+.024f)/.029f;
-                float edge=cap+.007f*Exp(-ear*ear-tip*tip);
+                float edge=cap-.003f*Exp(-ear*ear-tip*tip);
                 float curved=Min(Abs(side),edge-.012f)+.012f*(1-Exp(-Max(0,Abs(side)-edge+.012f)/.012f));
                 v.x=Lerp(v.x,origin.x+Sign(side)*curved,blend);
                 p[i]=v;
                 weight=Max(weight,blend);
             }
-            amount[i]=weight;
+            amount[i]=Max(weight,Scalp(v));
         }
         for(int pass=0;pass<6;pass++){
+            // Restore a shallow eyelid rim, cheekbones and lip volume after
+            // fairing. Use the fitted pupils and lip line rather than head
+            // bounds (which include hats). Recompute normals in the last pass.
+            if(pass==5){
+                float Bell(float x,float y)=>Exp(-x*x-y*y);
+                float lip=Haven.Complexion.Mouth(model);
+                for(int i=0;i<p.Count;i++){
+                    if(!Head(p[i]))continue;
+                    var q=(p[i]-origin)*1000;
+                    float x=Abs(q.x-(fit.x+fit.y)*.5f),y=q.y-fit.z;
+                    float front=SmoothStep(0,1,InverseLerp(-72,-32,q.z))*Clamp01((73-x)/15);
+                    if(front<=0)continue;
+                    float u=(x-(fit.x-fit.y)*.5f)/Max(fit.w,1);
+                    float depth=1.85f*Bell((x-39)/20,(y+23)/15);
+                    if(fit.w>0){
+                        depth+=1.2f*Bell(u,(y-11)/6)-1.1f*Bell(u*.83f,y/6);
+                        depth+=1.32f*Bell(u,(y-4+3*u*u)/3);
+                    }
+                    depth+=1.25f*Bell(x/18,(y+lip+4)/4)+.8f*Bell((x-5)/12,(y+lip-4)/3);
+                    p[i]+=Vector3.forward*(.001f*front*depth*amount[i]);
+                }
+            }
             System.Array.Clear(sum,0,sum.Length);
             if(pass==0)System.Array.Clear(degree,0,degree.Length);
             for(int j=0;j<faces.Count;j+=3){
@@ -124,18 +155,24 @@ static class ResidentPortrait
         // Add tapered locks at the outer silhouette. Follow the surface
         // tangent and copy the root's UV and joint. Opaque ribbons are
         // batched into the close head, with no sorted alpha or extra pass.
-        int style=Haven.Complexion.Hair(model);
         if(style!=0){
             int count=p.Count,locks=0;
             var random=new System.Random(107*model);
             float U()=>(float)random.NextDouble();
             var cells=new HashSet<Vector3Int>();
-            for(int i=0;i<count&&locks<104;i++){
+            // Pick across the entire surface, independent of triangle strips.
+            int[] order=new int[count];
+            for(int k=0;k<count;k++){
+                int j=random.Next(k+1);order[k]=order[j];order[j]=k;
+            }
+            for(int k=0;k<count&&locks<(style==2?162:114);k++){
+                int i=order[k];
                 var v=p[i]-origin;
                 float y=p[i].y-eye;
                 if(Abs(v.x)>.16f||v.z<-.247f||y>.169f)continue;
                 bool crown=y>.084f&&n[i].y>.21f;
-                bool side=style==2&&y>-.137f&&Abs(v.x)>.092f&&n[i].x*Sign(v.x)>.54f;
+                bool side=style==2&&y>-.139f&&y<.082f&&Abs(v.x)>.082f&&
+                    n[i].x*Sign(v.x)>.48f&&v.z<-.041f&&joints[i].x<=4;
                 if(!crown&&!side)continue;
                 if(!cells.Add(Vector3Int.FloorToInt(v*85)))continue;
                 Vector3 along=side?new Vector3(.12f*Sin(v.y*65),-1,.17f):
@@ -143,12 +180,13 @@ static class ResidentPortrait
                 var axis=Vector3.ProjectOnPlane(along,n[i]).normalized;
                 if(axis.sqrMagnitude<.9f)continue;
                 var transverse=Vector3.Cross(axis,n[i]);
-                float length=(side?.029f:.013f)*(.67f+U()*.77f);
-                float spread=.00032f+U()*.00073f,rise=.00089f+.00193f*U();
+                float length=(side?.041f:.019f)*(.72f+U()*.61f);
+                float spread=.00047f+U()*.00095f,rise=.0011f+.0019f*U();
+                float bend=length*(U()-.5f)*.42f;
                 int start=p.Count;
                 void Tip(float t,float w,float h){
-                    p.Add(p[i]+length*t*axis+transverse*(spread*w)+n[i]*h);
-                    n.Add(n[i]);uv.Add(uv[i]);joints.Add(joints[i]);
+                    p.Add(p[i]+length*t*axis+transverse*(spread*w+bend*t*t)+n[i]*h);
+                    n.Add((n[i]+transverse*(w*.32f)+axis*(t*.25f)).normalized);uv.Add(uv[i]);joints.Add(joints[i]);
                 }
                 Tip(0,-1,-.001f);Tip(0,1,-.001f);
                 Tip(.45f,-.62f,rise);Tip(.45f,.62f,rise);

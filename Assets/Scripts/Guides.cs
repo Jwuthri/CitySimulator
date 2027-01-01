@@ -186,7 +186,7 @@ namespace Haven
             // Stagger rechecks so a queue does not divert the entire city at once.
             // Existing journeys own their geometry until their next trip.
             int window=bike||walk?0:FloorToInt((localTime*3600+key%30)/30);
-            int restrictions=bike||walk?0:traffic?.Conditions.Restrictions??0;
+            int restrictions=bike||walk?traffic?.Conditions.WalkRestrictions??0:traffic?.Conditions.Restrictions??0;
             if(pair.restrictions==restrictions&&pair.revision==FastRouteRevision && pair.a==a && pair.b==b&&pair.window==window)return pair.cells;
             roadScratch.Clear();
             roadScratch.Add(a);
@@ -272,7 +272,7 @@ namespace Haven
         bool RoadLeg(List<Vector3> path,int source,int target,bool car,bool ridingBike=false,IReadOnlyList<int> ordered=null)
         {
             if(ordered==null&&buses.measured!=null && source!=target && (uint)source<Count && (uint)target<Count
-                && tiles[source].mapped && tiles[target].mapped && buses.MeasuredJourney(source,target,!car,path,car&&!ridingBike?traffic?.Conditions:null))return true;
+                && tiles[source].mapped && tiles[target].mapped && buses.MeasuredJourney(source,target,!car,path,ridingBike?null:traffic?.Conditions))return true;
             IReadOnlyList<int> cells=ordered!=null?ordered:DailyRoads(source,target,ridingBike,!car);
             if(ordered==null&&car&&!ridingBike&&view!=null&&view.spans.Count!=0&&cells!=null&&cells.Count>11){
                 cells=new List<int>(cells);

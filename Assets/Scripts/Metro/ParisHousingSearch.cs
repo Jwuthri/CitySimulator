@@ -32,6 +32,12 @@ namespace Haven
             internal MoveRound(MoveRound today){
                 used=today.used;beds=today.beds;leases=today.leases;settlementDay=today.settlementDay;seen=new();viewed=new();
             }
+            // Only the promises belong to the whole week. Each speculative
+            // search owns its lists until the batch has been committed.
+            internal void ResetSearch(){
+                seen.Clear();viewed.Clear();trips.Clear();seats.Clear();
+                wanted=0;bid=0;
+            }
         }
         struct EarlySearch{internal bool ok;internal MoveChoice offer;internal MoveRound view;}
         bool Vacant(MoveRound round,Listing v,int size,int units)=>BedsLeft(round,v)>=size&&Open(round,v,units);
@@ -284,6 +290,11 @@ namespace Haven
             // so the landlord looks at the rent alone, as at a renewal.
             bool relief=voluntary&&whole&&!buy&&(leaving||Strained(h));
             if(relief)affordable=Max(affordable,budget.NetIncome*45/100+(sim.State.HousingAid&&budget.NetIncome<5000?450:0));
+            // Even with help, a routine renter must save a tenth or pay at
+            // most a fifth of income for a better place. Skip entire areas
+            // before routing the family when neither outcome is possible.
+            if(voluntary&&!buy&&!leaving&&!h.Homeless)
+                affordable=Min(affordable,Max(h.Housing*9/10,budget.NetIncome/5));
             int best=int.MaxValue,lost=int.MaxValue,compared=0,neighbourhoods=0;
             // What the family has around its home today.
             int around=voluntary?PlaceValue(Setting(from,out _,out _)):0;

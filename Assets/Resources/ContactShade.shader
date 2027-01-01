@@ -9,11 +9,12 @@ SubShader {
   #pragma vertex vert
   #pragma fragment frag
   #include "UnityCG.cginc"
+   #include "LiveRelief.cginc"
   struct app {float4 vertex:POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID};
   struct vary {float4 pos:SV_POSITION;float2 local:TEXCOORD0; half vehicle:TEXCOORD1;};
   vary vert(app v){
     UNITY_SETUP_INSTANCE_ID(v);
-    vary o;o.pos=UnityObjectToClipPos(v.vertex);o.local=v.vertex.xz;
+    vary o;o.pos=liveClip(mul(unity_ObjectToWorld,v.vertex).xyz);o.local=v.vertex.xz;
     float3 width=unity_ObjectToWorld._m00_m10_m20;
     o.vehicle=smoothstep(.55,1.05,dot(width,width));return o;
   }

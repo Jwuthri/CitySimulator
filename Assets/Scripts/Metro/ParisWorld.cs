@@ -112,6 +112,7 @@ namespace Haven
                     }else if(lod==3)MappedArt.Distant(geo,f,5);
                     else MappedArt.Draw(geo,f,5);
                 }
+                if(lod==1)source.drainage?.Street(geo,c.cell);
             }finally{MappedArt.workerRegion=null;}
             return new Survey{features=features,geometry=geo,lod=lod,version=version};
         }

@@ -34,6 +34,7 @@ namespace Haven
         }
         bool UsesShelf=>Zoned((Kind)tool)||Catalog.ServiceSite((Kind)tool)||tool==12&&placeDepot;
         void Picker(){
+            if(returnBlockSite!=null){BlockSiteToolbar();return;}
             if(reviewingRow){RowSheet();return;}
             if(FollowRoad&&anchor>=0&&frontage.Count>0)DrawBendPoints();
             if(pathMode&&tool==5){PathPalette();return;}

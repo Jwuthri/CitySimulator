@@ -77,6 +77,30 @@ come from RTE éCO2mix via ODRÉ, Licence Ouverte v2.0 (Etalab).
 The game displays the observation time and queries the series hourly.
 https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-tr/
 
+ParisUtilities.bin · December 2026. Adapted network database under ODbL 1.0.
+Reprojection, simplification, demand allocation and estimated routing by
+Tools/Maps/paris_utilities.py. All branch flows and directions are simulated.
+Indicative geometry for gameplay only.
+© OpenStreetMap contributors, via Geofabrik, Île-de-France
+https://download.geofabrik.de/europe/france/ile-de-france.html
+https://opendatacommons.org/licenses/odbl/1-0/
+Enedis · Licence Ouverte 2.0 · Paris distribution and 2025 consumption
+https://opendata.enedis.fr/datasets/reseau-souterrain-bt
+https://opendata.enedis.fr/datasets/reseau-souterrain-hta
+https://opendata.enedis.fr/datasets/poste-electrique
+https://opendata.enedis.fr/datasets/consommation-annuelle-residentielle-par-adresse
+https://opendata.enedis.fr/datasets/consommation-annuelle-entreprise-par-adresse
+https://opendata.enedis.fr/datasets/consommation-electrique-par-secteur-dactivite-iris
+Base Adresse Nationale · Paris · Licence Ouverte 2.0
+https://adresse.data.gouv.fr/
+RTE via ODRÉ · 2025 consolidated regional consumption · Licence Ouverte 2.0
+https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-cons-def/
+Apur / Eau de Paris · 2024 Paris drinking-water consumption
+https://www.apur.org/fr/climat-environnement/sol-eau/consommation-eau-potable-paris
+Eau de Paris · five principal reservoirs and Ceinture intérieure corridor
+https://www.eaudeparis.fr/des-reservoirs-pour-stocker-leau
+https://www.eaudeparis.fr/actualit%C3%A9s/avec-la-ceinture-interieure-eau-de-paris-securise-lalimentation-en-eau-potable-de-la
+
 ParisCounts.bin is a separate machine-readable derivative of the Ville de
 Paris permanent road counts, 7–13 December 2026. Retrieved in December
 2026 and distributed under the Open Database License (ODbL) 1.0. The
@@ -292,3 +316,78 @@ Greater London Authority · Cultural Infrastructure Map · https://data.london.g
 MLIT Japan · Tokyo Station indoor maps processed via https://github.com/shiwaku/mlit-tokyo-indoor-3dmap-on-maplibre
 Generalitat de Catalunya · beach status · https://analisi.transparenciacatalunya.cat/d/4baz-cjv2
 Dubai Land Department projects via DataDubai · https://github.com/datadubai/dubai-real-estate-dld
+
+LIVE CITIES   /   DRAINAGE   ·   Snapshot retrieved 31 December 2026
+Drainage5–10 and 12 are filtered extracts projected into local city coordinates.
+Every record has a source code. The source geometries may overlap and coverage
+is partial. Street hardware is illustrative. No operator flow or depth data.
+
+0  © OpenStreetMap contributors, via Overpass, ODbL 1.0 (see above).
+   https://www.openstreetmap.org/copyright
+1  Département des Hauts-de-Seine, Collecteurs du réseau départemental
+   d'assainissement, Licence Ouverte (Etalab). UN, EU and EP collectors.
+   https://opendata.hauts-de-seine.fr/explore/dataset/collecteurs-du-reseau-departemental-dassainissement/
+2  San Francisco Public Utilities Commission, Wastewater Enterprise,
+   Stormwater inlets, drains and catch basins, DataSF.
+   https://data.sf.gov/d/jtgq-b7c5
+3  New York City Department of Environmental Protection, NYCDEP Citywide
+   Catch Basins, NYC Open Data. https://data.cityofnewyork.us/d/2w2g-fk3i
+4  Waternet / Gemeente Amsterdam, Waternet rioolnetwerk, CC BY.
+   In-service lines, sewer manholes and gullies, via Amsterdam WFS.
+   https://data.amsterdam.nl/catalogus/85
+   https://api.data.amsterdam.nl/v1/wfs/leidingeninfrastructuur/
+
+Rainfall replays
+----------------
+StormRain.json contains three-hour excerpts in millimetres for simulated
+runoff. The following sources supplied rainfall only. Routing, capacity,
+overflow and street depth estimates are Tidehaven calculations.
+
+Paris, 10 May 2026, Météo-France, Données climatologiques de base
+à 6 minutes, département 75, Licence Ouverte 2.0. Four gauges, QRR 9.
+https://www.data.gouv.fr/datasets/donnees-climatologiques-de-base-6-minutes
+
+San Francisco (72494), New York (72503), London (03772) and Amsterdam
+(06240), hourly station precipitation, 2025. Via Meteostat, CC BY 4.0.
+https://data.meteostat.net/hourly/2025/
+https://dev.meteostat.net/license
+https://creativecommons.org/licenses/by/4.0/
+
+Tokyo, 11 September 2025, hourly precipitation, Japan Meteorological
+Agency, station 47662. Extracted from the historical weather tables.
+https://www.data.jma.go.jp/stats/etrn/view/hourly_s1.php?prec_no=44&block_no=47662&year=2025&month=9&day=11&view=
+
+Barcelona, 21 September 2025, Servei Meteorològic de Catalunya,
+XEMA, Observatori Fabra (D5), precipitation every 30 minutes.
+https://analisi.transparenciacatalunya.cat/d/nzvn-apee
+
+Live station precipitation · latest observed interval in millimetres
+DWD Open Data, surface observations, Paris-Orly (07149), London Heathrow
+(03772) and Amsterdam Schiphol (06240), hourly precipitation.
+https://opendata.dwd.de/weather/weather_reports/poi/
+Iowa Environmental Mesonet, Iowa State University. ASOS SFO and NYC.
+Hourly p01i converted from inches, traces add no measurable depth.
+https://mesonet.agron.iastate.edu/request/download.phtml
+Japan Meteorological Agency, AMeDAS Tokyo (44132), ten-minute precipitation.
+https://www.jma.go.jp/bosai/amedas/
+Servei Meteorològic de Catalunya, XEMA D5, variable 35, half-hourly.
+https://analisi.transparenciacatalunya.cat/d/nzvn-apee
+Citywide application, time distribution and flood simulation by Tidehaven.
+
+Place Vendôme, east block · architectural references via Panoramax
+Immergis pour la Ville de Paris (June, July and November 2024) and
+nitot (September 2023), Licence Ouverte / Open Licence 2.0.
+https://alliance.numerique.gouv.fr/licence-ouverte-open-licence/
+https://api.panoramax.xyz/api/collections/dd8a28ba-5719-4737-a190-ed5267f1379f
+https://api.panoramax.xyz/api/collections/6ae00fbf-4ae2-4c90-8455-eee6a8f868d1
+https://api.panoramax.xyz/api/collections/905d4ab0-0ab6-4753-a666-190b8d130dd8
+https://api.panoramax.xyz/api/collections/3f83c3f9-b1e8-47e7-abc3-dc6423bf967b
+https://api.panoramax.xyz/api/collections/da1fc442-983f-44b4-99ad-1a3679240fa0
+Reconstructed geometry, estimated heights and shop layouts. No street
+photographs are embedded in the block.
+
+Place Vendôme · south, west and north façades
+Window measurements derived from five Panoramax panoramas by nitot,
+15 September 2023, Licence Ouverte / Open Licence 2.0.
+https://api.panoramax.xyz/api/collections/da1fc442-983f-44b4-99ad-1a3679240fa0
+https://alliance.numerique.gouv.fr/licence-ouverte-open-licence/

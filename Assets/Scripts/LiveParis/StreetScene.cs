@@ -182,7 +182,7 @@ namespace Haven
             }
         }
         internal void Draw(Camera cam,StreetModels models,Material material,Vector3 center,float range,DateTimeOffset t,
-            Tile[] tiles,CityPulse pulse,ParisTransit transit,bool walkers,CleaningBook cleaning){
+            Tile[] tiles,CityPulse pulse,ParisTransit transit,bool walkers,CleaningBook cleaning,SnowPrints prints=null,bool plough=false){
             species=null;
             var d=pulse.atlas?.life;
             tables=flock=vehicles=passengers=0;
@@ -217,13 +217,14 @@ namespace Haven
                 float now=(float)t.TimeOfDay.TotalSeconds;
                 for(int j=0;j<cleaning.CountRuns;j++){
                     var run=cleaning.Route(j);
-                    if(run.edges.Count==0||now<run.start||now>=run.end)continue;
-                    int step=run.Step((int)now),edge=run.edges[step];
+                    float at=run.RouteTime(now,plough);
+                    if(run.edges.Count==0||at<run.start||at>=run.end)continue;
+                    int step=run.Step((int)at),edge=run.edges[step];
                     ref var span=ref map.spans[edge>>1];
                     if((span.origin-center).sqrMagnitude>220*220)continue;
                     int prev=step==0?-1:run.edges[step-1],next=step+1==run.edges.Count?-1:run.edges[step+1];
                     if(!d.Permitted(edge,prev))continue;
-                    map.Sample(prev,edge,next,span.length*((now-run.start)/CleaningBook.Seconds-step),false,0,out var point,out var dir);
+                    map.Sample(prev,edge,next,span.length*((at-run.start)/CleaningBook.Seconds-step),false,0,out var point,out var dir);
                     Show(Sweeper,point,dir);
                 }
             }
@@ -278,6 +279,7 @@ namespace Haven
                     Vector4 brush=default;
                     for(int j=0;j<counts[id];j++){
                         var m=batches[id][j];
+                        prints?.Trace(-710000000-j,m.GetColumn(3),m.GetColumn(2),false,false,plough);
                         float distance=(cam.transform.position-new Vector3(m.m03,m.m13,m.m23)).sqrMagnitude;
                         if(distance>=nearest)continue;
                         nearest=distance;
@@ -285,6 +287,11 @@ namespace Haven
                     }
                     Shader.SetGlobalInteger("_SweepCount",nearest<82*82?1:0);
                     if(nearest<82*82)Shader.SetGlobalVector("_SweepPose",brush);
+                    if(plough){
+                        if(!mesh[id]){var blade=new Geo();SnowPrints.Blade(blade);mesh[id]=blade.Bake();}
+                        if(SystemInfo.supportsInstancing&&material.enableInstancing)Graphics.RenderMeshInstanced(draw,mesh[id],0,batches[id],counts[id]);
+                        else for(int j=0;j<counts[id];j++)Graphics.DrawMesh(mesh[id],batches[id][j],material,0,cam);
+                    }
                     models.FleetBatch(draw,ImportedFleet.Count+2,batches[id],counts[id],brushMotion);
                     continue;
                 }

@@ -73,6 +73,9 @@ namespace Haven
         // Two minutes each way cost one percent of pay in time and fares, so
         // a level is a trip in minutes to the best possible job. Low is good.
         internal static int Level(int minutes,int bonus)=>minutes+2*(TopBonus-bonus);
+        // At equal travel-adjusted pay, offer the post first to the group
+        // with no alternative. Leave the daily rotation as the final tie break.
+        internal static int Priority(int level,int choices)=>2*level+(choices>1?1:0);
         internal static int Limit(int reserve)=>2*(100-reserve+TopBonus);
     }
 
@@ -270,7 +273,8 @@ namespace Haven
         // first. A pair is judged once for everyone in it, by pay, skills and
         // travel time. Posts and people are whole numbers all the way, and no
         // acceptable post stays open while someone who would take it is idle.
-        void MatchZones(){
+        void MatchZones(out NativeHashSet<int> stranded){
+            stranded=new NativeHashSet<int>(16,Allocator.Temp);
             int pending=0;
             for(int i=Next(0,Population,RetainJob.Applicant);i>=0;i=Next(i+1,Population,RetainJob.Applicant))Pending[pending++]=i;
             if(pending==0)return;
@@ -280,7 +284,8 @@ namespace Haven
             var pools=new NativeList<PostPool>(256,Allocator.Temp);
             var rows=new NativeList<int3>(1024,Allocator.Temp);
             var order=new NativeList<int3>(1024,Allocator.Temp);
-            var starts=new NativeArray<int>(LaborRules.Levels+1,Allocator.Temp);
+            var shortlist=new NativeList<int3>(Shortlist,Allocator.Temp);
+            var starts=new NativeArray<int>(2*LaborRules.Levels+1,Allocator.Temp);
             var shares=Shares(blocks);
             // Rotate daily so that no neighborhood always chooses first.
             int first=(int)(math.hash(new uint2((uint)Day,611u))%(uint)blocks.Length);
@@ -293,7 +298,7 @@ namespace Haven
                     rows.Clear();
                     for(int n=0;n<blocks.Length;n++){
                         int b=first+n;if(b>=blocks.Length)b-=blocks.Length;
-                        if(blocks[b].Left>0)Rank(b,ref blocks,pools,zonePools,starts,ref order,ref rows);
+                        if(blocks[b].Left>0)Rank(b,ref blocks,pools,zonePools,starts,ref order,ref rows,ref shortlist);
                     }
                     Sort(rows,starts,ref order);
                     for(int n=0;n<order.Length;n++)Fill(order[n].y,order[n].z,ref blocks,ref pools,posts,seekers);
@@ -301,7 +306,7 @@ namespace Haven
                     for(int b=0;b<blocks.Length;b++)again|=blocks[b].Left>0&&blocks[b].More;
                 }
             }
-            Unplaced(blocks,pools,seekers);
+            Unplaced(blocks,pools,seekers,stranded);
         }
 
         // For each network, the crew and seekers there are for the posts of
@@ -417,10 +422,10 @@ namespace Haven
 
         // Shortlist the best open posts that are worth the trip.
         void Rank(int b,ref NativeList<SeekerBlock> blocks,in NativeList<PostPool> pools,NativeArray<int> zonePools,
-            NativeArray<int> starts,ref NativeList<int3> found,ref NativeList<int3> rows){
+            NativeArray<int> starts,ref NativeList<int3> found,ref NativeList<int3> rows,ref NativeList<int3> row){
             var block=blocks[b];
             int limit=LaborRules.Limit(block.Reserve);
-            var row=new NativeList<int3>(Shortlist,Allocator.Temp);
+            row.Clear();
             for(int z=0;z<zonePools.Length;z++){
                 int minutes=zonePools[z]==0?0:Skim[block.Zone*Zones.Length+z];
                 if(minutes==0||minutes>limit)continue;
@@ -433,9 +438,14 @@ namespace Haven
             }
             block.More=row.Length>Shortlist;
             blocks[b]=block;
-            Sort(row,starts,ref found);
-            for(int k=0;k<math.min(Shortlist,found.Length);k++)rows.Add(found[k]);
-            row.Dispose();
+            // Only sort locally to truncate an oversized list. The global
+            // stable sort already orders all the smaller lists.
+            if(block.More)Sort(row,starts,ref found);
+            for(int k=0;k<math.min(Shortlist,row.Length);k++){
+                var item=block.More?found[k]:row[k];
+                item.x=LaborRules.Priority(item.x,row.Length);
+                rows.Add(item);
+            }
         }
 
         // Stable counting sort by level.
@@ -483,10 +493,24 @@ namespace Haven
             return best;
         }
 
+        // Zero means no route or no advertised opening. Cache the closest
+        // recruiting zone once per home zone for this round of browsing.
+        internal static int NearbyZone(int home,NativeArray<int> advertised,NativeArray<ushort> minutes){
+            int best=-1,shortest=int.MaxValue;
+            for(int z=0;z<advertised.Length;z++){
+                if(advertised[z]==0)continue;
+                int trip=minutes[home*advertised.Length+z];
+                if(trip>0&&trip<shortest){best=z;shortest=trip;}
+            }
+            return best;
+        }
+
         // A few people in work compare a handful of the posts that are left.
-        void ChangeJobs(){
+        void ChangeJobs(NativeHashSet<int> stranded){
             int first=Next(0,Population,RetainJob.Browser);
             if(first<0)return;
+            var advertised=new NativeArray<int>(Zones.Length,Allocator.Temp);
+            var nearest=new NativeArray<int>(Zones.Length,Allocator.Temp);
             for(int j=0;j<Counters[4];j++){
                 int lot=Buildings[j];
                 var t=Map[lot];
@@ -494,7 +518,14 @@ namespace Haven
                 Kind trade=Catalog.Mixed(t)?Kind.Shops:t.kind;
                 if(!Recruiting(lot,trade,out int raise))continue;
                 var net=Networks[t.group];
-                Employers[net.EmployerStart+net.EmployerCount++]=JobChoice.Pack(lot,trade,raise);
+                int slot=net.EmployerStart+net.EmployerCount++;
+                Employers[slot]=JobChoice.Pack(lot,trade,raise);
+                int z=ZoneOf[lot]-1;
+                if(z>=0&&stranded.Contains(t.group)){
+                    int previous=advertised[z]-1;
+                    if(previous<0||math.hash(new int2(lot,Day))<math.hash(new int2(JobChoice.Lot(Employers[previous]),Day)))
+                        advertised[z]=slot+1;
+                }
                 Networks[t.group]=net;
             }
             var plans=Plans.AsSpan();
@@ -505,6 +536,23 @@ namespace Haven
                 var net=Networks[group];
                 if(net.EmployerCount==0)continue;
                 int best=BestOffer(c,group,net,(uint)Day,old,out int cost,out int blocks);
+                // In a large market a citywide sample rarely includes a
+                // nearby job. Compare one local lead on the same terms.
+                int home=ZoneOf[c.Home]-1;
+                if(net.EmployerCount>8&&home>=0&&stranded.Contains(group)){
+                    if(nearest[home]==0)nearest[home]=NearbyZone(home,advertised,Skim)+2;
+                    int z=nearest[home]-2,slot=z<0?-1:advertised[z]-1;
+                    // Engage swaps a filled slot with the last offer. Ignore
+                    // a stale lead or one that now belongs to another zone.
+                    if(slot>=net.EmployerStart&&slot<net.EmployerStart+net.EmployerCount){
+                        int offer=Employers[slot],lot=JobChoice.Lot(offer);
+                        if(lot!=old&&ZoneOf[lot]==z+1){
+                            int distance=Journey.Distance(c.Home,lot,Size,Sites,Route);
+                            int value=JobChoice.Cost(c,lot,JobChoice.Trade(offer),JobChoice.Raise(offer),distance);
+                            if(value<cost){best=slot;cost=value;blocks=distance;}
+                        }
+                    }
+                }
                 if(best<0)continue;
                 var place=Map[old];
                 Kind trade=Catalog.Mixed(place)?Kind.Shops:place.kind;
@@ -537,13 +585,14 @@ namespace Haven
 
         // Posts stayed open and none was worth the trip. These people look again
         // tomorrow. Remembering that keeps a reloaded day identical.
-        void Unplaced(in NativeList<SeekerBlock> blocks,in NativeList<PostPool> pools,NativeArray<int> seekers){
+        void Unplaced(in NativeList<SeekerBlock> blocks,in NativeList<PostPool> pools,NativeArray<int> seekers,NativeHashSet<int> stranded){
             var open=new NativeHashMap<int,int>(16,Allocator.Temp);
             for(int k=0;k<pools.Length;k++)if(pools[k].Posts>0)open[Zones[pools[k].Zone].Group]=1;
             var plans=Plans.AsSpan();
             for(int b=0;b<blocks.Length;b++){
                 var block=blocks[b];
                 if(block.Left==0||!open.ContainsKey(Zones[block.Zone].Group))continue;
+                stranded.Add(Zones[block.Zone].Group);
                 for(int n=0;n<block.Count;n++){
                     ref var c=ref plans[seekers[block.First+n]];
                     if(c.Work<0)c.Career.Looked=Day+1;

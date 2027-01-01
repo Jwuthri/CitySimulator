@@ -439,7 +439,14 @@ namespace Haven
                             BowWindow(a+direction*x,direction,normal,bottom,top,half,trim,pane,renovation);
                             continue;
                         }
-                        Strip(x-.035f,x+.035f,bottom,top,.04f,Stone);
+                        bool tiltWindow=neighbourhood&&street&&e.front&&!glass&&!door&&
+                            f>0&&f<=4&&renovation>=3&&curvedFloors==0&&accentCourse!=2&&
+                            half>=.56f&&top-bottom>1.1f&&l>.24f&&r<length-.24f&&
+                            Pick(6141+i*47+f*193,6)==0&&
+                            (!shape.hasBalcony||Vector2.Distance(shape.balcony,a+direction*x)>half+1.67f);
+                        if(tiltWindow)
+                            TiltWindow(a+direction*x,direction,normal,bottom,top,half,trim,pane,i+f);
+                        else Strip(x-.035f,x+.035f,bottom,top,.04f,Stone);
                         Strip(l,r,top-.48f,top-.42f,.043f,trim);
                         if(automatic&&street&&f>0&&f<10&&l>.17f&&r<length-.17f){
                             // Projecting fins and deep hoods cast real shadows

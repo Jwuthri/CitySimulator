@@ -131,7 +131,7 @@ def compile_city(i,folder):
     from street_extract import extras
     public=list(extras(i,ways,items,schedule))
     print('public',i,len(public),flush=True)
-    return gzip.compress(b'LIF3'+b''.join(struct.pack('<i',len(g))+b''.join(g) for g in (roads,turns,spots,shops,changed,public)),compresslevel=3)
+    return gzip.compress(b'LIF4'+b''.join(struct.pack('<i',len(g))+b''.join(g) for g in (roads,turns,spots,shops,changed,public)),compresslevel=3)
 
 def update(i,folder,seed):
     import city_profiles
@@ -176,7 +176,7 @@ def update(i,folder,seed):
         legacy=False
         if key=='Life' and path.exists():
             try:
-                with gzip.open(path) as life:legacy=life.read(4)!=b'LIF3'
+                with gzip.open(path) as life:legacy=life.read(4)!=b'LIF4'
             except (OSError,EOFError):legacy=True
         if not legacy and installed.exists() and time.time()-installed.stat().st_mtime<days*86400:continue
         retry=folder/(key+'.attempt')
