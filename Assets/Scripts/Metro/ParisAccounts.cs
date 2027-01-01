@@ -106,7 +106,7 @@ namespace Haven
                     priorQuotes.TryGetValue(a.key,out var old);
                     var q=old;
                     q.MarketPressure=Pressure(a.key);
-                    int zone=MarketZone(a.key);q.Frozen=sim.Frozen(zone,day);q.Support=sim.Supported(zone,day);
+                    int zone=MarketZone(a.key);q.Frozen=sim.Frozen(zone,day);q.Support=sim.Supported(zone,day);q.Rising=sim.Rising(zone,day);
                     int form=tile.design*8+tile.income;
                     if(!advance||settle||q.Anchor<=0||q.Form!=form){
                         var site=LocalValue(j,ref tile);

@@ -363,6 +363,8 @@ namespace Haven
         internal int UnrestAt(int lot)=>marked?unrest[lot]:0;
         internal bool Frozen(int zone,int day)=>Life(zone).freeze>day;
         internal bool Supported(int zone,int day)=>Life(zone).support>day;
+        // From the day after the review, so that a save on that day agrees.
+        internal bool Rising(int zone,int day)=>Life(zone) is {stage:NeighborhoodStage.Gentrifying} life&&life.since<day;
         // Writes the state above into the arrays that the day's jobs read, and
         // returns a key that changes with it.
         int Mark(int day){
@@ -372,7 +374,7 @@ namespace Haven
             var cost=new byte[lives?.Length??0];
             for(int z=0;z<cost.Length;z++){
                 if(ProtestIn(z,out var p))cost[z]=(byte)(p.answer>ProtestAnswer.None&&p.answer<ProtestAnswer.Refuse?0:Clamp((p.answer==ProtestAnswer.Refuse?8:3)+Turnout(p),4,20));
-                any|=cost[z]>0||lives[z].freeze>day||lives[z].support>day;
+                any|=cost[z]>0||lives[z].freeze>day||lives[z].support>day||Rising(z,day);
                 key=key*31+cost[z];
             }
             if(!any&&!marked)return key;
@@ -382,7 +384,7 @@ namespace Haven
                 if((uint)z>=cost.Length)continue;
                 unrest[lot]=cost[z];
                 if(map[lot].kind!=Kind.Homes||!propertyQuotes.IsCreated)continue;
-                var q=propertyQuotes[lot];q.Frozen=lives[z].freeze>day;q.Support=lives[z].support>day;propertyQuotes[lot]=q;
+                var q=propertyQuotes[lot];q.Frozen=lives[z].freeze>day;q.Support=lives[z].support>day;q.Rising=Rising(z,day);propertyQuotes[lot]=q;
             }
             marked=any;
             return key;

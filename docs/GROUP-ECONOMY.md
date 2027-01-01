@@ -123,16 +123,19 @@ Families with money to spare move to better places. Landlords in dear
 neighborhoods pick tenants who earn four times the rent. The rent
 allowance also covers working tenants, so low incomes can stay: over two years
 47% of them leave the improved side of the test town and 51% the other side.
+In a neighborhood that is gentrifying, tenants in work get no allowance and
+landlords offer no early rent cut, so more of them are priced out. Six versions
+of the test town lost 14 to 21 households in a year.
 
 When anger is high, residents march. The player can answer:
 
 | Answer | What it does | Test town, one year |
 |---|---|---|
-| None | The crowd follows the rents | 3 households priced out, rent $893 |
-| Freeze rents | No increase and no new homes there for a year | 4 priced out, rent $776 |
-| Buy homes | Tenants at risk stay at a social rent | 20 of the 21 families in those homes stay, 19 without, $4.0m |
+| None | The crowd follows the rents | 14 households priced out, rent $892 |
+| Freeze rents | No increase and no new homes there for a year | 14 priced out, rent $776 |
+| Buy homes | Tenants at risk stay at a social rent | 12 priced out; 21 of the 23 families in those homes stay, 19 without, $4.4m |
 | Help with rent | The city pays more of the rent, nobody is evicted | Nobody priced out, $0.4m |
-| Refuse | Half more people march for six months, then nobody for a year | 3 priced out, lowest mood |
+| Refuse | Half more people march for six months, then nobody for a year | 14 priced out, lowest mood |
 
 A freeze helps rents and mood, but not the tenants already in trouble when it
 starts. The code is in `Gentrification.cs` and `NeighborhoodSheet.cs`.

@@ -94,7 +94,7 @@ namespace Haven
                 Check(results[a].size<none.size,a+" does not calm the crowd");
             Check(results[ProtestAnswer.Freeze].rent<none.rent,"A freeze does not hold rents");
             Check(results[ProtestAnswer.Homes].spent>none.spent&&results[ProtestAnswer.Support].spent>=none.spent,"Homes and support cost nothing");
-            // The rent allowance leaves few to price out, so bought homes show in who stays there.
+            Check(none.gone>=8,$"Gentrification prices out only {none.gone} households in a year");
             Check(results[ProtestAnswer.Support].gone<none.gone,"Support keeps nobody");
             Check(results[ProtestAnswer.Homes].stayed>none.stayed,"Bought homes keep nobody");
             Check(results[ProtestAnswer.Refuse].size>none.size&&results[ProtestAnswer.Refuse].mood<none.mood,"A refusal has no price");

@@ -232,6 +232,11 @@ namespace Haven
             Check(working.Homeless&&working.Arrears==0&&working.Savings==440,"arrears settled before deposit");
             HousingJob.SettleAccount(ref working,1600,false);
             Check(!working.Homeless&&working.Rent==740&&working.Savings==240,"working household regained lease");
+            var priced=new Household{Workers=1,Unit=1,Income=2400,Tax=200,Essentials=1800,Members=2};
+            HousingJob.SupportRent(ref priced,1600,true);
+            Check(priced.Benefit==0,"no allowance for workers in a gentrifying area");
+            priced.Workers=0;HousingJob.SupportRent(ref priced,1600,true);
+            Check(priced.Benefit>0,"allowance without work in a gentrifying area");
             var stable=new Household{Workers=1,Unit=1,Income=5000,Essentials=4800};
             HousingJob.SupportRent(ref stable,1600);
             Check(stable.Benefit==0,"allowance stops at income ceiling");
@@ -456,7 +461,8 @@ namespace Haven
             initializeHistory = first && !restored;
             restored = opening && !advance;
             if (restored) KeepForecast();
-            if (first) InitFinances(capacity);
+            // A loaded city needs its neighborhood marks before it budgets.
+            if (first) { InitFinances(capacity); Mark(day); }
             else EnsureBudgets(capacity);
             // Flats under contract follow from the listings alone, whether or not
             // anyone looked at the market. Read them before the accounts turn over.

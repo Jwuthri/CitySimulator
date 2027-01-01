@@ -56,6 +56,7 @@ namespace Haven
         internal int Start, Anchor, Baseline, Prior, Form;
         public int OpeningRent, RentGrowth, Displaced;
         internal bool Frozen, Support; // The city's answer to a rent protest.
+        internal bool Rising; // In a gentrifying neighborhood.
         public bool Gentrifying => RentGrowth >= 10 && OpeningRent>0 && Form%8<=2;
     }
 

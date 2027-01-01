@@ -298,13 +298,13 @@ namespace Haven
             }
             if(h.Credit==0)h.Credit=(byte)(58+math.hash(new uint2((uint)h.Id,337u))%28);
             if(h.Tenure==0)h.Rent=h.AgreedRent;
-            SupportRent(ref h,q.Rent);
+            SupportRent(ref h,q.Rent,q.Rising);
             int aid=HousingCosts(ref h);
             if(Settle && retained)
             {
                 // Offer a sustainable lease before sending an unpayable bill.
                 // Recompute aid on the actual contract before booking receipts.
-                if(TryPrevention(ref h,q.Rent))aid=HousingCosts(ref h);
+                if(!q.Rising&&TryPrevention(ref h,q.Rent))aid=HousingCosts(ref h);
                 int rent=h.Rent;
                 bool owner=h.Owner;
                 // Bill the expiring contract once. Publish the upcoming
@@ -518,8 +518,12 @@ namespace Haven
         // a lease: even temporary lodging pushed it further into arrears.
         // Budget a capped rent allowance through the existing benefits ledger.
         // Use the flat's quote so eviction and renewal cannot change eligibility.
-        internal static void SupportRent(ref Household h,int asking){
+        internal static void SupportRent(ref Household h,int asking,bool rising=false){
             if(h.Owner||h.Unit<=0||asking<=0)return;
+            // The allowance does not chase a gentrifying market for tenants in
+            // work, and landlords there offer no early cut. The player's answer
+            // to a protest decides who can stay.
+            if(rising&&h.Workers>0)return;
             // Taking a first job or drawing a pension used to remove all
             // lodging support. Taper the existing allowance with net income.
             // Keep the same budget before and after signing a new lease.

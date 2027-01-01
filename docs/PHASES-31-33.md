@@ -4,7 +4,7 @@ The [group economy](GROUP-ECONOMY.md) now supports a repeatable, rendered Eastba
 
 ## 31 · Housing and displacement
 
-- Getting a job or pension no longer removes the whole lodging allowance. The grant covers a shortfall after essentials and transport, up to 900, tapering to zero at 5,000 net income. The city books it as a benefit.
+- Getting a job or pension no longer removes the whole lodging allowance. The grant covers a shortfall after essentials and transport, up to 900, tapering to zero at 5,000 net income. In a gentrifying neighborhood it covers only households without work. The city books it as a benefit.
 - A deposit alone no longer implies a cash-poor tenant can afford a rent increase. After a first missed payment, a landlord can offer six months, then twelve if necessary. The household must be able to repay the arrears in full while paying at least 40% of asking rent and at most 45% of net income in rent.
 - Redevelopment displacements take priority, followed by households in temporary lodging. Bids respect the household budget. Voluntary movers skip districts outside their budget before computing routes.
 
