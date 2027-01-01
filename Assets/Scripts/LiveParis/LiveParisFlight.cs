@@ -295,6 +295,9 @@ namespace Haven
                 Debug.Log("Paris relief checks finished");
                 Application.Quit();yield break;
             }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-materialsQA")>=0){
+                yield return MaterialsFlight(s);yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-mappedWalkQA")>=0){
                 yield return null;
                 var district=s.pulse.atlas.life;

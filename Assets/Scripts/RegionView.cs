@@ -40,6 +40,7 @@ namespace Haven
             if(surfaces){
                 streetFinish=new Material(finish);
                 streetFinish.EnableKeyword("URBAN_SURFACES");
+                streetFinish.SetTexture("_Fabric",Resources.Load<Texture2DArray>("Eastbank/fabric"));
                 foreach(string key in new[]{"_Asphalt","_Aggregate","_Pavers","_Concrete","_Brick"})
                     streetFinish.SetTexture(key,surfaces.GetTexture(key));
             }

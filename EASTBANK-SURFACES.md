@@ -27,3 +27,12 @@ All five maps are unmodified 1K diffuse JPEGs from [Poly Haven](https://polyhave
 - [Concrete Pavement 02](https://polyhaven.com/a/concrete_pavement_02) covers sidewalks and paved lot aprons.
 - [Concrete Wall 004](https://polyhaven.com/a/concrete_wall_004) covers pale walls and curb tops.
 - [Red Brick 03](https://polyhaven.com/a/red_brick_03) covers selected warm façades.
+
+Mapped cities also use `fabric.jpg`, a sheet of four more Poly Haven CC0 scans packed by `Tools/fabric-sheet.py`. It evens out large stains and stores each scan around mid grey, so walls and roofs keep their own colors.
+
+- [Sandstone Blocks 08](https://polyhaven.com/a/sandstone_blocks_08) covers cut stone walls.
+- [Painted Plaster Wall](https://polyhaven.com/a/painted_plaster_wall) covers plaster walls.
+- [Roof Slates 03](https://polyhaven.com/a/roof_slates_03) covers slate roofs.
+- [Clay Roof Tiles 03](https://polyhaven.com/a/clay_roof_tiles_03) covers clay roofs.
+
+Zinc roofs are drawn in `AtlasGeometry.shader`. Where a building has no surveyed material, `MappedArt.cs` chooses one from its city, height and seed.

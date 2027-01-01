@@ -8,6 +8,7 @@ Shader "Haven/AtlasGeometry"
     _Concrete ("Concrete panels", 2D)="white"{}
     _Brick ("Brickwork", 2D)="white"{}
     _Facades ("Survey photos", 2DArray)=""{}
+    _Fabric ("Stone, plaster, slate and clay", 2DArray)=""{}
 }
     SubShader
     {
@@ -32,6 +33,13 @@ Shader "Haven/AtlasGeometry"
             #include "../../../Resources/StreetReflection.cginc"
             #include "../../../Resources/UrbanSurfaces.cginc"
             #include "../../../Resources/Ground.cginc"
+            UNITY_DECLARE_TEX2DARRAY(_Fabric);
+            // Scans sit around mid grey, so each keeps the building's own colour
+            // and fades to it in the distance. Tools/fabric-sheet.py packs them.
+            half3 fabric(float2 metres,float slice){
+                float2 size=slice<.5?float2(2.3,2.3):slice<1.5?float2(4,4):slice<2.5?float2(3,2.69):float2(2.6,2.6);
+                return UNITY_SAMPLE_TEX2DARRAY(_Fabric,float3(metres/size,slice)).rgb*2;
+            }
             #endif
 
             sampler2D _LiveHeat;
@@ -46,6 +54,7 @@ Shader "Haven/AtlasGeometry"
                 float3 tag:TEXCOORD3;
                 float lot:TEXCOORD4;
                 float2 wallMetres:TEXCOORD5;
+                float along:TEXCOORD6;
                 half4 tint:COLOR;
             };
             v2f vert(app v)
@@ -64,6 +73,12 @@ Shader "Haven/AtlasGeometry"
                 // normal multiplied by kilometre coordinates can skip bays.
                 float3 axis=UnityObjectToWorldNormal(v.normal);
                 o.wallMetres=float2(dot(o.wp.xz,float2(-axis.z,axis.x)),o.wp.y);
+                // Measure pitched roofs along the eave and up the slope.
+                float lean=length(axis.xz);
+                if(axis.y>.05)o.wallMetres=lean>.08?o.wallMetres/lean:o.wp.xz;
+                // Measured from the camera, so its pixel steps stay exact far
+                // from the map origin. Dormers count their bays with it.
+                o.along=dot(o.wp.xz-_WorldSpaceCameraPos.xz,float2(-axis.z,axis.x))/max(lean,.08);
                 float payload=floor(v.color.a*255+.5);
                 float code=floor(payload*.25);
                 float uv=payload-code*4;
@@ -135,6 +150,10 @@ Shader "Haven/AtlasGeometry"
                 return paint;
             }
 
+            // The lowest bit of green picks the second material of a family:
+            // plaster instead of cut stone, slate instead of zinc.
+            bool second(half green){ return frac(floor(green*255+.5)*.5)>.25; }
+
             void facade(float3 wp,half3 n,float2 meters,float2 uv,float style,
                         inout half3 paint,out half glazing,out half glow)
             {
@@ -187,7 +206,8 @@ Shader "Haven/AtlasGeometry"
                 half3 stone=paint;
                 #ifdef URBAN_SURFACES
                 // Keep surveyed bay widths and each city's wall palette.
-                if(style!=8 && style!=2){
+                if(style==1 || style==6)paint*=fabric(meters,second(paint.g)?1:0);
+                else if(style!=8 && style!=2){
                     bool brickStyle=(style==3 || style==4 || style==11);
                     half3 finish=urbanFinish(paint,wp,n,brickStyle?5:6);
                     if(brickStyle)finish*=paint*half3(1.42,1.98,2.19);
@@ -335,7 +355,21 @@ Shader "Haven/AtlasGeometry"
                 paint=lerp(paint,half3(.72,.862,.925),aerial*.063);
             }
 
-            half3 roof(float3 wp,half3 paint,float code)
+            // Standing seams run up the slope between lapped two-metre sheets.
+            half3 zinc(half3 paint,float2 m)
+            {
+                float2 q=m/float2(.65,2),px=max(fwidth(q),.0001);
+                half2 seen=1-smoothstep(.12,.5,px);
+                float x=frac(q.x)-.5;
+                #ifdef URBAN_SURFACES
+                half oxide=tex2D(_Aggregate,m*float2(.31,.06)).g-.47h;
+                paint*=1+.42h*oxide+seen.x*seen.y*.09h*(salt(floor(q))-.5);
+                #endif
+                paint*=1+seen.x*(.15h*rule(x+.03,.03,px.x)-.34h*rule(x-.035,.035,px.x));
+                return paint*(1-.2h*seen.y*rule(frac(q.y)-.5,.01,px.y));
+            }
+
+            half3 roof(float3 wp,half3 paint,float code,float2 metres,half up)
             {
                 float2 p=wp.xz;
                 float2 footprint=fwidth(p);
@@ -343,13 +377,21 @@ Shader "Haven/AtlasGeometry"
                 half close=1-smoothstep(.17,1.48,scale);
                 if(code==12)
                 {
-                    half seam=rule(frac(p.x*.77)-.5,.036,footprint.x*.77);
-                    paint=lerp(paint,paint*.72,seam*close);
+                    // Flat terraces above a slate mansard are zinc.
+                    bool slate=up<.94 && second(paint.g);
+                    if(!slate)paint=zinc(paint,metres);
+                    #ifdef URBAN_SURFACES
+                    else paint*=fabric(metres,2);
+                    #endif
                 }
                 else if(code==13)
                 {
+                    #ifdef URBAN_SURFACES
+                    paint*=fabric(metres,3);
+                    #else
                     half tile=rule(frac(p.y*2.06)-.5,.092,footprint.y*2.06);
                     paint*=1-.16*tile*close;
+                    #endif
                 }
                 else if(code==14 || code==15)
                 {
@@ -448,12 +490,12 @@ Shader "Haven/AtlasGeometry"
                     glow=glazing*(.11+.78*step(.56,salt(floor(i.wp.xz*.26)+floor(i.wp.y*.33))));
                 }
                 else if(code>=1 && code<=11) facade(i.wp,n,i.wallMetres,i.tag.xy,code,paint,glazing,glow);
-                else if(code>=12 && code<=16) paint=roof(i.wp,paint,code);
+                else if(code>=12 && code<=16) paint=roof(i.wp,paint,code,i.wallMetres,n.y);
                 else if(code==23)
                 {
                     // Fit a run of dormers into the sloping zinc roof strip.
                     float2 uv=i.tag.xy;
-                    float span=fwidth(dot(i.wp.xz,float2(-n.z,n.x)))/max(.000001,fwidth(uv.x));
+                    float span=fwidth(i.along)/max(.000001,fwidth(uv.x));
                     float bay=uv.x*clamp(floor(span/3.82+.5),1,128);
                     float x=frac(bay)-.5;
                     float w=max(fwidth(bay),.0001),h=max(fwidth(uv.y),.0001);
@@ -461,11 +503,14 @@ Shader "Haven/AtlasGeometry"
                     half frame=rule(x,.23,w)*rule(uv.y-.48,.32,h);
                     half cap=rule(x,.268,w)*rule(uv.y-.815,.05,h);
                     half pane=rule(x,.159,w)*rule(uv.y-.472,.25,h);
-                    paint*=1-.16*rule(frac(bay*5)-.5,.04,w*5)*fine;
+                    if(!second(paint.g))paint=zinc(paint,i.wallMetres);
+                    #ifdef URBAN_SURFACES
+                    else paint*=fabric(i.wallMetres,2);
+                    #endif
                     paint=lerp(paint,half3(.85,.81,.72),saturate(frame+cap)*fine);
                     glazing=pane*fine;
                     paint=lerp(paint,half3(.116,.212,.258),glazing);
-                    glow=glazing*step(.48,salt(floor(i.wp.xz*.2)));
+                    glow=glazing*step(.48,salt(float2(floor(bay),i.lot)));
                 }
                 else if(code==22){
                     #ifdef URBAN_SURFACES
@@ -487,7 +532,7 @@ Shader "Haven/AtlasGeometry"
                     float2 wall=float2(dot(i.wp.xz,float2(-n.z,n.x)),i.wp.y);
                     half streak=tex2D(_Aggregate,wall*float2(.21,.026)).g;
                     half rain=saturate((streak-.41h)*3);
-                    if(code!=8)mineralWall(paint,n,i.wp,(code==3||code==4||code==11)?1:0,.5h*(1-saturate(glazing*2)));
+                    if(code!=8 && code!=1 && code!=6)mineralWall(paint,n,i.wp,(code==3||code==4||code==11)?1:0,.5h*(1-saturate(glazing*2)));
                     paint*=1-.13h*rain-.18h*(1-smoothstep(.12,1.55,i.wp.y));
                 }
                 if(code==22 || (code>=17 && code<=20))

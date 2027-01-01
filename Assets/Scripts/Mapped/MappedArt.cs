@@ -66,6 +66,7 @@ namespace Haven
             0xb8bebe,0xd2ccbc,0x9aa9b2,0xbfc5bf,0xbcb6a9,0xd0c8ba,0xbfc4c7,0xbbc6be
         };
 
+        static readonly int[] ParisZinc={0x8f9598,0x848b90,0x9ea3a5,0x777f86};
         static readonly int[] Roofs={
             0x536c83,0x495568,0x788998,0x39445d,0x4d717b,0x84949e,0x656f83,0x49698a,
             0xc77751,0xd58354,0xb2674b,0xd6936b,0xc88363,0xb15a42,0xca7246,0xcd8c6c,
@@ -98,6 +99,13 @@ namespace Haven
         static float Cross(Vector3 a,Vector3 b) => a.x*b.z-a.z*b.x;
 
         static Color32 Surface(int hex,int kind) => C(hex,(byte)(kind*4));
+        // The shader reads the lowest bit of green as the second material of a
+        // family: plaster instead of cut stone, slate instead of zinc.
+        static Color32 Second(Color32 c,bool on){c.g=(byte)(c.g&254|(on?1:0));return c;}
+        // Few Paris buildings have a surveyed wall. Tall blocks are mostly cut
+        // stone and low ones mostly plaster. Barcelona is rendered throughout.
+        static bool Plaster(int world,int surveyed,float height,uint seed) =>
+            surveyed>0 ? surveyed==Barcelona : world==10 || world==5 && (seed>>9)%100<(height<15?85:25);
 
         static void Patch(Geo g,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color32 color)
         {
@@ -213,6 +221,7 @@ namespace Haven
             }
             // The shader reads the lowest bit of blue as "shops at street level".
             wall.b&=254;
+            wall=Second(wall,Plaster(world,survey.style,h,seed));
             var frontWall=wall;
             if(f.storefront&&bottom<.3f)frontWall.b|=1;
             bool mansard=style==Paris && roof==Zinc && size>50 && h>10;
@@ -227,6 +236,10 @@ namespace Haven
             DistrictLife.Entry record=null;
             if(!station)detail?.roofs.TryGetValue(f,out record);
             int shape=(record?.a??0)&7;
+            bool slate=survey.roof==0x53565f || survey.roof==0 && roof==Zinc && !station &&
+                (world==8 || world==5 && (seed>>5)%100<35);
+            if(slate && survey.roof==0)lid=Surface(0x55626f,roof);
+            else if(world==5 && roof==Zinc && survey.roof==0)lid=Surface(ParisZinc[(seed>>17)&3],roof);
             if(record!=null){
                 if(shape>0){
                     mansard=shape==4&&h>7;
@@ -236,8 +249,14 @@ namespace Haven
                     "slate"=>0x535863,"copper"=>0x639586,"metal" or "zinc"=>0x868f98,
                     "roof_tiles" or "tiles" or "tile"=>0xb96b51,"concrete"=>0xa8a59e,
                     "gravel"=>0x878279,"tar_paper"=>0x49494b,_=>0};
-                if(tint!=0)lid=Surface(tint,roof);
+                if(tint!=0){
+                    slate=record.name=="slate";
+                    lid=Surface(tint,record.name switch{
+                        "slate" or "copper" or "metal" or "zinc"=>Zinc,
+                        "concrete" or "gravel"=>Gravel,"tar_paper"=>Tar,_=>Clay});
+                }
             }
+            lid=Second(lid,slate);
             bool garden=record==null && survey.roof==0 && !station && !pitched && !mansard && size>240 && h>7 && bottom<1 &&
                         (seed>>22)%100<(world==9?16:world==10?14:world==5?5:11);
             if(garden)lid=Surface((seed&1)==0?0x6f9b56:0x55915e,Lawn);

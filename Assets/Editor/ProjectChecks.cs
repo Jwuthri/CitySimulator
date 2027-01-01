@@ -93,6 +93,7 @@ namespace Haven
         public static void Run()
         {
             Planting();Geo.CheckKitPlacement();
+            Check(Resources.Load<Texture2DArray>("Eastbank/fabric")?.depth==4,"Mapped wall and roof scans");
             var states=Resources.Load<UnityEngine.Experimental.Rendering.GraphicsStateCollection>("ShaderStates");
             Check(states&&states.variantCount>0,"recorded shader states");
             OfficeMarket();
