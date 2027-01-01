@@ -19,7 +19,7 @@ namespace Haven
             public int version=7;
             public string stylePack;
             [NonSerialized] public DateTime written;
-            [NonSerialized] public bool automatic,resumeDirty;
+            [NonSerialized] public bool automatic,resumeDirty,foundQuay;
             public Landscape landscape;
             [NonSerialized] public GeneratedMap generated;
             public int[] finishes;
@@ -85,7 +85,7 @@ namespace Haven
             public List<(StreetReading at,StreetReading prior)> watchBefore;
             public int divided=-1;
             public List<(int row,int index,int fee)> retired;
-            public bool street;
+            public bool street,quayBlock;
             public Grade[] oldGrades;
             public Grade? foundation;
             public Pool[] oldWater;
@@ -257,7 +257,7 @@ namespace Haven
         Panel panel;
         string notice,problem;
         float noticeEnd,autoTime;
-        bool frozen=>onFoot&&!walkLive||leaveAction!=null||sim!=null && wallet.Insolvent || panel==Panel.City||panel==Panel.Help||panel>=Panel.New;
+        bool frozen=>QuayBlocking||onFoot&&!walkLive||leaveAction!=null||sim!=null && wallet.Insolvent || panel==Panel.City||panel==Panel.Help||panel>=Panel.New;
         int Pace=>frozen?0:onFoot?1:Rates[rate];
         bool diagnostic;
         string SaveFolder=>diagnostic?Path.Combine(Application.temporaryCachePath,"FusionMasterQA"):Application.persistentDataPath;
@@ -326,7 +326,7 @@ namespace Haven
             paceTest=Array.IndexOf(Environment.GetCommandLineArgs(),"-streetQA")>=0;
             bool greenTest=Array.IndexOf(Environment.GetCommandLineArgs(),"-plantQA")>=0;
             originalPlants=Array.IndexOf(Environment.GetCommandLineArgs(),"-originalPlants")>=0;
-            diagnostic=greenTest||paceTest||wingTest||lotTest||realTest||denseTest||Array.IndexOf(Environment.GetCommandLineArgs(),"-havenQA")>=0;
+            diagnostic=Array.IndexOf(options,"-quayQA")>=0||greenTest||paceTest||wingTest||lotTest||realTest||denseTest||Array.IndexOf(Environment.GetCommandLineArgs(),"-havenQA")>=0;
             streamDays=(!diagnostic || denseTest) && Array.IndexOf(Environment.GetCommandLineArgs(),"-syncDays")<0;
             deferUntilReady=streamDays&&Array.IndexOf(Environment.GetCommandLineArgs(),"-singleFrameDay")<0;
             if(denseTest&&Application.isBatchMode&&Array.IndexOf(Environment.GetCommandLineArgs(),"-havenRender")>=0)
@@ -363,6 +363,7 @@ namespace Haven
                 Begin(true);
                 StartCoroutine(liveParisQA?LiveParisMenuTest():LaunchLiveParis());
             }
+            else if(Array.IndexOf(options,"-quayQA")>=0){Begin(true);QuayWelcome();StartCoroutine(QuayFlight());}
             else if(greenTest){
                 if(denseTest)Begin(false,Eastbank());else Begin(true);
                 StartCoroutine(PlantFlight(denseTest));
@@ -375,7 +376,8 @@ namespace Haven
                 StartCoroutine(OpenRowanStudio());
             }
             else if(!diagnostic&&ScaleTarget!=0)Begin(false,Eastbank(ScaleTarget));
-            else{Begin(true);if(paceTest)StartCoroutine(StreetPaceFlight());else if(realTest)StartCoroutine(AtlasFlight());else if(diagnostic)StartCoroutine(Capture());}
+            else{Begin(true);if(paceTest)StartCoroutine(StreetPaceFlight());else if(realTest)StartCoroutine(AtlasFlight());else if(diagnostic)StartCoroutine(Capture());
+                else if(!liveControl&&!Application.isBatchMode&&Array.IndexOf(options,"-classicCity")<0)QuayWelcome();}
         }
         void Begin(bool starter,Snapshot data=null,bool delta=false,int world=0,RealRegion loadedRegion=null)
         {
@@ -402,11 +404,11 @@ namespace Haven
             // same people twice, first with no routes and then with routes.
             bool attachFirst=!starter&&source==null&&data?.ids!=null&&data.state?.Citizens?.Length>=100000&&
                 data.state.Properties!=null&&data.state.Accounts!=null&&!string.IsNullOrEmpty(data.state.RoadTraffic);
-            try{next=new CitySim(data?.tiles??Bay.Generate(starter),N,data?.state??(starter?null:CityState.Founded()),attachFirst);}
+            try{next=new CitySim(data?.foundQuay==true?QuayTown():data?.tiles??Bay.Generate(starter),N,data?.foundQuay==true?null:data?.state??(starter?null:CityState.Founded()),attachFirst);}
             catch{Bay.Generated=oldMap;RealRegion.Current=oldSource;Bay.World=oldWorld;Bay.Delta=oldDelta;throw;}
             onFoot=false;leaveAction=null;bindingIndex=-1;
             EndPhoto(false);
-            LeaveParisRide();outskirts?.Dispose();outskirts=null;
+            LeaveParisRide();sim?.mobility?.walks?.Dispose();outskirts?.Dispose();outskirts=null;
             passengers?.Dispose();passengers=null;rail?.Dispose();rail=null;cards?.Dispose();metro?.Dispose();buses?.Dispose();traffic?.Dispose();view?.Dispose();sim?.Dispose();
             destination=null;MidnightProbe.Mark("release");findingPlace=false;
             charterPage=assetPage=0;sim=next;sim.Blocked=EarthReserved;sim.LastWaste=data?.waste;sim.Cleaning.Restore(data?.streetDirt);centersDirty=true;
@@ -417,7 +419,7 @@ namespace Haven
             ResetResponse();ResetCards();
             RestoreCodes(data?.codes);
             heldServices.Clear();collectionPage=closeDetail=0;returnBlockSite=null;hoverOrder=null;paintingStage=stagePressed=false;
-            dockBrush=queuedBrush=-1;zoneSlider=0;addingLots=zoneAdvanced=false;parcelDrag=null;traceReturn=receivingShop=-1;showCash=previousMonth=false;accountTab=linkBlock=returnBlock=0;pendingDepartment=Kind.Empty;resultsOpen=false;reviewingRow=paintingRow=holdNextRow=false;pinnedFacility=-1;editLine=-1;showDepartments=false;showAccounts=false;contextRevision=budgetRevision=-1;utilityMask=watchedStress=-1;insightRevision=-1;extraLayers=false;wageMap=compareBuses=false;
+            dockBrush=queuedBrush=-1;zoneSlider=0;addingLots=zoneAdvanced=false;parcelDrag=null;traceReturn=receivingShop=-1;showCash=previousMonth=false;accountTab=linkBlock=returnBlock=0;pendingDepartment=Kind.Empty;resultsOpen=false;reviewingRow=paintingRow=holdNextRow=false;pinnedFacility=-1;editLine=-1;showBill=false;revenueRevision=-1;showDepartments=false;showAccounts=false;contextRevision=budgetRevision=-1;utilityMask=watchedStress=-1;insightRevision=-1;extraLayers=false;wageMap=compareBuses=false;
             wallet.Stars=Mathf.Clamp(wallet.Stars,0,5);
             celebrationEnd=0;newsRevision=story=-1;reportTab=scoreIndex=newsPage=0;
             Array.Clear(storyCount,0,storyCount.Length);
@@ -460,7 +462,11 @@ namespace Haven
             bool freshDense=Bay.Generated==null&&city==DenseName&&data?.ids==null;
             metro=new MetroNetwork(sim,view.material,!RealRegion.Active&&(starter||freshDense),data?.subway);
             SetupRail(starter&&RealRegion.Active,data?.railLines);MidnightProbe.Mark("transitInit");
-            if(sim.Region!=null)outskirts=new ParisWorld(sim);
+            if(sim.Region!=null){
+                outskirts=new ParisWorld(sim);
+                sim.mobility=new ParisMobility(sim);
+                sim.mobility.Read(null);
+            }
             regionShown=false;parisPage=-1;serviceSheet=false;railIndex=metroStation=0;workerProfile=false;housingLayer=0;
             yield return "Preparing the camera and city view";
             if(attachFirst)sim.OpenCensus();else sim.Refresh();
@@ -491,7 +497,7 @@ namespace Haven
             rate=data!=null&&pauseOnLoad?0:1;resume=1;selected=hover=anchor=-1;tool=0;brush.Clear();history.Clear();
             RefreshMap();autoTime=Time.unscaledTime+180;
             if(!starter&&data==null){panel=Panel.Help;rate=0;}
-            RestoreSaveStatus(data);
+            QuayReset();RestoreSaveStatus(data);
         }
         void Home(){
             destination=null;
@@ -540,7 +546,7 @@ namespace Haven
             EndReplayCamera();
             eventView?.Dispose();
             StopTour();DisposeFloor();DisposeCabin();DisposeRoom();DisposeVenue();
-            LeaveParisRide();outskirts?.Dispose();outskirts=null;
+            LeaveParisRide();sim?.mobility?.walks?.Dispose();outskirts?.Dispose();outskirts=null;
             passengers?.Dispose();passengers=null;rail?.Dispose();rail=null;cards?.Dispose();metro?.Dispose();buses?.Dispose();traffic?.Dispose();view?.Dispose();sim?.Dispose();
             if(chart)Destroy(chart);
             if(terrainPreview)Destroy(terrainPreview);
@@ -590,11 +596,13 @@ namespace Haven
             cam.cullingMask=worldMask;
             float dt=paceTest?TestStep:fixedTrafficProbe?1f/60:marketCaptureStep>0?marketCaptureStep:Min(Time.unscaledDeltaTime,.1f);
             if(ReplayMidnight(dt))return;
-            ShowCityDay();FinishMidnight();
+            if(dayUnseen)MidnightProbe.Mark("beforeView");
+            ShowCityDay();FinishMidnight();QuayTick();
             if(ParisPlaying){
                 if(liveParis.browse){BrowseParis(liveParis);return;}
                 TickLiveFeeds(liveParis);
             }
+            if(sim.mobility!=null)UpdateParisEvents();
             MidnightProbe.Mark("beforeResponses");
             UpdateResponses();MidnightProbe.Mark("responses");
             UpdateMayorDesk();
@@ -603,11 +611,13 @@ namespace Haven
             if(!diagnostic&&preparing==0){
                 if(leaveAction!=null){
                     if(Input.GetKeyDown(KeyCode.Escape))leaveAction=null;
+                }else if(QuayBlocking){
+                    if(quayHelp&&Input.GetKeyDown(KeyCode.Escape))quayHelp=false;
                 }else if(onFoot)WalkInput(dt);
                 else if(panel==Panel.GraphicsOptions){if(Input.GetKeyDown(KeyCode.Escape))FinishGraphics(false);}
                 else if(panel==Panel.Preferences)PreferenceKeys();
                 else if(panel==Panel.Styles)StyleKeys();
-                else if(!mayorEditing&&!FinderKeys()&&!DirectoryKeys()){if(!SearchKeys()&&!MarketTyping)Keys();Control(dt);}
+                else if(!mayorEditing&&!FinderKeys()&&!DirectoryKeys()){if(!QuayKeys()&&!SearchKeys()&&!MarketTyping)Keys();Control(dt);}
             }
             PollLiveSearch();PollTalk();
             TrackLiveCitizen();
@@ -737,6 +747,11 @@ namespace Haven
             finish.SetFloat("_PlumeCount",plumeCount);
             if(plumeCount>0)finish.SetVectorArray("_Plumes",fireScreens);
             if(!InsideView)DrawEvents();
+            if(!InsideView&&distance<=360&&sim.mobility is ParisMobility crowds&&crowds.active>0&&traffic.Cutaway<0){
+                crowds.walks??=new ParisWalks{events=crowds};
+                var time=DateTimeOffset.FromUnixTimeMilliseconds((long)(cityHours*3600000));
+                crowds.walks.Draw(cam,view.streetLibrary,view.material,focus,distance,time,tiles,traffic.Rain,cover:nearbyRoofs);
+            }
             CollectParking(localTime*60);
             if(panel==Panel.Street&&subject.Kind==StreetKind.Parked&&subject.Bay>0)
                 subjectVisible=ParkedVisit(subject)!=null;
@@ -793,7 +808,12 @@ namespace Haven
             // A fire can have its own roster update in flight when a
             // fast clock requests the next day. Preserve that request.
             if(midnightRequested&&!midnightPending)StartMidnight();
-            if(replayTarget)cam.Render();
+            if(replayTarget){
+                bool trace=MidnightProbe.Daylight&&!midnightPending;
+                if(trace)MidnightProbe.Mark("late");
+                cam.Render();
+                if(trace)MidnightProbe.Mark("render");
+            }
         }
 
         void PrepareMorning(){
@@ -831,7 +851,8 @@ namespace Haven
         void ShowCityDay(){
             if(!dayUnseen)return;
             dayUnseen=false;
-            view.Changed(false,sim);RefreshMap(false);
+            view.Changed(false,sim);MidnightProbe.Mark("dailyView");
+            RefreshMap(false);MidnightProbe.Mark("dailyMap");
         }
 
         void PublishCityDay(){
@@ -1036,7 +1057,7 @@ namespace Haven
             showCash=previousMonth=false;
             if(p==Panel.City)citySettings=false;
             showCodes=false;
-            editLine=-1;showDepartments=false;showAccounts=false;
+            editLine=-1;showBill=false;showDepartments=false;showAccounts=false;
             if(sculpt||tracingPark){StopSculpting();tracingPark=outlineDrag=false;tool=0;}
             LeaveParisRide();
             if(p!=Panel.Study)LeaveResponse();
@@ -1073,6 +1094,7 @@ namespace Haven
             if(WatchOpen){watchMap=false;layer=Layer.Natural;RefreshMap();}
             editLine=-1;LeaveParisRide();LeaveResponse();regionShown=false;dockMenu=-1;demandPinned=false;lifeProfile=0;ExitDetail();EndHousingLayer();panel=Panel.None;selected=-1;Cancel();}
         void PickTool(int kind){
+            QuayCancel();
             if(returnBlockSite!=null&&!switchingBlockSite){returnBlockSite(null,default);return;}
             ClearParcelTool();
             StreetTool(kind);
@@ -1277,6 +1299,13 @@ namespace Haven
             tilt=Lerp(tilt,goalTilt,a);distance=Lerp(distance,goalDistance,a);
             PlaceCamera();
             if(cameraOnly||ParisPointer(mouse,ui))return;
+            if(quayKit>=0&&QuaySimple){
+                if(!ui&&!moving&&!orbit&&Input.GetMouseButtonDown(0)){
+                    int at=Under(mouse,false);
+                    if(at>=0)QuaySnap(at,4,false);
+                }
+                return;
+            }
             if(reviewingRow)return;
             if(Designing||showCodes){hover=anchor=-1;return;}
             // Plain inspect resolves a precise surface on mouse-down via
@@ -1351,6 +1380,7 @@ namespace Haven
         void Preview()=>Preview(false);
         void Preview(bool probingJunction){
             if(view==null)return;
+            if(quayKit>=0&&QuaySimple){QuayOverlay();return;}
             if(reviewingRow){ReviewQuote();return;}
             view.HidePlan();
             if(!Editing){pendingParcel=null;placement=default;RefreshFinish();designMode=false;dragPart=Grip.None;}
@@ -1551,6 +1581,7 @@ namespace Haven
             var edit=history[history.Count-1];
             if(edit.rescueDay>=0&&wallet.Day!=edit.rescueDay){Notify("Work has already started");return;}
             history.RemoveAt(history.Count-1);cityEdits++;
+            if(edit.quayBlock)QuayUndoWard();
             if(edit.oldDistrict!=null){RestoreDistrict(edit.oldDistrict);return;}
             if(edit.photoPart!=null){
                 if(edit.price>0){

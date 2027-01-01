@@ -123,22 +123,42 @@ namespace Haven
         {
             var snapshot = State.Copy();
             snapshot.Citizens = new CitizenRecord[living];
-            var cases=new System.Collections.Generic.List<Handover>();
-            var commuters=new System.Collections.Generic.List<int>();
-            var shifts=new System.Collections.Generic.List<int>();
-            var roster=ScheduledRoster;
-            for(int i=0;i<roster.Length;i++){
-                ref readonly var c=ref roster[i];
-                snapshot.Citizens[i]=new CitizenRecord(c);
-                if(c.RegionalJob!=0)commuters.AddRange(new[]{i,c.RegionalJob,c.StartMinute,c.EndMinute});
-                // Clinics here assign their own shifts again. Anyone else keeps the last one.
-                if((c.Shift|c.ClinicalRoom)!=0&&(c.Work<0||c.Employer!=Kind.Clinic))shifts.AddRange(new[]{i,c.Shift,c.ClinicalRoom});
-                if(c.ClinicAddress>0 && c.Visit.Call<0)
-                    cases.Add(new Handover{Slot=i,Id=c.Id,Address=c.ClinicAddress,Visit=c.Visit});
+            // Capture each roster range exclusively, then join its sparse
+            // handovers in slot order, independent of completion order.
+            int count=living,parts=RestorePartitions(count);
+            var ranges=new CaptureRange[parts];
+            void Copy(int part){
+                var extra=ranges[part]=new CaptureRange();
+                int first=part*count/parts,end=(part+1)*count/parts;
+                var roster=Roster(first,end-first);
+                for(int i=first;i<end;i++){
+                    ref readonly var c=ref roster[i-first];
+                    snapshot.Citizens[i]=new CitizenRecord(c);
+                    if(c.RegionalJob!=0){
+                        extra.commuters.Add(i);extra.commuters.Add(c.RegionalJob);
+                        extra.commuters.Add(c.StartMinute);extra.commuters.Add(c.EndMinute);
+                    }
+                    // Clinics here assign their own shifts again.
+                    if((c.Shift|c.ClinicalRoom)!=0&&(c.Work<0||c.Employer!=Kind.Clinic)){
+                        extra.shifts.Add(i);extra.shifts.Add(c.Shift);extra.shifts.Add(c.ClinicalRoom);
+                    }
+                    if(c.ClinicAddress>0&&c.Visit.Call<0)
+                        extra.cases.Add(new Handover{Slot=i,Id=c.Id,Address=c.ClinicAddress,Visit=c.Visit});
+                }
             }
-            snapshot.HospitalCases=cases.ToArray();
-            snapshot.RegionalCommuters=commuters.ToArray();
-            snapshot.FormerShifts=shifts.ToArray();
+            if(parts==1)Copy(0);
+            else System.Threading.Tasks.Parallel.For(0,parts,Copy);
+            T[] Join<T>(Func<CaptureRange,System.Collections.Generic.List<T>> pick){
+                int length=0;
+                foreach(var r in ranges)length+=pick(r).Count;
+                if(length==0)return Array.Empty<T>();
+                var data=new T[length];int offset=0;
+                foreach(var r in ranges){var list=pick(r);list.CopyTo(data,offset);offset+=list.Count;}
+                return data;
+            }
+            snapshot.HospitalCases=Join(r=>r.cases);
+            snapshot.RegionalCommuters=Join(r=>r.commuters);
+            snapshot.FormerShifts=Join(r=>r.shifts);
             CaptureSocial(snapshot);
             CaptureFamilies(snapshot);
             SaveReports(snapshot);
@@ -148,6 +168,11 @@ namespace Haven
             snapshot.CommuteDelays=SaveDelays();
             snapshot.MapLog=Past.Pack();
             return snapshot;
+        }
+
+        sealed class CaptureRange{
+            internal readonly System.Collections.Generic.List<Handover> cases=new();
+            internal readonly System.Collections.Generic.List<int> commuters=new(),shifts=new();
         }
 
         static int RestorePartitions(int count)=>math.max(1,math.min(count/100000,math.min(12,System.Environment.ProcessorCount-2)));

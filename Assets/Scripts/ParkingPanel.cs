@@ -114,6 +114,7 @@ namespace Haven
             if(parkedByBay.Length<lot.bays.Count)parkedByBay=new ParkingVisit[NextPowerOfTwo(lot.bays.Count)];
             System.Array.Clear(parkedByBay,0,lot.bays.Count);
             foreach(var v in lot.stays)if(v.Here(now))parkedByBay[v.bay.number-1]=v;
+            foreach(var v in lot.eventCars)if(v.Here(now))parkedByBay[v.bay.number-1]=v;
             Fill(r,Solid(0x0e2131),12);
             float unit=Min((r.width-20)/lot.width,(r.height-16)/lot.depth);
             Vector2 origin=r.center;
@@ -142,6 +143,7 @@ namespace Haven
                 var v=parkedByBay[b.number-1];
                 Fill(rect,!b.Accessible?Rose:v!=null?Gold:Mint,1.5f);
                 if(!rect.Contains(mouseUI))continue;
+                if(v!=null&&v.home<0){tip="Bay "+b.number+"   ·   Event visitor";continue;}
                 string status=!b.Accessible?"No clear route":v==null?"Free":NamesForParking(v);
                 if(Action(rect,"Bay "+b.number+"   ·   "+status) && v!=null){Meet(v.Parked);return;}
             }

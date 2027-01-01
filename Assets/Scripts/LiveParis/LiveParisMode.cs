@@ -125,8 +125,18 @@ namespace Haven
                 timetable.Tick(place.Local(DateTimeOffset.UtcNow));
                 return timetable;
             }
-            var service=Task.Run(()=>world==12?null:ReadService(place.Paris?Path.Combine(paths["transit"],"ParisTransit.bin"):
-                Path.Combine(folder,$"World{world}.bin")));
+            var service=Task.Run(async ()=>{
+                if(world==12)return null;
+                var timetable=new ParisTransit(place.Paris?Path.Combine(paths["transit"],"ParisTransit.bin"):
+                    Path.Combine(folder,$"World{world}.bin"),place);
+                var streets=await source.ConfigureAwait(false);
+                if(!atlas.IsFaulted){
+                    streets.atlas=await atlas.ConfigureAwait(false);
+                    timetable.FitBuses(streets.atlas?.life?.heavy);
+                }
+                timetable.Tick(place.Local(DateTimeOffset.UtcNow));
+                return timetable;
+            });
             var mainline=Task.Run(()=>place.Paris?ReadService(Path.Combine(paths["trains"],"ParisMainline.bin")):null);
             var walks=Task.Run(()=>place.Paris?ParisWalks.Load(paths["footfall"]):null);
             var pois=Task.Run(()=>place.Paris?null:ParisWalks.Places(folder,world));
@@ -407,6 +417,7 @@ namespace Haven
             }
             if(s.transit!=null){
                 var observations=s.testRailTime.HasValue?null:s.pulse.service;
+                if(s.Paris&&!s.testRailTime.HasValue)s.transit.localNetwork.Interruptions(s.pulse);
                 s.transit.localNetwork.Observe(observations);
                 s.transit.mainline?.Observe(observations);
             }

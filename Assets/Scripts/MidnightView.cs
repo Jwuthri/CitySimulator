@@ -69,6 +69,12 @@ namespace Haven
                 ready=sim.FinishDay(true)&&Time.realtimeSinceStartupAsDouble<until&&
                     RouteResponses(incidentPending?localTime:(float)nextMorning,until)&&
                     Time.realtimeSinceStartupAsDouble<until&&!traffic.WaitForStreetIndex(FastRouteRevision);
+                // A daytime fire also publishes a new roster and building
+                // lights. Give that refresh the same budget as a new day.
+                if(ready){
+                    ready=view.PrepareMorningLots(sim,until);
+                    if(ready)MidnightProbe.Mark("morningLots");
+                }
             }
             EndDaySample(false);
             double joined=MidnightProbe.Active?Time.realtimeSinceStartupAsDouble:0;

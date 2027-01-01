@@ -53,15 +53,21 @@ namespace Haven {
             p.real=(long)Math.Round(p.liquid/Math.Pow(1.0025,months));
             return p;
         }
-        bool fundedBalance;
+        bool fundedBalance,showYield;
         StageEstimate? comparedStage;
         // Reprice the other footprint without disturbing the selection, its
         // undo action or the order that the player will actually buy.
-        StageEstimate CompareSelection(){
+        StageEstimate CompareSelection(bool stroke=false){
             var restore=StreetSnapshot();
+            int grid=selectedGrid;
+            var marks=stroke?new System.Collections.Generic.List<int>(stageStroke):null;
             try{
                 bool all=skipped.Count>0;
-                if(all){
+                if(stroke){
+                    if(!includeStroke&&stageStroke.Count>=reviewSites.Count)return new StageEstimate{unavailable=true};
+                    MoveTitles(includeStroke);
+                    selectedGrid=PlanGrid(rowIndex);
+                }else if(all){
                     for(int k=skipped.Count-1;k>=0;k--){
                         var h=skipped[k];
                         if(h.site!=null&&reviewSites.Exists(p=>p.address==h.site.address||p.Overlaps(h.site))||
@@ -86,13 +92,18 @@ namespace Haven {
                     }
                     result.capital+=Catalog.Price(t);result.monthly+=Catalog.FullUpkeep(t);
                 }
+                WorkOrder order=null;
                 if(works.active){
-                    var order=SurveyWorks();
+                    order=SurveyWorks();
                     result.unavailable|=order.error!=null;
                     result.capital+=order.price;result.monthly+=order.monthly;
                 }
+                if(!result.unavailable)result.revenue=ProjectStreet(order);
                 return result;
-            }finally{restore();}
+            }finally{
+                restore();selectedGrid=grid;
+                if(stroke)stageStroke.UnionWith(marks);
+            }
         }
         // The same opening cash, debt and service baseline for every option.
         // No speculative tax, sale or loan proceeds in the forecast.
@@ -120,11 +131,30 @@ namespace Haven {
                 var path=ProjectCash(wallet,sim.Stats.Net,3,monthly,price,0,payment);
                 Line(i,name,Dollars(price+payment),Dollars(net),Dollars(path.third),net<0);
             }
+            if(PlannerButton(R(x,y+320,143,32),"‹ Two plans")){blockTab=9;return;}
+            if(PlannerButton(R(x+149,y+320,151,32),showYield?"Cash outlook":"Tax potential"))showYield=!showYield;
+            string comparison=skipped.Count>0?"All lots":"Lot + pins";
+            if(showYield){
+                void Range(int i,string name,StageEstimate option,StreetYield income){
+                    if(option.unavailable){Line(i,name,"—","—","Blocked",true);return;}
+                    if(fundedBalance)income.eligible=income.funded;
+                    int extra=option.monthly+included-hires;
+                    int upper=sim.Stats.Net-hires-extra+income.eligible;
+                    Line(i,name,Dollars(extra),"$0–"+income.eligible,Dollars(upper),upper<0);
+                    Txt(R(x,y+54+(i+1)*26,300,24),Money(option.capital)+" once · "+income.Gap(extra),12,SecondaryInk);
+                }
+                Line(0,"Choice","Extra","Tax/mo","Best net");
+                Line(1,"Wait","$0","$0",Dollars(sim.Stats.Net-hires),sim.Stats.Net<hires);
+                Range(2,"Selection",e,SelectionYield);
+                Range(4,comparison,other,other.revenue);
+                Txt(R(x,y+216,300,24),"Selection at full occupancy   "+Money(SelectionYield.ceiling)+"/mo",13,TypeInk,true);
+                Txt(R(x,y+242,300,72),"Opening estimate uses local demand and jobs.\nBest city net includes debt. Moves may add\nno tax. Cash outlook assumes no gain.",13,SecondaryInk);
+                return;
+            }
             Line(0,"Choice","Once","Net/mo","3rd close");
             Case(1,"Wait",0,hires);
             if(e.unavailable)Line(2,"Selection","—","—","Blocked",true);
             else Case(2,"Selection",e.capital,e.monthly+included);
-            string comparison=skipped.Count>0?"All lots":"Lot + pins";
             if(other.unavailable)Line(3,comparison,"—","—","Blocked",true);
             else Case(3,comparison,other.capital,other.monthly+included);
             Case(4,"Repay",0,hires,repay);
@@ -134,7 +164,6 @@ namespace Haven {
             Txt(R(x,y+214,300,23),$"Interest {Money(wallet.Interest)}   ·   Principal {Money(wallet.Principal)}",13,SecondaryInk);
             Txt(R(x,y+240,300,24),$"First month of 12   ·   Reserve {When(forecast.draw)}   Credit {When(forecast.shortfall)}",13,SecondaryInk);
             Txt(R(x,y+268,300,46),$"Closes   {Dollars(forecast.first)} · {Dollars(forecast.second)} · {Dollars(forecast.third)}\nProperty and transaction receipts excluded.",13,SecondaryInk);
-            if(PlannerButton(R(x,y+320,300,32),"Back to two plans"))blockTab=9;
         }
         int fundCase;
         void CompareCash(float x,float y,int extra){

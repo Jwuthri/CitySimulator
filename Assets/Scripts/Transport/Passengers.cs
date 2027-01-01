@@ -396,7 +396,7 @@ namespace Haven
         // No native lookup is allowed until the next Update (or a HUD click).
         internal JobHandle SchedulePlan(int routes,int population,NativeArray<Citizen> residents,
             NativeArray<int> riders,NativeArray<Tile> map,NativeArray<Site> sites,int size,JobHandle ledger){
-            if(sim.Revision!=revision || topology!=routes || SerialReservations || population<1 ||
+            if(sim.mobility!=null||sim.Revision!=revision || topology!=routes || SerialReservations || population<1 ||
                RiderWeight!=1 || RailSeats!=null || !buses.HaveFlow(lines,busFlow))return ledger;
             int capacity=seats.Length;
             seats.Clear();seats.Resize(capacity,NativeArrayOptions.ClearMemory);
@@ -461,7 +461,9 @@ namespace Haven
             seats.Clear();seats.Resize(size,NativeArrayOptions.ClearMemory);
             int expected=(sim.Stats.BusRiders+sim.Stats.MetroRiders+sim.Stats.TrainRiders)*2;
             PrepareReservations(sim.Stats.Population,expected);
+            ReserveEvents();
             sim.ReservePassengers(Reservations());
+            PlanEntries();
             IndexReservations().Run();
             PublishReservations();
         }
@@ -560,6 +562,7 @@ namespace Haven
 
         void PublishDispatch(float minute)
         {
+            VisitorLoad=0;
             int bucket=Bucket(minute);
             new DispatchJob{busMinutes=busMinutes,offsets=offsets,windows=windows.AsArray(),bucket=bucket,minute=minute,
                 tickets=tickets,activity=activity.AsArray(),services=services,calls=calls.AsArray(),
@@ -575,6 +578,8 @@ namespace Haven
                     line.load[j]=vehicle.load;line.occupied[j]=vehicle.occupied;
                     line.entered[j]=vehicle.entered;line.exited[j]=vehicle.exited;
                 }
+                EventManifest(i,minute);
+                if(i>=M+MetroNetwork.Editable&&i<S&&sim.mobility!=null)DispatchEntries(i,minute);
                 if(i<M)buses.Dispatch(i,line);
                 else if(i<S)metro.Dispatch(i-M,line,minute);
                 else rail.Dispatch(i-S,line,minute);

@@ -252,18 +252,30 @@ namespace Haven
             lastMirror=-1;
         }
 
-        public void Changed(bool all=false,CitySim daily=null,IReadOnlyList<int> lots=null)
-        {
-            FootprintRevision++;
-            if(all)for(int i=0;i<Chunks;i++)InvalidateBlock(i);
-            bool roads=all,energy=all,gardens=all,roomLights=false;
-            // Edits scan all parcels to detect demolition. A daily update can
-            // only change an existing structure, including construction sites.
-            // Rewinding names the lots itself.
-            int n=lots!=null?lots.Count:daily==null?Count:daily.BuildingCount;
+        // During passive replay the old meshes stay visible. Inspect changed
+        // buildings in bounded batches before the first morning render. A
+        // click or synchronous refresh drains the unscanned suffix in Changed.
+        struct LotScan {
+            internal int next,revision;
+            internal bool roads,energy,gardens,lights;
+        }
+        LotScan morning;
+        internal bool PrepareMorningLots(CitySim daily,double until){
+            if(morning.next==0)morning.revision=daily.Revision;
+            int count=daily.BuildingCount;
+            while(morning.next<count){
+                if(Time.realtimeSinceStartupAsDouble>=until)return false;
+                int end=Min(count,morning.next+512);
+                ScanLots(false,daily,null,morning.next,end,ref morning.roads,ref morning.energy,ref morning.gardens,ref morning.lights);
+                morning.next=end;
+            }
+            return true;
+        }
+
+        void ScanLots(bool all,CitySim daily,IReadOnlyList<int> lots,int begin,int end,
+            ref bool roads,ref bool energy,ref bool gardens,ref bool roomLights){
             bool edit=daily==null&&lots==null;
-            if(edit)spans.Clear();
-            for(int active=0;active<n;active++){
+            for(int active=begin;active<end;active++){
                 int i=lots!=null?lots[active]:daily==null?active:daily.BuildingId(active);
                 if(lots!=null)spans.Remove(i);
                 ref var t=ref map[i];
@@ -344,6 +356,27 @@ namespace Haven
                 if(t.kind==Kind.Park||cached[i]/16==(int)Kind.Park)gardens=true;
                 cached[i]=code;
             }
+        }
+
+        public void Changed(bool all=false,CitySim daily=null,IReadOnlyList<int> lots=null)
+        {
+            FootprintRevision++;
+            if(all)for(int i=0;i<Chunks;i++)InvalidateBlock(i);
+            bool roads=all,energy=all,gardens=all,roomLights=false;
+            // Edits scan all parcels to detect demolition. A daily update can
+            // only change an existing structure, including construction sites.
+            // Rewinding names the lots itself.
+            int n=lots!=null?lots.Count:daily==null?Count:daily.BuildingCount;
+            bool edit=daily==null&&lots==null;
+            if(edit)spans.Clear();
+            int first=0;
+            if(daily!=null&&!all&&lots==null&&morning.next>0&&morning.revision==daily.Revision){
+                first=morning.next;roads=morning.roads;energy=morning.energy;
+                gardens=morning.gardens;roomLights=morning.lights;
+            }
+            morning=default;
+            ScanLots(all,daily,lots,first,n,ref roads,ref energy,ref gardens,ref roomLights);
+            if(daily!=null)MidnightProbe.Mark("facades");
             if(gardens&&region==null){
                 fair.Update(map);
                 for(int i=0;i<Count;i++)if(map[i].kind==Kind.Park)InvalidateBlock((i%N)/Block+(i/N)/Block*Across,edit);
@@ -369,7 +402,9 @@ namespace Haven
                     lanterns[i]=new Color32((byte)(127+spot.x*15.9f),(byte)(127+spot.y*15.9f),brightness,(byte)(Streets.Intersection(mask)?255:0));
                 }
             }
+            if(daily!=null)MidnightProbe.Mark("streetLights");
             RoadCondition(roads||!roadCondition);
+            if(daily!=null)MidnightProbe.Mark("roadWear");
             if(roads||roomLights){
                 streets.SetPixels32(lanterns);streets.Apply(false);
                 Shader.SetGlobalTexture("_StreetLight",streets);

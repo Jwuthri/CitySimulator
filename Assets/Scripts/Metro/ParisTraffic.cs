@@ -159,7 +159,7 @@ namespace Haven
                     else if(!b.motor.entering)nearbyTraffic.Request(b.motor,b.path,b.meters,region.signals,now);
                 }
                 foreach(var b in moving)if(b.Car&&!b.motor.entering)
-                    b.motor.Advance(region.signals,nearbyTraffic,b.path,b.meters,dt,now,b.goal.Speed*1.18f,
+                    b.motor.Advance(region.signals,nearbyTraffic,b.path,b.meters,dt,now,b.goal.Speed*1.18f/(1+.016f*(sim.mobility?.Cars(b.Pose.Position)??0)),
                         Lerp(b.previous,b.goal.RouteMeter,(k+1f)/steps),null,b.space);
             }
 

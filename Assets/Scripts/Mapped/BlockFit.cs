@@ -23,7 +23,9 @@ namespace Haven
             gzip.CopyTo(data);
             var r=new RegionReader(data.ToArray());
             using var hash=SHA256.Create();
-            if(r.ReadUInt32()!=0x31544946||!r.Take(32).SequenceEqual(hash.ComputeHash(source)))return;
+            uint format=r.ReadUInt32();
+            bool streets=format==0x32544946;
+            if((!streets&&format!=0x31544946)||!r.Take(32).SequenceEqual(hash.ComputeHash(source)))return;
             var replacements=new Dictionary<MapFeature,MapFeature[]>();
             int count=r.ReadInt32();
             if((uint)count>buildings.Count)throw new InvalidDataException("Building fit count");
@@ -33,7 +35,13 @@ namespace Haven
                 var old=buildings[index];
                 var pieces=new MapFeature[r.ReadUInt16()];
                 for(int j=0;j<pieces.Length;j++){
+                    var treatment=streets?(StreetShell)r.ReadByte():StreetShell.Original;
+                    if((byte)treatment>4)throw new InvalidDataException("Street shell");
+                    Vector3[] brace=null;
+                    if(treatment==StreetShell.Canopy)
+                        brace=new[]{new Vector3(r.ReadSingle(),0,r.ReadSingle()),new Vector3(r.ReadSingle(),0,r.ReadSingle())};
                     var f=new MapFeature{type=1,seed=old.seed,tile=old.tile,fitted=true,
+                        streetShell=treatment,gantry=brace,
                         minHeight=r.ReadSingle(),height=r.ReadSingle(),apartments=old.apartments};
                     int n=r.ReadUInt16(),rings=r.ReadUInt16(),indices=r.ReadInt32();
                     if(n<3||rings<1||indices<3||indices%3!=0)throw new InvalidDataException("Building fit shape");
@@ -42,7 +50,7 @@ namespace Haven
                     f.rings=r.ReadIndices(rings);
                     f.triangles=r.ReadIndices(indices);
                     ShapeBounds(f,f.points[0]);
-                    if(old.storefront&&j==0&&f.height>4.69f){
+                    if(old.storefront&&j==0&&f.minHeight<.3f&&f.height>4.69f){
                         f.frontage=Frontage(f,9.2f);
                         f.storefront=f.frontage>=0;
                     }
@@ -51,7 +59,7 @@ namespace Haven
                 if(old.pickBounds.size.x<=0)continue; // landmark replaced by hand-built model
                 // The measured Vendôme elevations use the original ring vertices.
                 // Splitting or reordering those shells would lose their window and door bindings.
-                if(world==5 && Vendome.Lookup(old)!=null)continue;
+                if(world==5 && (Vendome.Lookup(old)!=null||StreetVision.Lookup(old)!=null))continue;
                 replacements.Add(old,pieces);
                 fittedBlocks++;
                 if(pieces.Length==0)coveredBlocks++;

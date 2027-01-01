@@ -7,6 +7,12 @@ namespace Haven {
     [Serializable] public struct BlockBudget {
         public bool known;
         public SchoolEstimate school;
+        public int nextCitizen,employedAtOrder;
+        public CityBill orderRates;
+        public int orderDebt,firstOccupied,firstEmpty;
+        public BillSite[] serviceQuote;
+        public BillSite firstSite;
+        public int firstContributor;
         public int plannedStarts,supplied,places,upkeep,scenario,quoted,monthly,shared,sharedMonthly,direct;
         public long housing;
         public long[] cashForecast;
@@ -24,6 +30,43 @@ namespace Haven {
         }
     }
     public sealed partial class CitySim {
+        // Keep the related address at the first close, even after the roster
+        // changes. Release the temporary service quote once it has been used.
+        internal BillSite[] ServiceQuote(){
+            var rates=new List<BillSite>();
+            for(int i=0;i<BuildingCount;i++){
+                int id=BuildingId(i);var t=Tiles[id];
+                if(!t.mapped&&CityBill.Group(t.kind) is >=1 and <=6)
+                    rates.Add(new BillSite{id=id,kind=t.kind,amount=Catalog.Upkeep(t)});
+            }
+            return rates.ToArray();
+        }
+        void FirstContributor(ref BlockSale row){
+            ref var b=ref row.budget;
+            var (code,impact)=b.orderRates.LargestChange(CurrentBill,State.DebtService-b.orderDebt);
+            var quote=b.serviceQuote;b.serviceQuote=null;
+            if(impact==0||code==0||code==19)return;
+            var expected=new Dictionary<int,int>();
+            if(quote!=null)foreach(var item in quote)if(CityBill.Group(item.kind)==code)expected[item.id]=item.amount;
+            var lots=new HashSet<int>(row.lots);
+            int largest=0;
+            for(int i=0;i<BuildingCount;i++){
+                int id=BuildingId(i);var t=Tiles[id];
+                if(code>=10){
+                    if(!lots.Contains(id))continue;
+                    int k=Array.IndexOf(row.lots,id);
+                    if(row.fees[k]==-1)continue;
+                    int amount=TaxBase(t,homeRoll[i])[code-10];
+                    if(amount>largest){largest=amount;b.firstContributor=k+1;}
+                }else if(quote!=null&&code<=6&&!t.mapped&&CityBill.Group(t.kind)==code){
+                    expected.TryGetValue(id,out int prior);
+                    int delta=prior-Catalog.Upkeep(t);
+                    if(Math.Sign(delta)==Math.Sign(impact)&&Math.Abs(delta)>largest){
+                        largest=Math.Abs(delta);b.firstSite=new BillSite{id=id,kind=t.kind,amount=delta};
+                    }
+                }
+            }
+        }
         // Match three consecutive month ends at the same home. A wage history
         // brought from another neighborhood is not evidence of local mobility.
         internal BlockFamilies ReadFamilies(BlockSale row,int day){

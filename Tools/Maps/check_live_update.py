@@ -2,6 +2,7 @@
 import datetime as dt
 import json
 import tempfile
+import gzip
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -69,6 +70,16 @@ class RefreshTests(unittest.TestCase):
             self.assertEqual(result["stamp"],stamp)
             self.assertNotEqual(result["folder"],old.name)
             self.assertTrue(updater.valid(root/result["folder"],"map",result))
+
+    def test_fit_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            fit=folder/"5.fit"
+            self.assertTrue(updater.street_fit_due(folder))
+            fit.write_bytes(gzip.compress(b"FIT1"))
+            self.assertTrue(updater.street_fit_due(folder))
+            fit.write_bytes(gzip.compress(b"FIT2"))
+            self.assertFalse(updater.street_fit_due(folder))
 
     def test_atomic(self):
         with tempfile.TemporaryDirectory() as tmp:

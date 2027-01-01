@@ -63,7 +63,7 @@ namespace Haven
                 if(path==null)continue;
                 // Occupied stalls and reserved approaches both count towards the
                 // live capacity sign. Open just before a vehicle reaches the throat.
-                int used=0;
+                int used=lot.Visitors(minute);
                 float opening=0;
                 foreach(var stay in lot.stays){
                     if(stay.Here(minute))used++;

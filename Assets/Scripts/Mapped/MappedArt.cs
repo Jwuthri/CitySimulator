@@ -166,14 +166,17 @@ namespace Haven
             }
             if(GeometryRegion?.atlas?.life?.removed.Contains(f)==true)return;
             var photo=f.photo;
-            if(photo!=null){
+            if(photo!=null&&f.streetShell==StreetShell.Original){
                 if(photo.BaseWall()!=null){PhotoBuilding(g,f,photo,lod);return;}
                 ShopOnly(g,f,photo);
+            }
+            if(world==5 && photo==null && StreetVision.Lookup(f) is StreetVision.Site streetSite){
+                StreetVision.Draw(g,f,streetSite,lod);return;
             }
             if(world==5 && photo==null && Vendome.Lookup(f) is Vendome.Site site){
                 Vendome.Draw(g,f,site,lod);return;
             }
-            if(world==6 && GeometryRegion?.unionSquare==true && (f.points[0]-UnionCenter).sqrMagnitude<320*320 && UnionBuilding(g,f,lod))return;
+            if(f.streetShell==StreetShell.Original && world==6 && GeometryRegion?.unionSquare==true && (f.points[0]-UnionCenter).sqrMagnitude<320*320 && UnionBuilding(g,f,lod))return;
             Vector3[] p=f.points;
             int[] rings=f.rings;
             int nr=rings?.Length??0;
@@ -225,9 +228,14 @@ namespace Haven
             if(survey.wall>0)wall=Surface(survey.wall,style);
             if(survey.roof>0)lid=Surface(survey.roof,roof);
             if(station){wall=Surface(0xbf563c,Brownstone);lid=Surface(0x344a5e,Zinc);}
-            if(!station&&world==9&&GeometryRegion?.atlas?.models.TryGetValue(f,out var measuredMesh)==true){
+            if(f.streetShell==StreetShell.Original&&!station&&world==9&&GeometryRegion?.atlas?.models.TryGetValue(f,out var measuredMesh)==true){
                 measuredMesh.Draw(g,wall,lid);return;
             }
+            if(f.streetShell==StreetShell.Support){
+                PassageWalls(g,f,lod,world);
+                return;
+            }
+            if(f.gantry!=null)CanopyFrame(g,f,lod);
             // The shader reads the lowest bit of blue as "shops at street level".
             wall.b&=254;
             wall=Second(wall,Plaster(world,survey.style,h,seed));
@@ -311,7 +319,7 @@ namespace Haven
                     if(exact && wall.a!=0) Patch(g,l,u,v,r,face);
                     else g.Quad(l,u,v,r,face);
                     if(k==0 && h>18 && top>(lod==Far ? 66:34) && (u-v).sqrMagnitude>65)
-                        TowerFace(g,u,v,h,seed,lod);
+                        TowerFace(g,u,v,h,seed,lod,f.streetShell==StreetShell.Setback?Max(bottom,4.6f):bottom);
                     if(mansard)
                     {
                         var x1=At(pitched ? center+(a-center)*inset:a,top);
@@ -337,7 +345,8 @@ namespace Haven
                 }
             }
             if(!pitched) g.SurveyCap(f,top,lid,false);
-            if(bottom>.3f && lod!=Far) g.SurveyCap(f,bottom,Metal,true);
+            if(bottom>.3f && lod!=Far) g.SurveyCap(f,bottom,
+                f.streetShell is StreetShell.Overhead or StreetShell.Canopy?C(0x5e6060):Metal,true);
             if((lod==Far && top<66) || h<2.5f) return;
             if(garden && lod==Far)return;
 
@@ -361,10 +370,10 @@ namespace Haven
                 float width=(right-left).magnitude;
                 var along=(right-left)/width;
                 Front(g,At((left+right)*.5f,bottom),along,Right(along),width,
-                    eave-bottom,style,seed,f.storefront,f.apartments,f.shops);
+                    eave-bottom,style,seed,f.storefront,f.apartments,f.shops,f.streetShell==StreetShell.Setback);
             }
             if(lod==Mid && h>5 && bottom<.3f && length>7 && (style==Paris || style==Barcelona || seed%3==0))
-                Canopy(g,At((a0+a1)*.5f,bottom),dir,outwards,Min(length*.85f,13),seed);
+                Canopy(g,At((a0+a1)*.5f,bottom),dir,outwards,Min(length*.85f,13),seed,f.streetShell==StreetShell.Setback);
             if(size<34 || h<5 || (lod==Mid && top<23 && !garden && !mansard && seed%3!=0)) return;
 
             // Place small roof equipment in the footprint's interior, including

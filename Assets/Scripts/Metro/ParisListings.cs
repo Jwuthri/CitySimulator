@@ -388,23 +388,29 @@ namespace Haven
             a.start=day;a.closingDay=0;
             return true;
         }
+        // FinishMarket publishes an independent array. Reuse the working
+        // list and compact it in order so a pending save keeps its own copy.
+        readonly List<ParisListing> listingWork=new();
         List<ParisListing> AdvanceListings(int day,MoveRound round,List<MoveChoice> choices,out bool converted){
             converted=false;
             var state=sim.State;
-            var live=new List<ParisListing>();
+            var live=listingWork;
+            live.Clear();
             if(state.ParisAreaSales!=null)state.ParisAreaSales=(int[])state.ParisAreaSales.Clone();
             if(state.ParisSalePremium!=null)state.ParisSalePremium=(int[])state.ParisSalePremium.Clone();
             if(state.ParisListings==null)return live;
             preferred.Clear();committed.Clear();
-            var listings=(ParisListing[])state.ParisListings.Clone();
-            for(int i=0;i<listings.Length;i++){
-                ref var a=ref listings[i];
+            if(live.Capacity<state.ParisListings.Length)live.Capacity=state.ParisListings.Length;
+            foreach(var row in state.ParisListings){
+                var a=row;
                 Number(ref a);
+                live.Add(a);
                 Reserve(a,round,true);
                 KeepBid(a.sale,day);KeepBid(a.purchase,day);
             }
-            foreach(var entry in listings){
-                var a=entry;
+            int retained=0;
+            for(int index=0;index<live.Count;index++){
+                var a=live[index];
                 Household owner=default;
                 bool changed=a.id>0&&(!Person(a.id,out _,out owner)||Residence(a.id)!=a.from||owner.Unit!=a.fromUnit||
                     !a.lease&&(owner.Members!=a.members||owner.ExtraUnits!=a.extra||
@@ -441,8 +447,9 @@ namespace Haven
                     if(age>=4&&!Agree(ref a,day,round))keep=Reopen(ref a,day);
                 }
                 Reserve(a,round,true);
-                if(keep)live.Add(a);
+                if(keep)live[retained++]=a;
             }
+            live.RemoveRange(retained,live.Count-retained);
             // Compare all newly accessible homes before submitting an offer.
             for(int i=0;i<live.Count;i++){
                 var a=live[i];

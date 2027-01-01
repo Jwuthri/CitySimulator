@@ -90,7 +90,8 @@ There are also nine original maps:
 
 | Map | Best for |
 | --- | --- |
-| **Port Azure** | Your first city. The game opens here. |
+| **Willow Bay** | Build a City starts in a small waterfront village. |
+| **Port Azure** | Become Mayor starts with a working city. |
 | **Crossbay** | Commutes that combine bus, train and metro |
 | **Eastbank** | Choose 100,000, 250,000, 500,000 or 1,000,000 residents |
 | **New Haven**, **Delta Reach** | Building from empty land |
@@ -114,11 +115,13 @@ All game launchers use [Build/Fusion-Master/Tidehaven.app](Build/Fusion-Master/T
 
 **Your first five minutes**
 
-1. Press <kbd>L</kbd> to follow someone through Port Azure.
-2. Open **Daily routine** to see their day, or **Household** to see their budget.
-3. Press <kbd>U</kbd>, pick a metro line and choose **Watch boarding**.
-4. Press <kbd>Tab</kbd> and choose **Traffic** to find the busiest roads and active accidents. See the [Phase 2 roadmap and traffic checks](ROADMAP.md).
-5. Open **Cities** and start somewhere new. Save first with <kbd>⌘</kbd> <kbd>S</kbd>.
+1. Choose **Build a City** for a small town, **Become Mayor** for Port Azure, or **Sandbox** to build freely.
+2. Select the first project. Click near a street to move the preview, press **R** to rotate and **Enter** to build.
+3. Watch the block open, visit your neighbor and decide how to spend the next grant.
+4. Use **All tools** for individual roads, zoning and landscaping. Choose **District view** to return.
+5. **Save** records your city and its council decisions. Choose **Load saved city** on the opening screen to return.
+
+See the [first-term guide and playtest checklist](docs/PHASES-39-48.md) for the six districts, clinic deadline and election.
 
 ## Controls
 

@@ -198,6 +198,7 @@ namespace Haven
             if(folder==s.worldFolder)return;
             s.loading=Task.Run<Action>(()=>{
                 var timetable=new ParisTransit(Path.Combine(folder,$"World{id}.bin"),s.place);
+                timetable.FitBuses(s.pulse?.atlas?.life?.heavy.Fork());
                 var bikes=new ParisVelib(folder,s.place){history=s.history};
                 var pois=ParisWalks.Places(folder,id);
                 var counts=ParisFeeds.Counts.Read(folder,id);
@@ -250,6 +251,7 @@ namespace Haven
                         };
                     }
                     var timetable=new ParisTransit(Path.Combine(folder,job=="trains"?"ParisMainline.bin":"ParisTransit.bin"));
+                    if(job=="transit")timetable.FitBuses(s.pulse?.atlas?.life?.heavy.Fork());
                     return ()=>{
                         var local=job=="transit"?timetable:s.transit?.localNetwork;
                         var trains=job=="trains"?timetable:s.transit?.mainline;

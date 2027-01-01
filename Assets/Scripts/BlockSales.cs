@@ -132,6 +132,16 @@ namespace Haven {
                     }
                 }
                 if(updates!=null)r.changes=updates.ToArray();
+                if(age<=30&&day%30==0&&r.budget.orderRates.known){
+                    r.budget.firstOccupied=reading.occupied;
+                    FirstContributor(ref r);
+                    for(int i=0;i<r.lots.Length;i++){
+                        int id=r.lots[i];
+                        if(r.fees[i]==-1||(uint)id>=Tiles.Length)continue;
+                        var t=Tiles[id];
+                        if(t.level==0||t.build>0||t.people+t.jobs==0){r.budget.firstEmpty=i+1;break;}
+                    }
+                }
                 r.now=reading;
                 ReadCollection(ref r,day);
                 if(day%30==0&&r.HasHomes)r.families=ReadFamilies(r,day);
@@ -276,8 +286,22 @@ namespace Haven {
                     r.collection.priorMissed=sim.StreetMisses(wallet.rows[0]);
                 }
                 r.collection.expectedOps=(wallet.BalanceRemainder+(long)(sim.Stats.Net+wallet.DebtService-bill.monthly)*(30-wallet.Day%30))/30;
-                r.budget=new BlockBudget{known=true,school=schoolQuote,cashForecast=new[]{path.first,path.second,path.third},scenario=basis,quoted=estimate.capital,monthly=estimate.monthly,
+                r.budget=new BlockBudget{known=true,nextCitizen=sim.NextResidentId,employedAtOrder=sim.Stats.Employed,school=schoolQuote,cashForecast=new[]{path.first,path.second,path.third},scenario=basis,quoted=estimate.capital,monthly=estimate.monthly,
+                    orderRates=sim.CurrentBill,orderDebt=wallet.DebtService,
                     plannedStarts=QuoteStarts,supplied=servedTitles,places=servedPlaces,upkeep=reviewUpkeep,housing=wallet.HousingRevenue-wallet.HousingSpending};
+                ref var plan=ref r.budget.orderRates;
+                plan.other+=reviewUpkeep;
+                var sites=new System.Collections.Generic.List<BillSite>(sim.ServiceQuote());
+                if(works.active){
+                    foreach(var road in orderQuote.segments)plan.roads+=Catalog.FullUpkeep(road);
+                    if(orderQuote.road.Count>0)r.budget.firstSite=new BillSite{kind=Kind.Road,id=orderQuote.road[0]};
+                    foreach(var item in orderQuote.services){
+                        var before=tiles[item.id];var model=item.model;
+                        plan.Add(model.kind,Catalog.Upkeep(model)-(before.kind==model.kind?Catalog.Upkeep(before):0));
+                        sites.Add(new BillSite{kind=model.kind,id=item.id,amount=Catalog.Upkeep(model)});
+                    }
+                }
+                r.budget.serviceQuote=sites.ToArray();
             }
             edit.saleNumber=r.number;
             var prior=wallet.rows;

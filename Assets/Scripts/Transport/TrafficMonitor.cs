@@ -1,13 +1,67 @@
 using System.Collections.Generic;
+using Unity.Collections;
 using static UnityEngine.Mathf;
 
 namespace Haven
 {
     public sealed partial class CitySim
     {
-        // This ledger contains every street, including roads beyond the
-        // camera. Only physical queues can confirm that a junction is stuck.
+        internal int TrafficRoadCount=>counts[1];
         internal void ReadTraffic(TrafficMonitor report,float minute){
+            int count=counts[1];
+            if(count==0)return;
+            if(CityRendering.PriorTrafficMinute){ReadTrafficReference(report,minute);return;}
+            // The daily curve depends only on this exact timestamp and the
+            // two peak bytes. Reuse the original scalar result within this
+            // refresh only. Different floating point codegen can change a
+            // rounded value on rush-hour ramps (e.g. minute 428).
+            var loads=report.StartProfile();
+            var ledger=sites.AsReadOnlySpan();
+            var order=roads.AsReadOnlySpan();
+            // Most roads only have the citywide adjustment. Mark the union
+            // of affected tiles afresh so even overlapping events and
+            // closures use the original EventPressure exactly once per road.
+            int wide=mobility?.wide??0;
+            bool[] local=null;
+            if(approaches.Count!=0||mobility!=null&&(mobility.closed.Count!=0||mobility.pressure.Count!=0)){
+                local=report.LocalEvents();
+                foreach(int tile in approaches.Keys)local[tile]=true;
+                if(mobility!=null){
+                    foreach(int tile in mobility.pressure.Keys)local[tile]=true;
+                    foreach(int tile in mobility.closed)if((uint)tile<Grid.Count)local[tile]=true;
+                }
+            }
+            bool verify=CityRendering.TrafficMinute&&CityRendering.Replay;
+            for(int i=0;i<count;i++){
+                int tile=order[i];
+                ref readonly var q=ref ledger[tile].Queues;
+                int key=(q.Morning<<8)|q.Evening;
+                int load=loads[key]-1;
+                if(load<0){
+                    load=RoadQueues.At(minute,q.Morning,q.Evening);
+                    loads[key]=(ushort)(load+1);
+                }
+                int adjustment=local!=null&&local[tile]?EventPressure(tile,minute):wide;
+                int pressure=Min(100,load+adjustment+(q.CrashStart==0?0:RoadQueues.Delay(q.CrashStart,minute)));
+                bool crash=q.CrashStart!=0&&RoadQueues.Remaining(q.CrashStart,minute)>0;
+                bool both=q.Morning>=65&&q.Evening>=65;
+                if(verify){
+                    var original=sites[roads[i]].Queues;
+                    int expected=Congestion(original,roads[i],minute);
+                    if(tile!=roads[i]||pressure!=expected||
+                       crash!=(RoadQueues.Remaining(original.CrashStart,minute)>0)||
+                       both!=(original.Morning>=65&&original.Evening>=65))
+                        throw new System.InvalidOperationException($"Traffic mismatch at road {tile}, minute {minute}, pressure {pressure} vs {expected}");
+                    report.CheckedRoads++;
+                    if(crash)report.CheckedCrashes++;
+                    if(both)report.CheckedPeaks++;
+                }
+                report.Forecast(tile,pressure,crash,both);
+            }
+        }
+
+        // Original calculation for same-player, simulation-on comparisons.
+        void ReadTrafficReference(TrafficMonitor report,float minute){
             for(int i=0;i<counts[1];i++){
                 int tile=roads[i];
                 var q=sites[tile].Queues;
@@ -35,6 +89,18 @@ namespace Haven
         readonly Dictionary<int,Junction> history=new();
         readonly List<Junction> alerts=new();
         readonly byte[] forecast=new byte[Grid.Count],live=new byte[Grid.Count];
+        // Zero is uncomputed. Store pressure + 1 for all pairs of bytes.
+        readonly ushort[] profile=new ushort[1<<16];
+        internal ushort[] StartProfile(){
+            System.Array.Clear(profile,0,profile.Length);
+            return profile;
+        }
+        bool[] localEvents;
+        internal bool[] LocalEvents(){
+            if(localEvents==null)localEvents=new bool[Grid.Count];
+            else System.Array.Clear(localEvents,0,localEvents.Length);
+            return localEvents;
+        }
         readonly List<int> measured=new();
         int last=-1,lastForecast=-1,day=-1,revision=-1;
         internal int Count=>alerts.Count;
@@ -65,8 +131,13 @@ namespace Haven
         }
         readonly HashSet<int> incidents=new(),works=new(),nextWorks=new(),nextIncidents=new();
         internal int Restrictions{get;private set;}
-        internal bool Restricted=>works.Count+incidents.Count+deep.Count>0;
-        internal bool Avoid(int tile)=>deep.Contains(tile)||works.Contains(tile)||incidents.Contains(tile);
+        readonly HashSet<int> eventBlocks=new();
+        internal void EventClosures(HashSet<int> tiles){
+            if(eventBlocks.SetEquals(tiles))return;
+            eventBlocks.Clear();eventBlocks.UnionWith(tiles);Restrictions++;
+        }
+        internal bool Restricted=>works.Count+incidents.Count+deep.Count+eventBlocks.Count>0;
+        internal bool Avoid(int tile)=>deep.Contains(tile)||works.Contains(tile)||incidents.Contains(tile)||eventBlocks.Contains(tile);
         internal void Works(Dictionary<int,float> windows,Tile[] map,float now){
             if(windows.Count==0&&works.Count==0)return;
             nextWorks.Clear();
@@ -89,6 +160,9 @@ namespace Haven
             forecast[tile]=(byte)(crash?70:Clamp((pressure-45)/2,0,26));
             if(bothPeaks)Get(tile).recurring=true;
         }
+        internal int RefreshCount,CheckedCrashes,CheckedPeaks;
+        internal long CheckedRoads;
+        internal double RefreshMs;
         internal bool Begin(CitySim sim,int routes,int second){
             if(day!=sim.State.Day||revision!=routes||second<last){
                 day=sim.State.Day;revision=routes;last=lastForecast=-1;
@@ -101,12 +175,17 @@ namespace Haven
             measured.Clear();
             foreach(var j in history.Values)j.queued=j.wait=0;
             if(lastForecast!=second/60){
+                var start=CityRendering.TrafficMinute?System.Diagnostics.Stopwatch.GetTimestamp():0L;
                 lastForecast=second/60;
                 foreach(var j in history.Values)j.recurring=false;
                 nextIncidents.Clear();
                 sim.ReadTraffic(this,second/60f);
                 if(!incidents.SetEquals(nextIncidents)){
                     incidents.Clear();incidents.UnionWith(nextIncidents);Restrictions++;
+                }
+                if(CityRendering.TrafficMinute){
+                    RefreshMs=(System.Diagnostics.Stopwatch.GetTimestamp()-start)*1000.0/System.Diagnostics.Stopwatch.Frequency;
+                    RefreshCount++;
                 }
             }
             return true;

@@ -33,12 +33,12 @@ namespace Haven
             }
         }
 
-        static void Canopy(Geo g,Vector3 p,Vector3 x,Vector3 z,float width,uint seed)
+        static void Canopy(Geo g,Vector3 p,Vector3 x,Vector3 z,float width,uint seed,bool setback)
         {
             var cloth=C(Canvas[seed%Canvas.Length]);
             var a=p+Vector3.up*3.27f+z*.05f-x*(width*.5f);
             var b=a+x*width;
-            var slope=z*1.61f-Vector3.up*.81f;
+            var slope=z*(setback?.29f:1.61f)-Vector3.up*(setback?.22f:.81f);
             if((seed&2)==0)g.Quad(a+slope,a,b,b+slope,cloth);
             else{
                 const int panels=11;
@@ -48,7 +48,7 @@ namespace Haven
                     g.Quad(q+slope,q,q+step,q+step+slope,(i&1)==0?cloth:Trim);
                 }
             }
-            var drop=slope-Vector3.up*.37f;
+            var drop=slope-Vector3.up*(setback?.156f:.37f);
             g.Quad(a+drop,a+slope,b+slope,b+drop,cloth);
         }
 

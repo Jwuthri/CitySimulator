@@ -15,7 +15,11 @@ namespace Haven
             public long at,until;
             public float direction,period,current,heading,swell;
             public float value,dust,optical,coarse,low,mid,high,direct,diffuse,gust;
-            public string text,source;
+            public string text,source,kind,line,link;
+            public double[] route;
+            public bool area,historical;
+            [NonSerialized] internal Vector3[] path;
+            [NonSerialized] internal bool report;
             public double lat,lon;
             public int delay,day,train;
             public bool cancel;
@@ -61,6 +65,8 @@ namespace Haven
         Sheet sunlight,atmosphere,level,agenda,live,recorded;
         long replayStamp;
         internal Sheet service;
+        internal readonly ParisAgenda calendar=new();
+        int calendarRevision;
         internal Row air,water,solar;
         internal readonly StreetScene street=new();
         internal string Datum=>level?.source;
@@ -153,7 +159,14 @@ namespace Haven
                 Load("atmosphere",ref atmosphere);Load("level",ref level);
                 if(city.id==10){Load("roadstate",ref roads);Load("beaches",ref beaches);}
                 if(city.id is 6 or 7 or 9 or 10 or 11)Load("swell",ref sea);
-                Load("sunlight",ref sunlight);Load("agenda",ref agenda);Load("service",ref live);
+                Load("sunlight",ref sunlight);Load("service",ref live);
+                if(city.Paris){
+                    calendar.Read(history.folder,now);
+                    if(calendarRevision!=calendar.revision){
+                        calendarRevision=calendar.revision;
+                        agenda=new Sheet{rows=calendar.rows.ToArray()};block=long.MinValue;
+                    }
+                }else Load("agenda",ref agenda);
             }
             waiting=loading;
             if(city.id==10&&atlas?.life!=null){
@@ -208,9 +221,22 @@ namespace Haven
             roadFactor=w==null?1:Clamp(1-.14f*w.rain-.15f*w.snow-.07f*weather.wet-.2f*w.mist-.12f*Clamp01((3-w.visibility)/3),.55f,1);
             if(block==(long)clock/300)return;
             atlas?.life?.Update(data.local,atlas);
-            block=(long)clock/300;version++;activity.Clear();shows.Clear();show=0;
+            block=(long)clock/300;version++;activity.Clear();shows.Clear();areaDemand=0;losses.Clear();show=0;
             if(agenda==null)return;
             foreach(var q in agenda.rows){
+                if(city.Paris){
+                    if(q.historical)continue;
+                    var window=new ParisMobility.Window{row=q,start=(float)((q.at-clock)/60),end=(float)((q.until-clock)/60)};
+                    if(window.end < -window.Tail||window.start>8*1440)continue;
+                    if(window.end>=0)shows.Add(q);
+                    float gainNow=window.Wave(0);
+                    if(gainNow>0){
+                        if(q.area)areaDemand=Min(1,areaDemand+gainNow*(window.Loss?(string.IsNullOrEmpty(q.line)?.55f:.07f):.1f));
+                        else activity.Add((window.Gateway(0),q.value*gainNow));
+                        if(window.Loss&&window.During(0))losses.Add(window);
+                    }
+                    continue;
+                }
                 if(clock>q.until+2700||clock<q.at-8*86400)continue;
                 if(clock<=q.until)shows.Add(q);
                 if(q.at-clock>3600)continue;
@@ -224,8 +250,10 @@ namespace Haven
                 if(r.text==name&&r.at<=clock&&clock-r.at<10800)return r;
             return null;
         }
+        float areaDemand;
+        internal readonly List<ParisMobility.Window> losses=new();
         internal float Demand(Vector3 p){
-            float v=0;
+            float v=areaDemand;
             foreach(var e in activity){
                 float d=(e.point-p).sqrMagnitude;
                 if(d<160000)v+=e.gain*Exp(-d/23500);

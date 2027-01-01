@@ -86,7 +86,7 @@ namespace Haven {
             ReviewQuote();initialBill=rowBill;initialCapacity=reviewCapacity;
         }
         void ReviewQuote(){
-            comparedStage=null;
+            comparedStage=null;stageYield=null;
             if(blockTab!=10)schoolQuote=default;
             if(guideMode==3)guideMode=0;
             Shader.SetGlobalFloat("_DataLayer",0);Shader.SetGlobalFloat("_OverlayActive",0);
@@ -236,11 +236,19 @@ namespace Haven {
             undoStreet=()=>{restore();undoStreet=null;ReviewQuote();};
         }
         System.Action StreetSnapshot(){
+            var linked=works.Copy();var pins=new List<int>(pinnedLots);
+            var services=new Dictionary<Kind,(CurveParcel plot,Tile model)>();
+            foreach(var pair in heldServices)services[pair.Key]=(pair.Value.plot.DraftCopy(),pair.Value.model);
+            int stage=stageChoice;
             var saved=reviewSites.ToArray();var boxes=reviewBoxes.ToArray();var plans=reviewTiles.ToArray();int selectedLot=rowIndex;
             var gaps=skipped.ToArray();var marks=new List<int>(drawnSites);
             int savedArea=passageArea;int oldSurvey=surveyLand;var savedWay=crossing;bool wasPaired=paired;
             var bank=bankPoints.ToArray();var strips=heldGaps.ToArray();var bends=heldBends.ToArray();
             return ()=>{
+                works=linked.Copy();stageChoice=stage;
+                pinnedLots.Clear();pinnedLots.UnionWith(pins);
+                heldServices.Clear();
+                foreach(var pair in services)heldServices[pair.Key]=(pair.Value.plot.DraftCopy(),pair.Value.model);
                 bankPoints.Clear();bankPoints.AddRange(bank);surveyLand=oldSurvey;passageArea=savedArea;crossing=savedWay;paired=wasPaired;
                 heldGaps.Clear();heldGaps.AddRange(strips);heldBends.Clear();heldBends.AddRange(bends);
                 skipped.Clear();skipped.AddRange(gaps);drawnSites.Clear();drawnSites.UnionWith(marks);
@@ -333,15 +341,17 @@ namespace Haven {
         void ApplyRow(){
             int expected=rowBill,shared=orderQuote.price;
             var forecast=schoolQuote;
-            var priorMix=mixReceipt==null&&resumedFrom==0&&!paintingStage?null:MixStamp();
-            ReviewQuote();
+            var priorMix=mixReceipt==null&&resumedFrom==0&&!paintingStage&&!works.active?null:MixStamp();
+            if(originalMix!=null){
+                int tab=blockTab;RefreshMix();blockTab=tab;
+            }else ReviewQuote();
             if(forecast.site>0){
                 QuoteSchool();
                 var updated=System.Array.Find(schoolOptions,q=>q.action==forecast.action);
                 if(!updated.Equals(forecast)){Notify("School estimate changed · review again");return;}
                 schoolQuote=updated;
             }
-            if((priorMix!=null||resumedFrom>0)&&priorMix!=MixStamp()){
+            if(priorMix!=null&&priorMix!=MixStamp()){
                 if(blockTab==9)RefreshMix();
                 Notify("Opening conditions changed · review again");return;
             }
@@ -385,7 +395,6 @@ namespace Haven {
                 var key=R((W-350)*.5f,79,350,27);
                 Fill(key,Ink,9);Txt(key,showFuture?"Permitted heights · includes deferred lots":"First openings · dotted means under review",13,White,true,1);
             }
-            if(blockTab!=9&&blockTab!=10&&blockTab!=13)originalMix=otherMix=null;
             if(BendVisible&&blockTab!=9&&blockTab!=10&&blockTab!=13)BendPanel();
             if(ZoneCompact){BatchMap();if(reviewingRow||addingLots)ZoneDock();if(reviewingRow)ReachKey();return;}
             if(resumedFrom==0&&DockReturn(W-464,98))return;

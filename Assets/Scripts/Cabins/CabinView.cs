@@ -9,8 +9,30 @@ namespace Haven
     public sealed partial class Mayor
     {
         CabinView cabin;
+        Ticket? parisCoach;
+        bool ViewParisCoach(int line,Vector3 point){
+            var ride=new Ticket{network=Passengers.M+line,seat=56};
+            var service=passengers.lines[ride.network];
+            if(service==null||service.fleet==0)return false;
+            float closest=float.MaxValue;
+            for(int v=0;v<service.fleet;v++){
+                float d=(metro.Seat(line,v,81).center-point).sqrMagnitude;
+                if(d<closest){closest=d;ride.vehicle=v;}
+            }
+            Open(Panel.None);
+            parisCoach=ride;
+            return true;
+        }
         bool UpdateCabin(bool requested,float orbitDelta=0)
         {
+            if(parisCoach is Ticket coach&&ParisPlaying&&panel==Panel.None&&!Input.GetKeyDown(KeyCode.Escape)
+                &&passengers.lines[coach.network] is { } service&&coach.vehicle<service.fleet){
+                cabin??=new CabinView();
+                cabin.peopleLibrary=view.streetLibrary;
+                cabin.Show(cam,sim,passengers,coach,default,localTime*60,(cabinActive?0:-23)+orbitDelta,quick);
+                return true;
+            }
+            parisCoach=null;
             if(!requested||panel!=Panel.Street||!subjectVisible||subject.Id<=0||
                !sim.TravelerAt(subject.Home,subject.Slot,out var person)||person.Id!=subject.Id||!LiveRide(person,out var ride)||
                ride.seat<0||ride.Phase(localTime*60)!=RidePhase.Riding){
@@ -23,7 +45,7 @@ namespace Haven
             return true;
         }
         void DrawCabin(){if(Event.current.type==EventType.Repaint)cabin?.Draw();}
-        void DisposeCabin(){cabin?.Dispose();cabin=null;}
+        void DisposeCabin(){parisCoach=null;cabin?.Dispose();cabin=null;}
     }
 
     // Dedicated coach layer. Surface services look through the windows onto
@@ -39,6 +61,7 @@ namespace Haven
         readonly Mesh shell=new Mesh{name="Passenger saloon"},tunnel=new Mesh{name="Tunnel lining"};
         readonly MeshRenderer lining;
         readonly List<Ticket> manifest=new List<Ticket>(256);
+        readonly List<int> entrySeats=new List<int>(162);
         readonly SeatActor[] actors=new SeatActor[61];
         readonly int[] ids=new int[61];
         readonly int[] styles=new int[61];
@@ -133,7 +156,12 @@ namespace Haven
                 }
             }
             int selected=ride.seat%perCar;
-            ids[selected]=hero.Id;styles[selected]=StreetActor.Look(hero);
+            trips.EntrySeats(network,ride.vehicle,manifest,entrySeats);
+            foreach(int seat in entrySeats)if(seat/perCar==car){
+                int id=Passengers.EntryLook(network,ride.vehicle,seat);
+                ids[seat%perCar]=id;styles[seat%perCar]=id%8;
+            }
+            if(hero.Id>0){ids[selected]=hero.Id;styles[selected]=StreetActor.Look(hero);}
             for(int n=0;n<actors.Length;n++){
                 int id=ids[n];
                 var a=actors[n];

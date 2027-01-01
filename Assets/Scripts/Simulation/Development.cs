@@ -281,7 +281,10 @@ namespace Haven
                 if (Sites[i].Basis != Site.Fingerprint(t)) Counters[3] = 1;
                 if (t.build > 0 || (Grid.Zoned(t.kind) && (!t.mapped || t.level == 0))) Counters[8] = 0;
                 // Staff-dependent costs are added to the ledger after hiring.
-                if (!t.mapped && !Catalog.StaffLimited(t)) stats.Expenses += Catalog.Upkeep(t);
+                if (!t.mapped && !Catalog.StaffLimited(t)){
+                    int cost=Catalog.Upkeep(t);
+                    stats.Expenses+=cost;stats.bills.Add(t.kind,cost);
+                }
                 if (t.build > 0) continue;
                 if (t.kind == Kind.Industry) stats.FilterCost += 4 * t.level;
                 if (Catalog.StaffLimited(t) && Catalog.Funding(t)>0) stats.OutreachCost += 85;

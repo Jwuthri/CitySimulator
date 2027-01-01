@@ -69,11 +69,15 @@ namespace Haven
             }
             return flags;
         }
+        // Published samples own their arrays. Only the staging list is reused.
+        readonly List<int> serviceReadings=new();
         void CloseServices(int day){
             var past=State.continuity;
             if(past?.Length>0&&past[^1]?.day==day)return;
             var today=new ServiceSample{day=day};
-            var readings=new List<int>(BuildingCount*2);
+            var readings=serviceReadings;
+            readings.Clear();
+            if(readings.Capacity<BuildingCount*2)readings.Capacity=BuildingCount*2;
             var drops=new List<int>();
             var flags=new Dictionary<int,int>();
             for(int i=0;i<BuildingCount;i++){

@@ -31,7 +31,26 @@ namespace Haven
         internal sealed class Path
         {
             internal Line line;
-            internal Vector3[] points;
+            internal Vector3[] points,bearing,sourcePoints;
+            internal float[] sourceLength;
+            internal float surveyStart,surveyEnd;
+            internal HashSet<int> breaksBefore;
+            internal bool Outside(float m){
+                if(bearing==null)return false;
+                if(m<length[0]||m>length[^1])return true;
+                if(breaksBefore==null)return false;
+                int i=Array.BinarySearch(length,m);
+                return i<0&&breaksBefore.Contains(~i);
+            }
+            internal Vector3 Heading(float m,float distance){
+                if(bearing==null)return Tangent(m,distance);
+                int j=Array.BinarySearch(length,m);
+                if(j>=0)return bearing[j];
+                j=~j;
+                if(j==0)return bearing[0];
+                if(j==length.Length)return bearing[^1];
+                return Vector3.Lerp(bearing[j-1],bearing[j],InverseLerp(length[j-1],length[j],m)).normalized;
+            }
             internal float[] length,at;
             internal string[] stops;
             internal string origin,destination;
@@ -62,6 +81,9 @@ namespace Haven
                 return inbound?len-m:m;
             }
             internal Vector3 Point(float m){
+                bool external=Outside(m);
+                var length=external?sourceLength:this.length;
+                var points=external?sourcePoints:this.points;
                 int j=Array.BinarySearch(length,m);
                 if(j>=0)return points[j];
                 j=~j;
@@ -133,6 +155,32 @@ namespace Haven
             }
         }
 
+        internal readonly List<Path> busPaths=new();
+        internal void FitBuses(HeavyRoads roads){
+            if(roads==null||busPaths.Count==0)return;
+            var time=System.Diagnostics.Stopwatch.StartNew();
+            int workers=Min(5,1+busPaths.Count/50);
+            var groups=new HeavyRoads[workers];
+            System.Threading.Tasks.Parallel.For(0,workers,i=>{
+                var search=groups[i]=roads.Fork();
+                for(int j=i*busPaths.Count/workers;j<(i+1)*busPaths.Count/workers;j++){
+                    var path=busPaths[j];
+                    try{search.Match(path);}
+                    catch(Exception ex){
+                        // A malformed route must not take down every other
+                        // line in this feed. Report it and fail the audit.
+                        search.misses++;
+                        Debug.LogWarning($"Bus match failed {path.line.name} {ex}");
+                    }
+                }
+            });
+            foreach(var search in groups){
+                roads.busPaths+=search.busPaths;roads.matchedPaths+=search.matchedPaths;
+                roads.busLinks+=search.busLinks;roads.misses+=search.misses;
+                roads.detours+=search.detours;roads.worstMatch=Max(roads.worstMatch,search.worstMatch);
+            }
+            Debug.Log($"Bus street fit paths={roads.busPaths} matched={roads.matchedPaths} links={roads.busLinks} misses={roads.misses} gaps={roads.detours} tail={roads.worstMatch:F0} ms={time.ElapsedMilliseconds}");
+        }
         internal readonly Line[] lines;
         internal readonly List<Ride> active=new(6000);
         internal readonly int[] counts=new int[ModeCount];
@@ -196,6 +244,7 @@ namespace Haven
                     p.at[j]=r.ReadSingle();
                 }
                 int count=r.ReadInt32();
+                if(p.line.mode==Bus&&count>0)busPaths.Add(p);
                 for(int j=0;j<count;j++)trips[k++]=new Trip(p,r);
             }
             if(k!=trips.Length||r.BaseStream.Position!=raw.Length)throw new InvalidDataException("Incomplete timetable");
@@ -210,6 +259,22 @@ namespace Haven
         CityPulse.Sheet observations;
         readonly Dictionary<(int date,int number),CityPulse.Row> trains=new();
         readonly Dictionary<Line,CityPulse.Row> corrections=new();
+        // Only interruptions affect scheduled service. A game crowd changes
+        // capacity in the city, never a reported GTFS departure time.
+        int eventVersion=-1;
+        readonly HashSet<Line> reduced=new();
+        internal void Interruptions(CityPulse pulse){
+            if(eventVersion==pulse.version)return;
+            eventVersion=pulse.version;
+            if(pulse.losses.Count==0&&reduced.Count==0)return;
+            reduced.Clear();nextHour=double.MinValue;
+            foreach(var w in pulse.losses)foreach(var line in lines){
+                if(line.mode is not (Metro or Rer or Bus or Tram))continue;
+                string code=line.mode==Metro?"M"+line.name:"RER "+line.name;
+                if(string.IsNullOrEmpty(w.row.line)||line.mode is Metro or Rer&&w.Serves(code))reduced.Add(line);
+            }
+        }
+        internal bool Reduced(Line line)=>!archive&&reduced.Contains(line);
         internal void Observe(CityPulse.Sheet doc){
             if(observations==doc)return;
             observations=doc;
@@ -255,6 +320,7 @@ namespace Haven
                         else if(corrections.Count>0)corrections.TryGetValue(t.path.line,out update);
                     }
                     if(update?.cancel==true)continue;
+                    if(Reduced(t.path.line)&&(Geo.Hash((uint)i)&3)==0)continue;
                     int delay=update?.delay??0;
                     double start=anchor+t.start+delay;
                     if(start<nextHour&&start+t.duration>now)starts.Add((i,start,delay));

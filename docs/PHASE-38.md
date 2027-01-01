@@ -75,3 +75,43 @@ python3 -u Tools/isolated-decade.py --offscreen --five-million --reserve-first
 ```
 
 Local evidence is in `Build/Isolated5M/20261231-170832/Results.md`. The initial phase 38 year is `20261231-164053`, the short loading profile is `20261231-161927` and the phase 37 baseline is `20261231-151338`. Logs and checksums identify the tested build even if a later build replaces the shared app.
+
+## Follow-up on retail, frame timing and saves
+
+This follow-up uses short runs only. The 365-day figures above describe the earlier build. The new tests cannot establish the late-year employment trajectory or rule out rare pauses.
+
+### Changes
+
+- On renewal, a shop with at least 20 trading days, customers and 80% staffing can seek a lower rent if it earns money before rent. The proposed rent is 85% of average daily earnings before rent, subject to a floor of half the neighborhood asking price. The shop keeps the lower of that offer and the ordinary renewal. The calculation leaves the existing cash balance and losses intact. The retail audit estimates how many workers are at firms with losses before and after rent using the current rent and the last completed month.
+- The lease checks include nine successive renewals at 100 daily operating earnings and an asking rent of 144. The shop reaches 85 and keeps a margin. Separate cases cover the floor, weak staffing, losses before rent, normal increases and factories.
+- Monthly occupancy scans visit each household once. Posting a bill skips the building stress calculation when the household contribution is unchanged. The moving market reuses its working list and publishes a separate array for snapshots.
+- Large cities scan buildings in batches of 512 while replaying the previous scene. The same budget applies after an incident. A synchronous refresh processes the remaining buildings. The history pass compares lots in parallel and records changes in order. Continuity, civic decisions and monthly accounts can finish on separate frames.
+- Save capture partitions residents and households, preserving the original order of hospital handovers, shifts and commuters. On macOS the system DEFLATE encoder writes the same THB2 gzip members using reusable buffers. The editor compares the decoded result to the legacy representation and exercises malformed input. Autosave time includes capture, writing and the overlapping calendar transition. The log reports the write separately.
+
+### Focused verification
+
+The final signed build completed 36 days in a five-million-resident Eastbank city and resumed through day 38. The economy suite passed, including the nine-renewal case, the shop competition comparison, housing settlement and the day 112 replay with and without worker threads. The runner recorded one player PID and no other players or Unity editors in 55 samples. The application signature and assembly hash matched at both ends.
+
+| Measure | First 36-day check | Final 36-day check |
+| --- | ---: | ---: |
+| First day at 8 a.m. | 45.1 ms | 40.2 ms |
+| First day at 11 a.m., including fire response | 48.2 ms | 21.0 ms |
+| Worst daytime frame | 52.5 ms | 40.2 ms |
+| Worst midnight frame | 35.5 ms | 22.9 ms |
+| Day 30 midnight peak | 35.5 ms | 22.3 ms |
+| Mean full midnight transition | 1.377 s | 1.388 s |
+| Worst full transition | 3.110 s | 3.054 s |
+| Autosave including concurrent simulation | 4.110 s | 4.149 s |
+| Manual save | 3.295 s | 3.432 s |
+
+Both short checks include the new lease and save code. The final check also splits incident updates and service settlement. All 36 employment and population counts matched each other and the corresponding days in the original phase 38 year. The two short runs' day 30 and 36 audits matched except for memory. The city finished day 36 with 5,102,913 residents, 3,013,619 workers and 2,593,910 retail workers. The first month contained no commercial rent charges. Day 35 was the first rent review. This window provides no evidence of a late-year employment gain.
+
+Of 5,902 midnight intervals, none reached 33 ms. The 8 a.m. frame still spent 24.2 ms rendering and 13.6 ms on traffic. Five moving days and the monthly settlement exceeded two seconds across many frames. For context, the original phase 38 build averaged 1.289 s across the same 36 days, with a 21.5 ms peak midnight frame and a 110.3 ms first morning peak. The new midnight timing includes building preparation that previously ran after the transition. Other shared rendering changes also landed between builds.
+
+Autosave captured the city in 417 ms with a 36 ms initial main-thread step. Writing took 3.738 s. Both reloads verified the saved camera in 4.225 and 4.714 s. Forced completion of offscreen blocks took another 9.266 s after resuming. The appointment check matched all 8,936,299 entries in serial order. Transport recorded 1,749,904 tickets and no missed legs. Unity emitted 18 thread finalization warnings after completion.
+
+Use the short command below to include the first monthly settlement and rent review. Local results are in `Build/Isolated5M/20261231-231812/Results.md`. The earlier 36-day check is `20261231-230303` and the eight-day check is `20261231-224624`.
+
+```sh
+python3 -u Tools/isolated-decade.py --offscreen --five-million --reserve-first --days 36
+```

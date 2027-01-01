@@ -188,6 +188,9 @@ namespace Haven
             if(at!=Vector3.zero)s.traffic.ShowPassage(false,out _,out _);
             LiveLook(at+Vector3.up*1.8f,29,Atan2(dir.x,dir.z)*Rad2Deg+9,15);
             yield return LiveShot("portal");s.traffic.AuditTraffic("portal",at);
+            yield return s.traffic.ReviewLanes(folder,pass=>ok&=pass);
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-heavyQA")>=0)
+                ok&=s.pulse.atlas.life.heavy.Audit(folder,s.transit?.localNetwork);
             ClockAt(22);
             yield return null;yield return null;
             LiveLook(cross+Vector3.up,48,yaw,36);

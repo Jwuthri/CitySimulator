@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor
 import requests
 from regions import regions
+import paris_events
 
 UTC=dt.timezone.utc
 ZONES=['Europe/Paris','America/Los_Angeles','America/New_York','Europe/London','Asia/Tokyo','Europe/Madrid','Asia/Dubai']
@@ -75,7 +76,7 @@ def refresh(i,folder,name,func,seconds):
         if path.exists() and 0<=time.time()-path.stat().st_mtime<seconds:return
         doc=func(i)
         if doc is None:return
-        if not doc.get('rows') and name!='service':raise ValueError('empty')
+        if not doc.get('rows') and name not in ('service','civic','stadiums','idfm'):raise ValueError('empty')
         doc['received']=now()
         raw=json.dumps(doc,ensure_ascii=False,allow_nan=False,separators=(',',':'))
         with tempfile.NamedTemporaryFile('w',dir=folder,delete=False,encoding='utf-8') as f:f.write(raw)
@@ -95,6 +96,9 @@ def barcelona(i):
 
 def run(i,folder):
     jobs=[('sunlight',sunlight,3600),('service',service,55),('agenda',events,10800),('atmosphere',air,10800),('level',water,600 if i<=8 else 3600)]
+    if i==5:
+        jobs.extend([('stadiums',paris_events.stadiums,21600),('civic',paris_events.civic,900),
+                     ('idfm',paris_events.idfm,300)])
     if i in (6,7,9,10,11):jobs.append(('swell',swell,3600))
     if i==10:jobs.extend([('roadstate',barcelona,260),('beaches',strand,1800)])
     with ThreadPoolExecutor(4) as pool:
@@ -118,7 +122,7 @@ def events(i):
     start=today-dt.timedelta(days=8);end=today+dt.timedelta(days=10)
     rows=[]
     def add(label,a,b,t,u,strength,source):
-        if not (near(i,a,b) and start.timestamp()<=t<=end.timestamp() and 0<u-t<=16*3600):return
+        if not ((near(i,a,b) or i==5 and abs(a-48.859)<.09 and abs(b-2.326)<.135) and start.timestamp()<=t<=end.timestamp() and 0<u-t<=16*3600):return
         rows.append(dict(text=' '.join(label.split())[:90],lat=a,lon=b,at=int(t),until=int(u),value=strength,source=source))
     for name,a,b,days,x,y in REGULAR[i]:
         for j in range(18):
@@ -154,7 +158,7 @@ def events(i):
         key=os.environ.get('TIDEHAVEN_TICKETMASTER')
         if not key:return
         _,lat,lon,*_=regions[i]
-        data=get('https://app.ticketmaster.com/discovery/v2/events.json',apikey=key,latlong=f'{lat},{lon}',radius=6,unit='km',size=150,sort='date,asc',endDateTime=end.astimezone(UTC).strftime('%Y-%m-%dT%H:%M:%SZ'))
+        data=get('https://app.ticketmaster.com/discovery/v2/events.json',apikey=key,latlong=f'{lat},{lon}',radius=10 if i==5 else 6,unit='km',size=150,sort='date,asc',endDateTime=end.astimezone(UTC).strftime('%Y-%m-%dT%H:%M:%SZ'))
         for q in data.get('_embedded',{}).get('events',[]):
             d=q['dates'];v=q['_embedded']['venues'][0];p=v.get('location')
             if not p or d['status']['code'] in ('cancelled','postponed') or 'dateTime' not in d['start']:continue

@@ -313,6 +313,29 @@ namespace Haven
             Check(!CitySim.FactoryBid(mill,100,false),"factory bid above early limit");
             mill.WagePremium=5;mill.Today.Missed=0;
             Check(!CitySim.FactoryBid(mill,100,false),"raised without lost orders");
+            var store=new Operations{Kind=Kind.Shops,Rent=120};
+            store.Crew.Positions=10;store.Crew.Hired=8;
+            store.LastMonth.Days=30;store.LastMonth.Customers=1500;
+            store.LastMonth.Profit=-600;
+            Check(CitySim.RenewShopLease(store,144)==85,"viable shop cannot retain a trading margin");
+            Check(CitySim.RenewShopLease(store,200)==100,"landlord accepted less than half the market rate");
+            store.Crew.Hired=7;
+            Check(CitySim.RenewShopLease(store,144)==120,"vacant shop received turnover rent");
+            store.Crew.Hired=10;store.LastMonth.Profit=-3600;
+            Check(CitySim.RenewShopLease(store,144)==120,"rent hid an operating loss");
+            store.LastMonth.Profit=6000;
+            Check(CitySim.RenewShopLease(store,144)==124,"profitable shop kept an unnecessary discount");
+            store.LastMonth.Profit=-600;store.Kind=Kind.Industry;
+            Check(CitySim.RenewShopLease(store,144)==120,"retail lease changed factory terms");
+            // A staffed retailer makes 100 a day before rent in an area
+            // asking 144. Follow the same shop across successive renewals.
+            store.Kind=Kind.Shops;store.Rent=0;
+            for(int month=0;month<9;month++){
+                store.LastMonth.Profit=30L*(100-store.Rent);
+                store.Rent=CitySim.RenewShopLease(store,144);
+                Check(store.Rent<=85,"renewal removed the trading margin");
+            }
+            Check(store.Rent==85,"turnover rent never reached its sustainable rate");
             Debug.Log("Competition and replacement checks passed");
         }
 

@@ -75,11 +75,12 @@ namespace Haven
             Txt(R(x+210,y+57,96,30),ClockText((int)now),15,White,true,2);
             Fill(R(x,y+94,306,6),Soft,3);
             if(used>0)Fill(R(x,y+94,306f*used/site.bays.Count,6),Gold,3);
-            int onFloor=0;
+            int onFloor=site.Visitors(now,parkDeck);
             foreach(var v in site.stays)if(v.bay.floor==parkDeck&&v.Here(now))onFloor++;
             parkDeck=ParkStep(x,y+112,306,"Level  ·  "+onFloor+" / "+(site.bays.Count/floors),parkDeck,0,floors-1,(parkDeck+1)+" / "+floors);
             ParkingDiagram(site,R(x,y+156,306,172),now);
-            Txt(R(x,y+334,306,24),site.open?"Gold   Occupied          Mint   Free":"Connect a road along the site",13,site.open?Muted:Rose,true,1);
+            int fans=site.Visitors(now);
+            Txt(R(x,y+334,306,24),!site.open?"Connect a road along the site":fans>0?fans+" event visitors   ·   Mint   Free":"Gold   Occupied          Mint   Free",13,site.open?Muted:Rose,true,1);
             int fee=ParkStep(x,y+368,306,"Price per visit",t.parkingFee,0,30,Fee(t.parkingFee));
             int decks=ParkStep(x,y+411,306,"Floors",floors,1,8,floors.ToString());
             if(fee!=t.parkingFee || decks!=floors){
@@ -99,9 +100,9 @@ namespace Haven
                 var departure=site.Next(now,false,parkDeck);
                 if(PrimaryButton(R(x,y+516,148,36),"Watch arrival")){WatchParking(arrival??site.Next(now,true),true);return;}
                 if(Button(R(x+158,y+516,148,36),"Watch departure")){WatchParking(departure??site.Next(now,false),false);return;}
-            }else Txt(R(x,y+516,306,36),"No visits booked at this price",14,Muted,true,1);
+            }else Txt(R(x,y+516,306,36),"No resident visits booked",14,Muted,true,1);
             Txt(R(x,y+563,306,30),"City parking receipts   $"+wallet.parkingIncome.ToString("N0"),14,Mint,true);
-            static bool OccupiedDeck(ParkingLot lot,int floor,float time)=>lot.stays.Exists(v=>v.bay.floor==floor&&v.Here(time));
+            static bool OccupiedDeck(ParkingLot lot,int floor,float time)=>lot.Visitors(time,floor)>0||lot.stays.Exists(v=>v.bay.floor==floor&&v.Here(time));
         }
     }
 }

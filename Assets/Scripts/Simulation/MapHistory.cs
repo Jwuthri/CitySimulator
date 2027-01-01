@@ -254,17 +254,17 @@ namespace Haven
         // Edits and loading can touch any lot. A day only changes structures
         // and the lots that growth reports.
         void RecordMap(bool advance){
-            if(!advance){Past.NoteAll(Tiles,State.Day);return;}
-            // Paris has sixty thousand buildings, and few change in a day.
-            // Every core looks for those. One thread then writes them in order.
-            int n=BuildingCount;
+            if(!advance&&(Past.Opening<0||!StreamHousing)){Past.NoteAll(Tiles,State.Day);return;}
+            // A same-day refresh (including a fire) can touch any lot.
+            // Compare in parallel, then append changes in original lot order.
+            int n=advance?BuildingCount:Tiles.Length;
             const int part=512;
             if(fresh.Length<n)fresh=new bool[n];
             System.Threading.Tasks.Parallel.For(0,(n+part-1)/part,k=>{
-                for(int i=k*part;i<Math.Min(n,(k+1)*part);i++)fresh[i]=Past.Differs(Tiles,BuildingId(i));
+                for(int i=k*part;i<Math.Min(n,(k+1)*part);i++)fresh[i]=Past.Differs(Tiles,advance?BuildingId(i):i);
             });
-            for(int i=0;i<n;i++)if(fresh[i])Past.Note(Tiles,BuildingId(i),State.Day);
-            foreach(int lot in land)Past.Note(Tiles,lot,State.Day);
+            for(int i=0;i<n;i++)if(fresh[i])Past.Note(Tiles,advance?BuildingId(i):i,State.Day);
+            if(advance)foreach(int lot in land)Past.Note(Tiles,lot,State.Day);
         }
     }
 

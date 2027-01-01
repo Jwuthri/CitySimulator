@@ -201,7 +201,7 @@ namespace Haven
             // Passive re-paints use yesterday's managed snapshot. Any click
             // must see the published day before inspecting or changing it.
             if(midnightPending && (evt.type==EventType.MouseDown || !PassiveCity))FinishMidnight();
-            if(!findingPlace&&leaveAction==null&&!onFoot&&!LiveViewer&&dockMenu!=MoreMenu&&MayorDeskInput(evt))return;
+            if(!quayLobby&&!QuaySimple&&!findingPlace&&leaveAction==null&&!onFoot&&!LiveViewer&&dockMenu!=MoreMenu&&MayorDeskInput(evt))return;
             // Captured zoning gestures must receive the release even when
             // the pointer moves away from a button or over the dock.
             if(!HudEvent(evt)&&!(diagnostic&&(hudTestClick.HasValue||testDirectoryKey!=null)&&evt.type==EventType.Layout)){
@@ -230,6 +230,11 @@ namespace Haven
             mouseUI=diagnostic&&original==null?new Vector2(-100,-100):Event.current.mousePosition/scale;
             GUI.matrix=Matrix4x4.Scale(new Vector3(scale,scale,1));
             hitCount=0;tip=null;
+            if(QuayHud()){
+                GUI.matrix=Matrix4x4.identity;
+                if(original!=null)Event.current=original;
+                return;
+            }
             if(findingPlace){
                 if(liveParis?.map==true&&Event.current.type==EventType.Repaint)RegionTerrain();
                 PlaceDialog();
@@ -287,7 +292,7 @@ namespace Haven
                 if(PlaceButtonVisible){PlacePin();PlaceControls();}
                 bool bar=CityBarVisible;
                 if(bar)CityBar();else Header();
-                ParisBar();
+                ParisBar();QuayReturn();
                 StarCelebration();
                 EventNotice();
                 if(tourPlan==null&&!venueActive)JourneyStrip();
@@ -368,6 +373,8 @@ namespace Haven
                     if(PassiveCity&&anchor<0&&firstPoint<0&&!moving&&!orbit&&!hideUI&&!performanceVisible)ReviewNotice();
                 }
                 if(ParisPlaying&&!drawer&&!InteriorBar&&!Designing)ParisGameBar(liveParis);
+                if(sim.mobility!=null&&!drawer&&!InteriorBar&&!Designing&&!LiveViewer&&panel==Panel.None&&tool==0&&!SearchExpanded&&!RegionActive)
+                    ParisEventHud(sim.mobility);
                 if(tip!=null){
                     label.font=bold;label.fontSize=largerText?15:13;
                     measuredLabel.text=tip;
@@ -1180,6 +1187,11 @@ namespace Haven
                 if(HudTab(R(x+width/2,y,width/2,36),"Settings",citySettings))citySettings=true;
                 y+=46;
                 if(citySettings){SettingsRows(x,y,width);return;}
+                if(!ParisPlaying&&!liveControl&&(!diagnostic||QuayActive)){
+                    var modes=R(x,(H+height)/2+12,width,40);
+                    BlockInput(modes);
+                    if(QButton(modes,"Choose a play mode",true,34)){LeaveCity("New city",QuayWelcome);return;}
+                }
                 if(PrimaryButton(R(x,y,width,44),"Resume "+city))Close();
                 float half=width/2-5,right=x+half+10;
                 if(Button(R(x,y+58,half,42),branch==""?"Save city":"Save "+branch))RequestCitySave();

@@ -179,6 +179,9 @@ namespace Haven
                 if(f.name!=null&&f.parts!=null)foreach(var part in f.parts)part.name??=f.name;
             }
             foreach(var f in buildings){
+                // A parcel address is an inspector label, never a shop sign or a shared estate name.
+                if(world==5 && f.name==null && StreetVision.Lookup(f) is StreetVision.Site measured &&
+                    !string.IsNullOrEmpty(measured.address)) f.name=measured.address;
                 if(f.name==null&&f.shops==null)continue;
                 if(!named.TryGetValue(f.tile,out var old)||old.name==null&&f.name!=null)named[f.tile]=f;
             }

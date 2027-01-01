@@ -416,7 +416,7 @@ namespace Haven
 #endif
         // Independent managed reference for the Burst dispatch pass. Reuse
         // one set of counters for the full sweep, including backward jumps.
-        internal void CheckManifest(float minute,ServicePattern[] expected)
+        internal void CheckManifest(float minute,ServicePattern[] expected,bool fullScan=false)
         {
             int bucket=Bucket(minute);
             for(int i=0;i<Services;i++){
@@ -425,16 +425,20 @@ namespace Haven
                 Array.Clear(l.load,0,l.fleet);Array.Clear(l.occupied,0,l.fleet);
                 Array.Clear(l.waiting,0,l.waiting.Length);
                 Array.Clear(l.entered,0,l.fleet);Array.Clear(l.exited,0,l.fleet);
-                l.boarded=prior[i*Stride+bucket];
+                l.boarded=fullScan?0:prior[i*Stride+bucket];
             }
-            for(int p=offsets[bucket];p<offsets[bucket+1];p++){
-                var t=tickets[activity[p]];
-                if(minute<t.queue)continue;
+            // Eastbank audit: bypass both the activity index and cumulative
+            // boarding counts, including tickets from delayed earlier runs.
+            int end=fullScan?Count:offsets[bucket+1];
+            for(int p=fullScan?0:offsets[bucket];p<end;p++){
+                var t=tickets[fullScan?p:activity[p]];
+                if(t.seat<0||minute<t.queue)continue;
                 var l=expected[t.network];
-                if(minute<t.aboard)l.waiting[t.from]++;
+                float clock=fullScan&&t.network<M?busMinutes[t.network*BusNetwork.MaxFleet+t.vehicle]:minute;
+                if(clock<t.aboard)l.waiting[t.from]++;
                 else{
-                    if(Bucket(t.aboard)==bucket)l.boarded++;
-                    if(minute<t.exit){
+                    if(fullScan||Bucket(t.aboard)==bucket)l.boarded++;
+                    if(clock<t.exit){
                         l.load[t.vehicle]++;
                         if(t.seat<64)l.occupied[t.vehicle]|=1UL<<t.seat;
                     }
@@ -442,8 +446,8 @@ namespace Haven
                 var dwell=lines[t.network].dwell;
                 int a=t.from,b=t.to;
                 if(!l.loop&&a>b){a=dwell.Length-a;b=(dwell.Length-b)%dwell.Length;}
-                if(minute>=t.doors&&minute<(double)t.doors+dwell[a])l.entered[t.vehicle]++;
-                if(minute>=t.arrive&&minute<(double)t.arrive+dwell[b])l.exited[t.vehicle]++;
+                if(clock>=t.doors&&clock<(double)t.doors+dwell[a])l.entered[t.vehicle]++;
+                if(clock>=t.arrive&&clock<(double)t.arrive+dwell[b])l.exited[t.vehicle]++;
             }
             for(int i=0;i<Services;i++){
                 var actual=lines[i];if(actual==null)continue;

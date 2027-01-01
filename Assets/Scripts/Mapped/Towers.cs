@@ -6,7 +6,7 @@ namespace Haven
 {
     public static partial class MappedArt
     {
-        static void TowerFace(Geo g,Vector3 a,Vector3 b,float h,uint seed,int lod)
+        static void TowerFace(Geo g,Vector3 a,Vector3 b,float h,uint seed,int lod,float sill)
         {
             float w=(b-a).magnitude;
             var dir=(b-a)/w;
@@ -38,6 +38,10 @@ namespace Haven
                 float wide=variant==4 ? 2.1f:1.24f;
                 // Preserve the front plane and width of a medium-distance
                 // rib. Its 44 cm bevel and end caps only need boxes up close.
+                // A projecting fin ends above the clear storefront or
+                // passage. Measure down from the eave, not the roof peak.
+                float rib=Min(h,a.y-sill);
+                if(rib<=0)return;
                 var side=dir*(wide*.5f);
                 var face=front*(lod==Mid?.79f:.35f);
                 float yaw=lod==Close ? Atan2(-dir.z,dir.x)*Rad2Deg : 0;
@@ -46,9 +50,9 @@ namespace Haven
                     var q=a+dir*(1.37f+(w-2.74f)*i/(bars-1))+face;
                     if(lod!=Close)
                     {
-                        g.Quad(q-side-up*h,q-side,q+side,q+side-up*h,edge);
+                        g.Quad(q-side-up*rib,q-side,q+side,q+side-up*rib,edge);
                     }
-                    else g.Box(q-up*(h*.5f),new Vector3(wide,h+.52f,.88f),edge,yaw);
+                    else g.Box(q-up*((rib-.26f)*.5f),new Vector3(wide,rib+.26f,.88f),edge,yaw);
                 }
             }
         }

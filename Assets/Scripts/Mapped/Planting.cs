@@ -57,7 +57,7 @@ namespace Haven
                     var district=map.regions[z*RealRegion.Across+x];
                     if(district==null)continue;
                     foreach(var f in district){
-                        if(f.type!=1||f.minHeight>5)continue;
+                        if(f.type!=1||f.minHeight>5||f.streetShell is StreetShell.Overhead or StreetShell.Canopy)continue;
                         var bounds=f.pickBounds;
                         if(Abs(bounds.center.x-p.x)>bounds.extents.x||Abs(bounds.center.z-p.z)>bounds.extents.z)continue;
                         bool inside=false;

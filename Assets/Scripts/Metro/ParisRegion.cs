@@ -30,7 +30,7 @@ namespace Haven
         }
         internal struct Call
         {
-            internal int hub,arr,dep,flags,board,exit,load;
+            internal int hub,arr,dep,flags,board,exit,load,unavailable,demand,visitors;
         }
         internal sealed class Train
         {
@@ -78,6 +78,7 @@ namespace Haven
         internal static int Seconds(float hour)=>ServiceTime(Mathf.FloorToInt(hour*3600));
         readonly int[] district=new int[N*N];
         internal ParisRegion(CitySim sim,MetroNetwork network):base(sim){
+            eventCodes=Array.ConvertAll(network.paris.routes,r=>r.Code);
             using var file=new BinaryReader(new MemoryStream(File.ReadAllBytes(
                 System.IO.Path.Combine(Application.streamingAssetsPath,"Regions","ParisRegion.bin"))));
             if(file.ReadInt32()!=0x50525331)throw new InvalidDataException("Paris region version");
@@ -112,6 +113,7 @@ namespace Haven
                     line.edges.Add(Min(id,prev)*hubs.Length+Max(id,prev));
                 }
             }
+            entries=new ParisEntries(this,network.paris);
             foreach(int id in lines[31].stops){
                 var hall=hubs[id];
                 if(!hall.city)continue;
@@ -180,10 +182,11 @@ namespace Haven
             foreach(var l in lines)l.boardings=0;
             foreach(var t in trains){
                 t.manifest.Clear();
-                for(int j=0;j<t.calls.Length;j++)t.calls[j].board=t.calls[j].exit=t.calls[j].load=0;
+                for(int j=0;j<t.calls.Length;j++)t.calls[j].board=t.calls[j].exit=t.calls[j].load=t.calls[j].unavailable=t.calls[j].visitors=0;
             }
             foreach(int trip in reservedTrips)bookings[trip].count=0;
             KeepJobs();
+            RegionalEvents();
             for(int pass=0;pass<2;pass++)for(int i=0;i<bookings.Length;i++){
                 if(reservedTrips.Contains(i))continue;
                 ref Booking b=ref bookings[i];
@@ -202,7 +205,7 @@ namespace Haven
                 if(n<=0)continue;
                 foreach(var leg in b.legs){
                     var t=trains[leg.train];
-                    for(int j=leg.from;j<leg.to;j++)n=Min(n,t.Capacity-t.calls[j].load);
+                    for(int j=leg.from;j<leg.to;j++)n=Min(n,t.Capacity-t.calls[j].load-t.calls[j].unavailable);
                 }
                 if(n<=0)continue;
                 b.first=riders.Count;b.count=n;
@@ -224,6 +227,7 @@ namespace Haven
         internal void Publish(ref CityStats stats,int day,bool advance){
             CentralWorkers();
             Reserve();
+            RegionalEntries();
             DailyLife(day);RestorePosts();
             AdvanceRegionalHouseholds(day,advance,stats.ResidentialDemand,ref stats);
             // Same municipal share as the inherited regional tax base.

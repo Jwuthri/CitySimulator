@@ -94,9 +94,12 @@ namespace Haven
             var route=routes[parisPage];
             var stations=route.stations;
             bool live=route.runs.Length>0;
-            int inCity=0,riders=0;
+            int inCity=0,aboard=0,waiting=0;
             foreach(var s in stations)if(s.tile>=0)inCity++;
-            foreach(var run in route.runs)riders+=sim.MetroRiders[run.line];
+            foreach(var run in route.runs){
+                aboard+=metro.Lines[run.line].Onboard;
+                waiting+=metro.Lines[run.line].Waiting;
+            }
             string summary=inCity==0?"Regional service":live?inCity+" in city":"Onward service";
             Txt(R(x,y,239,28),route.Code+"   ·   "+summary,16,White,true);
             if(Button(R(x+245,y,31,28),"‹"))parisFirst=parisFirst==0?(stations.Length-1)/8*8:parisFirst-8;
@@ -117,7 +120,9 @@ namespace Haven
                 }
             }
             y+=229;
-            Txt(R(x,y,314,23),$"{parisFirst+1}–{Min(parisFirst+8,stations.Length)} of {stations.Length} stops"+(live?$"    ·    {riders:N0} regular riders":"    ·    Regional connection"),13,Pearl);
+            var status=R(x,y,314,23);
+            Txt(status,live?$"{aboard:N0} aboard   ·   {waiting:N0} waiting   ·   est.":$"{parisFirst+1}–{Min(parisFirst+8,stations.Length)} of {stations.Length} stops   ·   Regional connection",13,Pearl);
+            if(live&&status.Contains(mouseUI))tip="City trains · IDFM station entry estimates, residents and event riders";
             if(live){
                 var l=metro.Lines[railIndex];
                 Txt(R(x,y+28,170,33),l.Broken?"Street missing":$"{l.Fleet} trains   ·   {l.Headway} min",14,l.Broken?Rose:Mint,true);

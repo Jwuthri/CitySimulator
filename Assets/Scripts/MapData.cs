@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using UnityEngine;
 namespace Haven
 {
+    // Binary FIT2 values are shared with Tools/Maps/street_fit.py.
+    internal enum StreetShell : byte { Original, Setback, Support, Overhead, Canopy }
     public sealed class MapFeature {
         public int type,tile,seed;
         public float height,minHeight,width;
@@ -19,5 +21,7 @@ namespace Haven
         internal int frontage=-1;
         internal bool storefront,apartments,generated,fitted;
         internal List<Vector2>[] clearPaint;
+        internal StreetShell streetShell;
+        internal Vector3[] gantry;
     }
 }

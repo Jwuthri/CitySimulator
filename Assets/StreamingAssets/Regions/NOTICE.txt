@@ -204,10 +204,15 @@ CityBikes terms https://docs.citybik.es/api/tos
 Regional atlas, points of interest, paths and routes © OpenStreetMap contributors
 via OpenFreeMap / OpenMapTiles, ODbL 1.0. https://www.openstreetmap.org/copyright
 Adapted regional databases and network extracts are provided under ODbL 1.0.
-Paris pedestrian activity estimates derived from Île-de-France Mobilités
+Paris pedestrian activity and ParisEntries.bin rail demand are derived from Île-de-France Mobilités
 validations and station data, Ministère de l’Éducation nationale calendars and
 calendrier.api.gouv.fr holiday dates. See https://data.iledefrance-mobilites.fr/
 and https://data.education.gouv.fr/
+ParisEntries.bin uses Q2 2026 daily rail validations and hourly profiles by
+day type, allocated to the bundled regional schedule. Derived database under
+ODbL 1.0. Onboard estimates are game model outputs. Source tables and terms
+https://data.iledefrance-mobilites.fr/explore/dataset/validations-reseau-ferre-nombre-validations-par-jour-2eme-trimestre/
+https://data.iledefrance-mobilites.fr/explore/dataset/validations-reseau-ferre-profils-horaires-par-jour-type-2eme-trimestre/
 
 Regional transit and roads
 San Francisco Municipal Transportation Agency and BART schedule data.
@@ -391,3 +396,13 @@ Window measurements derived from five Panoramax panoramas by nitot,
 15 September 2023, Licence Ouverte / Open Licence 2.0.
 https://api.panoramax.xyz/api/collections/da1fc442-983f-44b4-99ad-1a3679240fa0
 https://alliance.numerique.gouv.fr/licence-ouverte-open-licence/
+
+Paris · Rue des Beaux-Arts · StreetVision
+Procedural geometry based on image measurements and local Qwen4 estimates.
+Street references by Immergis pour la Ville de Paris, 5 May 2025, via Panoramax.
+https://api.panoramax.xyz/api/collections/cb2825a3-372d-4ed1-9b73-53d8dbdc2c9d
+Parcel addresses from Base Adresse Nationale, département de Paris.
+https://adresse.data.gouv.fr/outils/telechargements
+Licence Ouverte / Open Licence 2.0
+https://ia.numerique.gouv.fr/licence-ouverte-open-licence/
+Business labels © OpenStreetMap contributors, ODbL.

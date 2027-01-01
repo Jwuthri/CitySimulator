@@ -23,6 +23,10 @@ namespace Haven
             Datum(537,173,fundText,netText,sim.Stats.Net<0?Rose:Mint);
             string heading=venueActive?"Venue":cabinActive?"On board":roomActive?"Room view":"Floor plan";
             string detail="Q / E   Orbit     ·     F2   Hide";
+            if(parisCoach is Ticket coach){
+                var train=passengers.lines[coach.network];
+                heading=$"{MetroNetwork.Name(coach.network-Passengers.M)}   ·   {train.load[coach.vehicle]} / {train.seats} aboard";
+            }
             if(tourPlan!=null){
                 heading=ParisIndoor?sim.Region.people[followPerson].Name:tourPlan.Kind.ToString();
                 detail=tourPlan.Label(tourFloor,tourRoom)+"   ·   Floor "+(tourFloor+1);
@@ -36,6 +40,7 @@ namespace Haven
                 residentTab=-1;
                 if(tourPlan!=null)EndPreview();
                 else if(venueActive)LeaveVenue();
+                else if(parisCoach.HasValue)parisCoach=null;
                 else if(cabinActive)preferCabin=false;
                 else roomRequested=false;
             }

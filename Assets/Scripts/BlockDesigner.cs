@@ -7,7 +7,7 @@ namespace Haven {
         System.Action<CurveParcel,Tile> returnBlockSite;
         WorkOrder hoverOrder;
         bool switchingBlockSite;
-        void StartBlockSite(){
+        void StartBlockSite(Kind initial=Kind.Waste){
             var camera=(goal,goalAngle,goalTilt,goalDistance);
             var mode=(tool,freeShape,brushNext,zoneAdvanced,rowLots,followRoad,paintLots);
             var palette=(rowPalette,rowForms,savedGround,copiedStyle,copiedPaint);
@@ -26,9 +26,10 @@ namespace Haven {
                 works.active=true;
                 works.pick=model.kind==Kind.Waste?6:model.kind==Kind.Power?3:4;
                 PickWork(site.address,true);
+                if(blockTab==9&&originalMix!=null)RefreshMix();
                 Notify(rowError??"Service included · review the total before buying");
             };
-            DrawBlockSite(Kind.Waste);
+            DrawBlockSite(initial);
         }
         void DrawBlockSite(Kind kind){
             hoverOrder=null;switchingBlockSite=true;

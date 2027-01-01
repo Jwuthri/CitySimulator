@@ -105,6 +105,15 @@ namespace Haven
             }
         }
         internal bool Parent(in Tile t)=>Curves.Curved(t)&&t.curveA==a&&t.curveC==c&&t.curveB==b;
+        // Geometry caches are read-only once surveyed. Painting replaces the
+        // value-type WingPlan, while boundary edits replace the parcel.
+        internal CurveParcel DraftCopy(){
+            var copy=(CurveParcel)MemberwiseClone();
+            copy.ring=(Vector2Int[])ring?.Clone();
+            copy.yardBase=(Vector2Int[])yardBase?.Clone();
+            copy.yardMarks=(byte[])yardMarks?.Clone();
+            return copy;
+        }
         internal bool SameQuote(CurveParcel p){
             // Unity serializes an unset array as empty, including on old titles.
             int marks=yardMarks?.Length??0;

@@ -419,6 +419,18 @@ namespace Haven
             dayQueued=true;
             yield return 0;
 
+            // A monthly poll and closing the books can each consume a
+            // frame. Keep these steps ordered even on a synchronous join.
+            if(advance){
+                dayQueued=false;
+                CloseServiceLedger(day);
+                dayQueued=true;
+                yield return 0;
+                dayQueued=false;
+                SettleCivicDay(day);
+                dayQueued=true;
+                if(day%30==0)yield return 0;
+            }
             dayQueued=false;
             SettleServices(day,advance);
             dayQueued=true;
@@ -493,6 +505,11 @@ namespace Haven
                 metroHeadways.CopyFrom(MetroHeadways);
             }
 
+            if(mobility!=null){
+                mobility.Prepare(day);
+                for(int i=0;i<MetroHeadways.Length;i++)
+                    metroHeadways[i]=mobility.Headway(MetroNetwork.Name(i),MetroHeadways[i]);
+            }
             long policy = (State.Filters ? 1 : 0) | (State.Outreach ? 2 : 0) | (State.TransitPass ? 4 : 0);
             var rates=State.Rates;
             for(int i=0;i<9;i++)policy=policy*41+rates[i];
@@ -590,6 +607,7 @@ namespace Haven
             BeginPublication(day,advance);
             Book.Daily(day,advance);MidnightProbe.Mark("book");
             PublishWorkforce(day,advance);
+            if(advance){CloseServiceLedger(day);SettleCivicDay(day);}
             SettleServices(day,advance);
             CheckLodging(advance);
             ClosePublication(day,advance);
@@ -632,15 +650,23 @@ namespace Haven
             }
         }
 
+        void CloseServiceLedger(int day){
+            CloseServices(day);
+            int priorEvents=State.compact.disasters;
+            State.compact.Close(State,operating);
+            if(State.compact.disasters>priorEvents)OpenClimateShelters();
+            MidnightProbe.Mark("continuity");
+        }
+
+        void SettleCivicDay(int day){
+            CivicDay();
+            SettleBlocks(day);
+            SettleTreasury(day,operating);
+            MidnightProbe.Mark("civic");
+        }
+
         void SettleServices(int day,bool advance){
             if(advance){
-                CloseServices(day);
-                int priorEvents=State.compact.disasters;
-                State.compact.Close(State,operating);
-                if(State.compact.disasters>priorEvents)OpenClimateShelters();
-                CivicDay();
-                SettleBlocks(day);
-                SettleTreasury(day,operating);
                 CharterDay();
                 MeasureTrial(ref State.schoolTrial);MeasureTrial(ref State.clinicTrial);
                 AccrueDepartment();

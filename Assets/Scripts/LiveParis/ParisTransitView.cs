@@ -132,6 +132,7 @@ namespace Haven
                 return;
             }
             bool bus=line.mode==ParisTransit.Bus,tram=line.mode==ParisTransit.Tram;
+            if(bus&&(v.path.bearing==null||v.path.Outside(v.metres)))return;
             var (n,size)=ParisRollingStock.Formation(line);
             float offset=ParisRollingStock.TrackOffset(line);
             float centerMetres=v.metres;
@@ -145,9 +146,9 @@ namespace Haven
             for(int j=0;j<n;j++){
                 float m=centerMetres+((n-1)*.5f-j)*size;
                 float at=Clamp(m,0,v.path.length[^1]);
-                var forward=v.path.Tangent(at,size*.38f);
+                var forward=v.path.Heading(at,size*.38f);
                 if(forward.sqrMagnitude<.4f)continue;
-                var center=v.path.Point(at)+(m-at)*forward+Vector3.up*(bus?.15f:.29f);
+                var center=v.path.Point(at)+(m-at)*forward+Vector3.up*(bus?0:.29f);
                 center+=MappedStreets.Right(forward)*offset;
                 var rotation=Quaternion.LookRotation(j>0&&j==n-1?-forward:forward);
                 var scale=line.mode>=ParisTransit.Tram?Vector3.one:
@@ -168,12 +169,12 @@ namespace Haven
                 bool rails=width<=1.6f&&p.line.mode>=ParisTransit.Tram;
                 int j=Array.BinarySearch(p.length,p.at[0]);
                 j=j<0?~j:j+1;
-                Vector3 a=p.Point(p.at[0])+Vector3.up*.24f;
+                Vector3 a=p.Point(Max(p.length[0],p.at[0]))+Vector3.up*.24f;
                 for(;j<p.points.Length;j++){
                     bool last=p.length[j]>=p.at[^1];
                     var b=(last?p.Point(p.at[^1]):p.points[j])+Vector3.up*.24f;
                     var delta=b-a;
-                    if((a-center).sqrMagnitude<reach*reach&&delta.sqrMagnitude>.01f){
+                    if(p.breaksBefore?.Contains(j)!=true&&(a-center).sqrMagnitude<reach*reach&&delta.sqrMagnitude>.01f){
                         var right=MappedStreets.Right(delta.normalized)*width;
                         var tail=delta.normalized*Min(width*.34f,1);
                         geo.Quad(a-right-tail,a+right-tail,b+right+tail,b-right+tail,c);

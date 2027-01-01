@@ -87,7 +87,17 @@ namespace Haven
                             if(!r.Conflict(t,out var u)||!t.Conflict(r,out var v))continue;
                             // Keep both sets under an overpass. Only clip
                             // raised ribbons at a common deck elevation.
-                            if((f.height>0)!=(t.f.height>0)||Abs(r.DeckAt(u)-t.DeckAt(v))>.25f)continue;
+                            if((f.height>0)!=(t.f.height>0)){
+                                // An ungraded service bridge can cross the ground
+                                // road at tyre level. Open the narrow side rails
+                                // over the overlap, preserving the through road.
+                                var raised=f.height>0?r:t;
+                                var mask=f.height>0?u:v;
+                                if(raised.f.width<=5 && raised.DeckAt(mask)<.06f &&
+                                   Abs(Vector3.Dot(axis,t.axis))<.985f)raised.Clear(mask);
+                                continue;
+                            }
+                            if(Abs(r.DeckAt(u)-t.DeckAt(v))>.25f)continue;
                             // Give one continuous set of lines to coincident
                             // ways. At a crossing both sets must stop.
                             if(Abs(Vector3.Dot(axis,t.axis))>.985f){

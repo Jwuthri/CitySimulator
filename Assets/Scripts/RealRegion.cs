@@ -152,6 +152,12 @@ namespace Haven
                     if(id==10&&d<47*47&&f.height>12)continue;
                     if(id==5 && d<68*68 || id==8 && d<13*13 && f.height>44)continue;
                     Site(f,mid);
+                    if(id==5 && StreetVision.Lookup(f) is StreetVision.Site scanned){
+                        heights[f.tile]=Max(heights[f.tile],scanned.Top);
+                        var hi=f.pickBounds.max;
+                        hi.y=Max(hi.y,scanned.Top);
+                        f.pickBounds.SetMinMax(f.pickBounds.min,hi);
+                    }
                     if(id==5 && Vendome.Lookup(f) is Vendome.Site site){
                         // Keep the simulation's original floor areas and occupations.
                         float top=site.eave+(f.seed==88198367?7.8f:5.6f);

@@ -55,6 +55,7 @@ namespace Haven
         internal DistrictLife(string seed,string root,RealRegion region,byte[] lights){
             city=region.world;
             graph=MappedStreets.For(region);
+            heavy=new HeavyRoads(region,this,graph);
             footprints=new Footprints(region);CheckClearances();CheckEntrances(region);
             rules=new Rule[graph.spans.Length];
             bool changes=false,extended=false;
@@ -169,9 +170,10 @@ namespace Haven
             return false;
         }
         internal int State(int e)=>congestion.TryGetValue(rules[e>>1].section,out int value)?value:0;
-        internal bool Permitted(int e,int previous=-1){
+        internal bool Permitted(int e,int previous=-1)=>State(e)!=6&&LegalTurn(e,previous);
+        internal bool LegalTurn(int e,int previous=-1){
             var r=rules[e>>1];
-            if(r.allowed!=0&&r.allowed!=((e&1)==0?1:-1)||State(e)==6)return false;
+            if(r.allowed!=0&&r.allowed!=((e&1)==0?1:-1))return false;
             if(previous<0||r.way==0)return true;
             int from=rules[previous>>1].way;
             if(from==r.way||!turns.TryGetValue(from,out var restrictions))return true;

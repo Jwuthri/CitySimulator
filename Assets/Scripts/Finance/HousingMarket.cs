@@ -506,8 +506,14 @@ namespace Haven
             Book.Capture(snapshot);gridMarket.SaveRecent(snapshot);
             snapshot.RoadTraffic=SaveTraffic();
             snapshot.Accounts=new HouseholdRecord[ledgerCount];
-            var source=Ledger;
-            for(int j=0;j<source.Length;j++)snapshot.Accounts[j]=new HouseholdRecord(source[j]);
+            int parts=RestorePartitions(ledgerCount);
+            void CopyAccounts(int part){
+                var source=Ledger;
+                int end=(part+1)*source.Length/parts;
+                for(int j=part*source.Length/parts;j<end;j++)snapshot.Accounts[j]=new HouseholdRecord(source[j]);
+            }
+            if(parts==1)CopyAccounts(0);
+            else System.Threading.Tasks.Parallel.For(0,parts,CopyAccounts);
             int n=0;
             for (int j=0;j<counts[4];j++) if(map[buildings[j]].kind==Kind.Homes)n++;
             snapshot.Properties=new PropertyRecord[n];

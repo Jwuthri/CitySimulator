@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Street survey · Tidehaven</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f3ed;color:#242f31;font:15px/1.5 -apple-system,system-ui,sans-serif;padding:2vw 3vw}
+header,nav,.tools,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header,nav{justify-content:space-between}
+small,footer{color:#586662;font-size:13px}h1{font:normal clamp(28px,3vw,54px) Georgia;margin:0;letter-spacing:-1px}
+.tag{color:#236458;font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase}
+button,select{appearance:none;border:1px solid #ced3cc;background:#fffdf9;border-radius:7px;padding:8px 13px;font:500 14px system-ui;color:inherit;cursor:pointer}
+button:hover,select:hover{border-color:#287763}button.on{color:white;background:#15564d;border-color:#15564d}select{appearance:auto}
+nav{margin:18px 0 12px;border-top:1px solid #d2d8cf;padding-top:15px}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));position:relative;gap:4px;overflow:hidden;border-radius:10px;touch-action:none}
+figure{position:relative;margin:0;overflow:hidden;background:#dfded7;aspect-ratio:3/2;user-select:none}
+img{display:block;width:100%;height:100%;pointer-events:none}
+figcaption{position:absolute;top:15px;left:15px;background:#152526e3;border-radius:5px;color:white;padding:6px 12px;font-weight:600;font-size:14px}
+figure+figure figcaption{background:#104f47ed}
+#divider{display:none}main.split{display:block;max-width:1150px;margin:auto}
+.split figure+figure{position:absolute;inset:0;clip-path:inset(0 0 0 var(--at,50%))}
+.split figure+figure figcaption{left:auto;right:15px}.split #divider{display:block;position:absolute;left:var(--at,50%);top:0;height:100%;width:4px;background:white;transform:translateX(-50%);cursor:ew-resize}
+#divider:after{content:'↔';display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:white;position:absolute;top:48%;left:-15px;font-size:21px}
+a{color:#135f54;text-underline-offset:3px}section{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:22px;margin:19px 0}
+h2{margin:3px 0 5px;font:24px Georgia}summary{cursor:pointer;color:#165b53}pre{white-space:pre-wrap;font-size:13px}
+footer{padding:14px 0;margin-top:12px;border-top:1px solid #ced3cc}
+.paper{padding:0}.paper main{border-radius:0}.paper>:not(main){display:none}
+@media(max-width:780px){section{grid-template-columns:1fr}body:not(.paper) main{grid-template-columns:1fr}header{gap:18px}button{padding:7px 10px}}
+</style></head><body>
+<header><div><div class="tag">Tidehaven &nbsp; / &nbsp; Paris 06 &nbsp; · &nbsp; Street survey</div><h1 id="title"></h1></div>
+<div class="tools"><button id="prev" aria-label="Previous address">←</button><select id="address" aria-label="Choose address"></select><button id="next" aria-label="Next address">→</button></div></header>
+<nav><div class="tools"><button id="street">Street</button><button id="front">Façade</button><button id="split">Wipe</button></div>
+<small id="pose"></small><div class="tools"><button id="less">−</button><button id="reset">100%</button><button id="more">+</button></div></nav>
+<main id="frame"><figure><img id="photo" alt="Panoramax street photograph"><figcaption id="label"></figcaption></figure>
+<figure><img id="game" alt="Live Paris game capture"><figcaption>Tidehaven &nbsp; / &nbsp; In game</figcaption></figure><div id="divider"></div></main>
+<section><div><div class="tag">Mapped frontage</div><h2 id="place"></h2><a id="map"></a><br><small id="names"></small></div>
+<div><div class="tag">Mapped places · OpenStreetMap</div><p id="places"></p></div>
+<div><div class="tag">Qwen4 · Local via Splash</div><p id="summary"></p><details><summary>Original model output</summary><pre id="raw"></pre></details></div></section>
+<div class="row"><a id="jpg">Street photo</a> · <a id="png">Game capture</a> · <a id="original">Source panorama</a> · <a id="strip">Qwen input</a> · <a href="frontages.geojson">GeoJSON</a> · <a href="manifest.json">Survey data</a></div>
+<footer>Use ← / → to change addresses. Zoom both views together and drag to pan. In wipe mode, drag the white line.<br>
+Both views use the same estimated camera. GPS, the assumed 2.5 m camera height and automatic alignment can shift the match. Place labels may be outdated or refer to another storefront on the parcel.<br>
+Photography by Immergis pour la Ville de Paris via <a id="source">Panoramax</a> · <a href="https://adresse.data.gouv.fr/outils/telechargements">Base Adresse Nationale</a> · <a href="https://ia.numerique.gouv.fr/licence-ouverte-open-licence/">Licence Ouverte 2.0</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></footer>
+<script>
+const data=__DATA__, sites=data.sites, q=new URLSearchParams(location.search), $=id=>document.getElementById(id);
+const frame=$('frame'),select=$('address'),view=q.get('view')||location.hash.slice(1);
+let index=Math.max(0,sites.findIndex(s=>view.startsWith(s.key+'-'))),style=view.endsWith('-front')?'front':'street';
+let split=q.has('split'),zoom=1,x=0,y=0,drag=null;
+if(q.has('paper'))document.body.className='paper';
+$('title').textContent=data.street;
+const numbers=s=>s.addresses.map(a=>a.text.split(data.street)[0].trim()).join(' / ')||'—';
+sites.forEach((s,i)=>select.add(new Option(String(i+1).padStart(2,'0')+' of '+sites.length+'    ·    № '+numbers(s),i)));
+function transform(z=zoom){
+  zoom=Math.min(5,Math.max(1,z));
+  const clamp=v=>Math.min((zoom-1)/2,Math.max((1-zoom)/2,v));
+  x=clamp(x);y=clamp(y);
+  for(let img of document.images)img.style.transform='translate('+x*100+'%,'+y*100+'%) scale('+zoom+')';
+  $('reset').textContent=Math.round(zoom*100)+'%';
+  frame.style.cursor=zoom>1?'grab':'default';
+}
+function show(i=index,mode=style){
+ index=(i+sites.length)%sites.length;style=mode;select.value=index;
+ const s=sites[index],key=s.key+'-'+mode,m=s.model,src=s.source,p=data.poses.find(v=>v.key===key);
+ const [lon,lat]=s.location.map(v=>v.toFixed(6));
+ $('photo').src=$('jpg').href='photo-'+key+'.jpg';$('game').src=$('png').href='game-'+key+'.png';
+ $('strip').href='../inputs/StreetVision/'+s.key+'-wall.jpg';
+ $('label').textContent='Paris   /   '+src.date.slice(0,10);
+ $('source').href='https://api.panoramax.xyz/api/collections/'+src.collection;$('original').href=src.url;
+ $('map').textContent=lat+'°, '+lon+'° ↗';$('map').href='https://www.openstreetmap.org/?mlat='+lat+'&mlon='+lon+'#map=20/'+lat+'/'+lon;
+ $('place').textContent=numbers(s)+' '+data.street+' · 75006';
+ $('names').textContent=s.names.map(a=>a.text).join(' · ')||'No building name in the local index';
+ $('places').replaceChildren();
+ for(const item of s.places){const a=document.createElement('a');a.href=item.source;a.textContent=item.text;if($('places').childNodes.length)$('places').append(' · ');$('places').append(a)}
+ if(!s.places.length)$('places').textContent='No matches';
+ $('raw').textContent=JSON.stringify(m,null,2);
+ $('summary').textContent=m.upper_floors+' upper floors · '+m.bays+' window bays · '+m.wall+' · '+m.roof+' roof · '+m.ground;
+ $('pose').textContent=s.width.toFixed(1)+' m frontage   /   '+p.fov.toFixed(1)+'° vertical field of view';
+ for(const k of ['street','front'])$(k).classList.toggle('on',mode===k);
+ frame.classList.toggle('split',split);$('split').classList.toggle('on',split);transform(1);
+}
+$('prev').onclick=()=>show(index-1);$('next').onclick=()=>show(index+1);select.onchange=()=>show(+select.value);
+$('split').onclick=()=>{split=!split;show()};
+for(const k of ['street','front'])$(k).onclick=()=>show(index,k);
+$('more').onclick=()=>transform(zoom+.5);$('less').onclick=()=>transform(zoom-.5);$('reset').onclick=()=>transform(1);
+document.onkeydown=e=>{if(e.target===select)return;if(e.key==='ArrowRight')show(index+1);if(e.key==='ArrowLeft')show(index-1)};
+frame.onpointerdown=e=>{frame.setPointerCapture(e.pointerId);drag={slide:e.target===$('divider'),x,y,u:e.clientX,v:e.clientY}};
+frame.onpointermove=e=>{
+ if(!drag)return;
+ const r=$('photo').parentNode.getBoundingClientRect();
+ if(drag.slide)frame.style.setProperty('--at',Math.min(99,Math.max(1,100*(e.clientX-r.x)/r.width))+'%');
+ else{x=drag.x+(e.clientX-drag.u)/r.width;y=drag.y+(e.clientY-drag.v)/r.height;transform()}
+};
+frame.onlostpointercapture=()=>drag=null;
+show();
+</script></body></html>

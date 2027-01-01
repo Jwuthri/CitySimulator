@@ -94,7 +94,7 @@ namespace Haven
                 Range(stream,rows,columns,transfer,0,rows.Length);
             }
             static void Range<T>(Stream stream,T[] rows,int columns,Record<T> transfer,int start,int length) where T:struct{
-                bool read=stream.CanRead;
+                bool read=!stream.CanWrite;
                 var b=new Columns{values=new int[Batch*columns],reading=read};
                 byte[] bytes=new byte[b.values.Length*4];
                 for(int first=start;first<start+length;first+=Batch){
@@ -134,7 +134,7 @@ namespace Haven
             const int JsonPerPart=2048;
             static readonly ParallelOptions Parts=new ParallelOptions{MaxDegreeOfParallelism=Math.Min(12,Math.Max(1,Environment.ProcessorCount-2))};
             static void JsonRange<T>(Stream stream,T[] rows,int first,int count){
-                if(stream.CanRead){
+                if(!stream.CanWrite){
                     using var input=new StreamReader(stream,Encoding.UTF8,true,65536,true);
                     var slice=JsonUtility.FromJson<SaveRows<T>>(input.ReadToEnd())?.items;
                     if(slice==null||slice.Length!=count)throw new InvalidDataException("Invalid city table range");
@@ -165,15 +165,56 @@ namespace Haven
                 Split(city.Properties.Length,JsonPerPart,(s,a,n)=>JsonRange(s,city.Properties,a,n));
                 return parts.ToArray();
             }
+#if UNITY_STANDALONE_OSX || UNITY_EDITOR_OSX
+            // Apple's buffer encoder emits raw DEFLATE. Wrap each independent
+            // section in a standard gzip member so existing THB2 readers work.
+            [System.Runtime.InteropServices.DllImport("/usr/lib/libcompression.dylib")]
+            static extern UIntPtr compression_encode_buffer(byte[] dst,UIntPtr capacity,byte[] src,UIntPtr length,IntPtr scratch,int algorithm);
+            [System.Runtime.InteropServices.DllImport("/usr/lib/libz.1.dylib")]
+            static extern ulong crc32(ulong crc,byte[] bytes,uint length);
+            sealed class Encoder {
+                const int Zlib=0x205;
+                static readonly byte[] Header={31,139,8,0,0,0,0,0,0,255};
+                readonly MemoryStream data=new MemoryStream();
+                byte[] packed;
+                internal void Write(Stream output,Action<Stream> records){
+                    data.SetLength(0);
+                    records(data);
+                    int size=checked((int)data.Length);
+                    var bytes=data.GetBuffer();
+                    if(packed==null||packed.Length<size)packed=new byte[size];
+                    int n=(int)compression_encode_buffer(packed,(UIntPtr)(uint)packed.Length,bytes,(UIntPtr)(uint)size,IntPtr.Zero,Zlib);
+                    if(n==0){
+                        // A tiny or incompressible section may grow.
+                        using var gzip=new GZipStream(output,System.IO.Compression.CompressionLevel.Fastest,true);
+                        gzip.Write(bytes,0,size);
+                        return;
+                    }
+                    using var writer=new BinaryWriter(output,Encoding.UTF8,true);
+                    writer.Write(Header);writer.Write(packed,0,n);
+                    writer.Write((uint)crc32(0,bytes,(uint)size));writer.Write(size);
+                }
+            }
+#endif
             static void WriteParts(BinaryWriter output,Action<Stream>[] work){
+#if UNITY_STANDALONE_OSX || UNITY_EDITOR_OSX
+                // Reuse large buffers across windows within this save only.
+                var encoders=new System.Collections.Concurrent.ConcurrentBag<Encoder>();
+#endif
                 // Bound in-flight buffers even for cities larger than Eastbank.
                 const int window=24;
                 for(int first=0;first<work.Length;first+=window){
                     var buffers=new MemoryStream[Math.Min(window,work.Length-first)];
                     Parallel.For(0,buffers.Length,Parts,i=>{
                         var part=buffers[i]=new MemoryStream();
+#if UNITY_STANDALONE_OSX || UNITY_EDITOR_OSX
+                        if(!encoders.TryTake(out var encoder))encoder=new Encoder();
+                        encoder.Write(part,work[first+i]);
+                        encoders.Add(encoder);
+#else
                         using var zip=new GZipStream(part,System.IO.Compression.CompressionLevel.Fastest,true);
                         work[first+i](zip);
+#endif
                     });
                     foreach(var stream in buffers){
                         output.Write(checked((int)stream.Length));

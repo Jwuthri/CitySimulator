@@ -166,6 +166,10 @@ namespace Haven
             const int subway=0,train=RailNetwork.Modes;
             Debug.Log("Atlas QA starts");
             rate=0;yield return null;yield return null;
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-streetVisionQA")>=0){
+                yield return StreetVisionFlight();
+                yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-vendomeQA")>=0){
                 yield return VendomeFlight();
                 yield break;

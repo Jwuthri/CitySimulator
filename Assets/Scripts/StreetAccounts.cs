@@ -47,21 +47,29 @@ namespace Haven {
             }
             return s;
         }
-        int StreetTax(int number){
-            var basis=new TaxBands();int root=StreetRoot(number);
-            var seen=new System.Collections.Generic.HashSet<int>();
-            foreach(var row in wallet.rows)if(StreetRoot(row.number)==root)
-                for(int k=0;k<row.lots.Length;k++){
-                    int id=row.lots[k];
-                    if(row.fees[k]==-1||(uint)id>=tiles.Length||!seen.Add(id))continue;
-                    Tile t=tiles[id];
-                    if(Catalog.Business(t.kind)||Catalog.Mixed(t))
-                        basis.AddBusiness(t,Catalog.FilledJobs(t)*(Catalog.Mixed(t)?Catalog.ShopTaxYield(t):Catalog.TaxYield(t)));
-                }
-            return basis.Collect(wallet.Rates).Total;
-        }
         bool compareCloses;
         int closeDetail,closeBlock;
+        void FirstCloseLink(float x,float y,BlockSale row,CityMonth month){
+            var plan=row.budget;
+            if(!plan.orderRates.known||!month.bill.known){
+                Txt(R(x,y,378,25),"No saved rate breakdown",13,Muted);return;
+            }
+            var (code,impact)=plan.orderRates.LargestChange(month.bill,month.service-plan.orderDebt);
+            int title=-1;
+            string label=code==19?"Debt":code<10?BillNames[code]:TaxGroups[code-10];
+            if(impact==0){title=plan.firstEmpty-1;label="Rates on plan";}
+            else if(code>=10&&code<19)title=plan.firstContributor-1;
+            var related=plan.firstSite;
+            string rate=impact==0?label:label+" "+Dollars(impact)+"/mo";
+            if(!Button(R(x,y,378,27),$"{plan.firstOccupied}/{row.lots.Length} occupied · {rate}  ›"))return;
+            closeDetail=0;
+            if(title>=0){TitleHistory(blockPage,title);return;}
+            if(CityBill.Group(related.kind)==code&&related.kind!=Kind.Empty&&(uint)related.id<tiles.Length&&tiles[related.id].kind==related.kind){
+                Close();GoToLot(related.id);InspectLot(related.id);return;
+            }
+            Open(Panel.Budget);
+            if(code<10){showBill=true;billFocus=code;billRevision=-1;}
+        }
         void CloseBreakdown(float x,float y,BlockSale row,CityMonth month){
             var end=month.settled;
             var prior=Array.Find(wallet.MonthlyAccounts,m=>m.day==month.day-30);
@@ -71,7 +79,7 @@ namespace Haven {
             if(Button(R(x+260,y+69,118,29),"‹  Stages")){closeDetail=0;return;}
             int i=0;
             void Item(string title,long amount,bool key=false){
-                float top=y+96+i++*18;
+                float top=y+94+i++*17;
                 Txt(R(x,top,244,20),title,13,key?White:Pearl,key);
                 Txt(R(x+245,top,133,20),Dollars(amount),14,amount<0?Rose:key?Mint:White,true,2);
             }
@@ -108,7 +116,8 @@ namespace Haven {
                     string key="operations";long delta=ops;
                     void Compare(string label,long amount){if(Math.Abs(amount)>Math.Abs(delta)){delta=amount;key=label;}}
                     Compare("housing",homes);Compare("land sales",sales);Compare("other flows",other);
-                    Txt(R(x,y+407,378,23),"Largest change · "+key+"   "+Dollars(delta),13,Gold,true);
+                    Txt(R(x,y+382,378,22),"Largest cash miss · "+key+"   "+Dollars(delta),13,Gold,true);
+                    FirstCloseLink(x,y+406,row,month);
                 }
             }else Txt(R(x,y+392,370,25),"No saved estimate for this close",14,Muted);
         }
@@ -119,10 +128,12 @@ namespace Haven {
                 if(detail.day>0){CloseBreakdown(x,y,r,detail);return;}
             }
             closeDetail=0;
+            if(!midnightPending)ReadStreetRevenue(r);
+            if(revenuePage==r.number){StreetReceipts(x,y,r);return;}
             var s=Summarize(r.number);
             void Pair(int i,string title,string value){
-                Txt(R(x,y+76+i*20,185,21),title,14,Pearl);
-                Txt(R(x+187,y+76+i*20,191,21),value,15,Mint,true,2);
+                Txt(R(x,y+76+i*18,185,21),title,14,Pearl);
+                Txt(R(x+187,y+76+i*18,191,21),value,15,Mint,true,2);
             }
             Pair(0,"Street age",$"{wallet.Day-s.first} days   ·   {s.count} stage{(s.count==1?"":"s")}");
             Pair(1,"Occupied lots / frontage",$"{s.occupied} of {s.lots} · {s.occupiedMetres} m");
@@ -134,7 +145,8 @@ namespace Haven {
             Pair(7,"Public sale receipts",Money(s.sales));
             Pair(8,"Net spending",Money(s.paid-s.sales));
             Pair(9,"Optional lots",Money(s.optional));
-            Pair(10,"Est. business tax / mo",Money(StreetTax(r.number)));
+            Pair(10,"Street tax / mo   ›",midnightPending?"…":Money(hereTax.Total));
+            if(!midnightPending&&Action(R(x,y+256,378,20),"See all nine tax groups")){revenuePage=r.number;return;}
             var history=wallet.MonthlyAccounts;
             void CloseRow(int row,string day,string ops,string debt,string net,long? balance=null){
                 float top=y+300+row*21;

@@ -51,6 +51,14 @@ def previous(state, seed, key):
     return state.parent/key["folder"] if key.get("folder") else seed
 
 
+def street_fit_due(folder):
+    try:
+        with gzip.open(folder/"5.fit","rb") as src:
+            return src.read(4)!=b"FIT2"
+    except (OSError, EOFError, zlib.error):
+        return True
+
+
 def valid(folder, job, row):
     try:
         files=FILES[job]
@@ -216,8 +224,9 @@ def run(root,seed,force=(),refresh_transit=False):
         # A current tunnel-aware survey can be upgraded completely offline.
         # Preserve its actual map date when publishing the new geometry.
         backfill=(not force and job=="map" and row.get("folder") and
-                  len(row["sizes"])==len(FILES[job])-1 and 0<=(today-stamp).days<period)
-        if job=="map" and row.get("folder") and len(row["sizes"])<len(FILES[job]):
+                  len(row["sizes"])>=len(FILES[job])-1 and 0<=(today-stamp).days<period and
+                  street_fit_due(previous(path,seed,row)))
+        if backfill or (job=="map" and row.get("folder") and len(row["sizes"])<len(FILES[job])):
             stamp=dt.date.min
         if not force and not (refresh_transit and job in ("trains","transit")) and (0<row.get("retry",0)-time.time()<3601 or 0<=(today-stamp).days<period):
             continue

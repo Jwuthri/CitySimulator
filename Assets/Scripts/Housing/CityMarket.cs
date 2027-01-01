@@ -27,7 +27,11 @@ namespace Haven
             DevelopmentJob.Keeps(Tiles[lot],sites[lot].BaseMood+UnrestAt(lot),stress[lot])-Tiles[lot].people;
         // The building's average follows, as a reload would count it.
         internal void SetAccount(int i,Household h){
+            bool sameStress=households[i].Stress==h.Stress;
             households[i]=h;
+            // Touch posts financial changes for every owner at settlement.
+            // An unchanged contribution leaves the building average intact.
+            if(sameStress)return;
             var q=propertyQuotes[h.Home];
             int sum=0,old=q.Stress;
             for(int k=q.Start;k<q.Start+q.Households;k++)sum+=households[k].Stress;

@@ -62,6 +62,77 @@ The overview log reports cumulative verification counts and an estimate
 of the currently combined buffer sizes in bytes. This excludes retained
 source meshes and driver overhead.
 
+## Measuring the minute-by-minute congestion refresh
+
+Within one refresh, roads with the same morning and evening demand share
+one evaluation of `RoadQueues.At`. The table resets on every pass, including
+route changes and clock rewinds. Crashes, closures and local event waves
+remain road-specific. Keep the original floating-point evaluation for the
+shared curve. A separately compiled version changed a rounded pressure at
+minute 428 even though the shorter gameplay check passed.
+
+Use the launch loop above with `flags=(-trafficMinuteQA -parisOverviewQA)`
+and append `-priorTrafficMinute` for the before runs in place of
+`-referenceRender`. Both runs then use identical rendering settings.
+Each view records 360 frames. In `frames.csv`, `refresh_ms` measures the
+full minute refresh, including clearing recurring flags and publishing
+incidents. A negative value means no refresh occurred on that frame.
+Compare the median refresh time, the frame times on those same frames
+and the fraction exceeding 16.67 ms. Check the number and position of
+refreshes as well as the elapsed simulation time.
+
+Run a separate check for each city with `-trafficMinuteQA -parisOverviewQA
+-replayRender`. This compares each new forecast with the original scalar
+calculation before publishing it, including tile order, integer pressure,
+active incidents and double peaks. After gameplay, the check runs all
+1,440 minute boundaries and 111 additional timestamps on the final road
+ledger. The log must include both `Traffic gameplay verified` and
+`Traffic sweep verified`. Exclude these checks from FPS measurements.
+
+## Checking passenger accuracy in Eastbank
+
+The traffic camera enables local vehicle physics. Passengers arrive at
+stops on the city clock but board according to their bus's actual progress.
+Nearby traffic normally refreshes after at least 0.38 seconds of real
+time. Even with identical reservations and city time, two launches can
+therefore have different buses waiting at intersections.
+
+Run these checks separately from performance tests. The audit counts
+every valid ticket directly, bypassing the dispatch activity index and
+precomputed boarding totals. It checks all frames including warmups.
+Use the same built player and match the traffic scan interval across
+each pair. Changing only the interval exercises different local traffic.
+
+```bash
+set -e
+out="$PWD/Build/EastbankPassengers/$(date +%Y%m%d-%H%M%S)"
+for interval in 23 69; do
+    for path in before after; do
+        flags=()
+        if [[ $path == before ]]; then flags+=(-priorTrafficMinute); fi
+        dir="$out/$interval-$path"
+        mkdir -p "$dir"
+        ./Tools/mac.sh play --no-build --foreground -havenDense \
+            -cityRenderQA -trafficMinuteQA -passengerAudit -replayRender \
+            -auditScanFrames "$interval" "${flags[@]}" -screen-fullscreen 0 \
+            -screen-width 1600 -screen-height 960 -logFile "$dir/qa.log"
+        grep 'Passenger audit passed' "$dir/qa.log"
+    done
+    for file in counts.bin clocks.bin; do
+        test -s "$out/$interval-before/$file"
+        cmp "$out/$interval-before/$file" "$out/$interval-after/$file"
+    done
+done
+```
+
+`counts.bin` records each line's cumulative boardings, waiting counts
+by stop and vehicle loads, door counts and occupied seat masks.
+`clocks.bin` records the city and bus clocks. Inspect `passengers.csv`
+and `delays.csv` for the corresponding totals and individual coach holds.
+Omit both `-replayRender` and `-auditScanFrames` to use live scheduling.
+The live audit still checks every ticket, but the checks themselves add
+frame time and can change when the next traffic scan runs.
+
 ## Interpreting a run
 
 Each launch tests the overview, street level, a moving camera, traffic,

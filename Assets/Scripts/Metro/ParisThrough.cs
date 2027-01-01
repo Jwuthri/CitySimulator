@@ -59,7 +59,7 @@ namespace Haven
             bool initial=reset||sequence==0||(center-streamCenter).sqrMagnitude>115*115;
             if(initial)streamCenter=center;
             float hour=time%86400/3600;
-            int demand=ThroughTraffic.Demand(hour,1);
+            int demand=ThroughTraffic.Demand(hour,1)+(sim.mobility?.Cars(center)??0);
             int attempts=initial?demand*3:advance?6:0;
             if(attempts>0&&passing.Count<demand){
                 region.signals.Nearby(center,270,approaches);

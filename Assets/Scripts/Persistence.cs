@@ -9,6 +9,7 @@ namespace Haven
     public sealed partial class Mayor
     {
         Task saveTask,saveCapture;
+        long saveWriteMilliseconds;
         bool writingManual;
 
         // During the roster copy the simulation is read-only. Rendering uses
@@ -227,7 +228,11 @@ namespace Haven
                 var data=SnapshotNow(stream);
                 var card=DescribeSave(data);
                 slotPath=null;
-                void Store(){WriteSave(path,data);StoreCard(path,card);}
+                void Store(){
+                    var clock=System.Diagnostics.Stopwatch.StartNew();
+                    WriteSave(path,data);StoreCard(path,card);
+                    saveWriteMilliseconds=clock.ElapsedMilliseconds;
+                }
                 var mark=new CityMark(this);
                 if(stream){
                     IndexProjects();
@@ -454,6 +459,7 @@ namespace Haven
             }
             if(!Footprint.ValidMap(all))throw new InvalidDataException("Invalid building footprint");
             ValidateLineDays(data.transitDays,data.state.Day);
+            ValidateQuay(data.state.quay);
             data.tiles=all;
             return data;
         }

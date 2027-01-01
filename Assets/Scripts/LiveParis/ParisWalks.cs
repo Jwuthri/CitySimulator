@@ -63,6 +63,8 @@ namespace Haven
         internal static Place[] Places(string folder,int id)=>JsonUtility.FromJson<Gazetteer>(
             File.ReadAllText(Path.Combine(folder,$"Places{id}.json"))).places;
         internal CityPulse pulse;
+        internal ParisMobility events;
+        int Revision=>events?.version??pulse.version;
         int version;
         internal Place[] places;
         internal Profiles profiles;
@@ -81,7 +83,7 @@ namespace Haven
             while(e>=0&&w.edges.Count<35&&w.length<160){
                 w.edges.Add(e);
                 w.length+=map.spans[e>>1].length;
-                if(w.waitAt==0&&w.length>6&&pulse.atlas?.life?.Crossing(map.Origin(e^1))==true){
+                if(w.waitAt==0&&w.length>6&&pulse?.atlas?.life?.Crossing(map.Origin(e^1))==true){
                     w.waitAt=w.length-2.8f;w.hold=(9+18*w.phase)*w.speed;
                 }
                 int next=-1;float best=-1;
@@ -98,7 +100,7 @@ namespace Haven
         void Populate(Vector3 center,DateTimeOffset t,Tile[] tiles,float rain){
             GatherCrossings(center);
             crowdLevel=SceneDetail.Level(4);
-            version=pulse.version;routes.Clear();hubs.Clear();nearest=null;entries=0;
+            version=Revision;routes.Clear();hubs.Clear();nearest=null;entries=0;
             origin=center;bucket=t.ToUnixTimeSeconds()/3600;intensity=RoundToInt(rain*3);
             int h=profiles?.Hour(t)??(t.Hour+((int)t.DayOfWeek is 0 or 6?48:0));
             float closest=500*500;
@@ -136,14 +138,15 @@ namespace Haven
                     ref var span=ref map.spans[j];
                     Vector3 p=span.origin+.5f*span.length*span.dir;
                     if((center-p).sqrMagnitude>202*202)continue;
-                    float population=pulse.atlas==null?1:Clamp(.55f+Sqrt(pulse.atlas.People(p)/26000f),.55f,2.2f);
-                    float density=.009f*day*activity*population+.058f*pulse.Demand(p);
-                    density+=.021f*(pulse.atlas?.life?.Foot(p)??0);
+                    float population=pulse?.atlas==null?1:Clamp(.55f+Sqrt(pulse.atlas.People(p)/26000f),.55f,2.2f);
+                    // Playable Paris already renders residents and commuters.
+                    float density=events!=null?events.Footfall(p):.009f*day*activity*population+.058f*pulse.Demand(p);
+                    density+=.021f*(pulse?.atlas?.life?.Foot(p)??0);
                     foreach(var st in hubs){
                         float d=(st.point-p).sqrMagnitude;
                         if(d<330*330)density+=.000029f*st.hours[h]*Exp(-d/18500);
                     }
-                    if(pulse.atlas?.life is DistrictLife climate&&climate.warm>0){
+                    if(pulse?.atlas?.life is DistrictLife climate&&climate.warm>0){
                         float warmth=climate.warm*Clamp01(.55f+climate.Heat(p)*.09f);
                         density*=1+warmth*(climate.HasTree(p)||climate.Cover(p)==10?.55f:-.35f);
                     }
@@ -230,14 +233,14 @@ namespace Haven
             DateTimeOffset t,Tile[] tiles,float rain,StreetFlood flood=null,SnowPrints prints=null,WeatherCover cover=null){
             visible=0;crossingPeople.Clear();
             if(!enabled||distance>360||ParisWorld.Outside(center))return;
-            if(crowdLevel!=SceneDetail.Level(4)||version!=pulse.version||bucket!=t.ToUnixTimeSeconds()/3600||intensity!=RoundToInt(rain*3)||(center-origin).sqrMagnitude>46*46)Populate(center,t,tiles,rain);
+            if(crowdLevel!=SceneDetail.Level(4)||version!=Revision||bucket!=t.ToUnixTimeSeconds()/3600||intensity!=RoundToInt(rain*3)||(center-origin).sqrMagnitude>46*46)Populate(center,t,tiles,rain);
             var draw=new RenderParams(material){camera=cam,lightProbeUsage=LightProbeUsage.Off,
                 motionVectorMode=MotionVectorGenerationMode.ForceNoMotion,shadowCastingMode=ShadowCastingMode.On,receiveShadows=true};
             double time=t.ToUnixTimeMilliseconds()*.001;
             Array.Clear(submitted,0,submitted.Length);
             double clock=WalkClock(time,rain);
             waitingCount=0;
-            bool umbrellasOut=flood!=null?flood.Rain>.03f:pulse.raining;
+            bool umbrellasOut=flood!=null?flood.Rain>.03f:pulse?.raining??rain>.1f;
             foreach(var w in routes){
                 // Keep the original path phase across changes of walking
                 // speed. Delay only the distance that has not yet been walked.
@@ -256,7 +259,7 @@ namespace Haven
                 while(i<path.Count-1&&d>map.spans[path[i]>>1].length)d-=map.spans[path[i++]>>1].length;
                 map.Sample(i>0?path[i-1]:-1,path[i],i+1<path.Count?path[i+1]:-1,d,true,w.lane,out var pos,out var dir);
                 if((pos-center).sqrMagnitude>180*180||dir.sqrMagnitude<.01f)continue;
-                pulse.atlas?.life?.Sidewalk(ref pos,dir,w.lane);
+                pulse?.atlas?.life?.Sidewalk(ref pos,dir,w.lane);
                 if(RealRegion.Current?.unionSquare==true)MappedArt.UnionWalk(ref pos);
                 if(flood!=null&&pos.y<.24f){
                     Vector3 heading=reverse?-dir:dir;

@@ -158,10 +158,11 @@ namespace Haven
         }
 
         int EventPressure(int road,float minute){
-            if(approaches.Count==0||!approaches.TryGetValue(road,out var links))return 0;
+            int extra=mobility?.Road(road)??0;
+            if(approaches.Count==0||!approaches.TryGetValue(road,out var links))return extra;
             float pressure=0;
             foreach(var link in links)pressure+=link.strength*link.show.Wave(minute);
-            return RoundToInt(pressure);
+            return extra+RoundToInt(pressure);
         }
 
         internal void CollectTickets(float through){

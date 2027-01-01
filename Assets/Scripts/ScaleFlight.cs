@@ -9,7 +9,7 @@ namespace Haven
     // the dense player test. Keep logging and validation outside the samples.
     static class MidnightProbe
     {
-        internal static bool Active;
+        internal static bool Active,Daylight;
         // Join every simulation stage to attribute its cost. Benchmarks only.
         internal static bool Stages;
         internal static Unity.Jobs.JobHandle Lap(Unity.Jobs.JobHandle work,string part){
@@ -112,6 +112,8 @@ namespace Haven
             long stressSum=0,moodSum=0;
             var groups=new[]{Kind.Shops,Kind.Industry,Kind.Offices};
             int suspended=0,viable=0,popular=0,unpopular=0;
+            int retailRentLoss=0,retailOperatingLoss=0,retailVacant=0;
+            long retailRent=0;
             int idleSpace=0,viableSpace=0,repeatPosts=0,underused=0,staffed=0;
             var jobs=new int[3];var filled=new int[3];var shut=new int[3];var sales=new long[3];var bills=new long[3];var costs=new long[3];
             for(int j=0;j<BuildingCount;j++){
@@ -144,9 +146,17 @@ namespace Haven
                 if(r.Appeal<=-20)unpopular+=held;
                 jobs[g]+=r.Crew.Positions;filled[g]+=r.Crew.Hired;
                 if(r.Bankrupt){shut[g]+=r.Crew.Positions;closed++;continue;}
+                if(r.Kind==Kind.Shops){
+                    retailRent+=r.Rent;retailVacant+=r.Crew.Vacancies;
+                    if(r.LastMonth.Profit<0){
+                        if(r.LastMonth.Profit+(long)r.Rent*r.LastMonth.Days>0)retailRentLoss+=r.Crew.Hired;
+                        else retailOperatingLoss+=r.Crew.Hired;
+                    }
+                }
                 open++;if(r.Today.Profit<0)loss++;
                 sales[g]+=r.Today.Revenue;bills[g]+=r.GoodsBill;costs[g]+=r.DailyCosts;
             }
+            Debug.Log($"Retail day={State.Day} rent={retailRent} workersInRentLoss={retailRentLoss} workersInOperatingLoss={retailOperatingLoss} vacancies={retailVacant}");
             Debug.Log($"Premises day={State.Day} withdrawn={idleSpace} profitableFull={viableSpace} repeatFailure={repeatPosts} staffed={staffed} lossWithSpareCapacity={underused}");
             int waiting=0,patients=0,visits=0,carry=0,delayed=0;
             int overdue=0,routine=0,urgent=0,critical=0,unstaffed=0,maxWait=0;
@@ -350,7 +360,7 @@ namespace Haven
                 localTime=23;rate=3;TickClock(1f/64,true);rate=0;
                 do{yield return null;}while(midnightPending||saveTask!=null&&!saveTask.IsCompleted);
                 FinishSave();
-                Debug.Log($"Scale autosave complete ms={timer.ElapsedMilliseconds}");
+                Debug.Log($"Scale autosave complete ms={timer.ElapsedMilliseconds} writeMs={saveWriteMilliseconds}");
                 var second=Stamp();
                 if(second.day!=first.day+1)throw new InvalidOperationException("Autosave overlap");
                 timer.Restart();
@@ -359,7 +369,7 @@ namespace Haven
                 while(midnightPending||saveTask!=null&&!saveTask.IsCompleted)yield return null;
                 FinishSave();
                 if(lastAutomatic)throw new InvalidOperationException("Manual slot marked automatic");
-                Debug.Log($"Scale manual save main={foreground} ms total={timer.ElapsedMilliseconds} ms");
+                Debug.Log($"Scale manual save main={foreground} ms total={timer.ElapsedMilliseconds} ms writeMs={saveWriteMilliseconds}");
                 Begin(false,Crossbay());rate=0;
                 yield return null;
                 if(sim.Stats.Population==second.pop)throw new InvalidOperationException("City switch");
@@ -439,12 +449,12 @@ namespace Haven
                         // routes and transit at seven times between nights.
                         cycle=true;
                         for(int j=0;j<7;j++){
-                            MidnightProbe.Begin();
+                            MidnightProbe.Begin();MidnightProbe.Daylight=true;
                             double prior=Time.realtimeSinceStartupAsDouble;
                             rate=3;TickClock(1f/64,true);rate=0;
                             float pan=(i*7+j)*.018f;
                             focus=center+new Vector3(Mathf.Sin(pan)*215,0,Mathf.Cos(pan)*182);
-                            angle=-27+33*Mathf.Sin(pan);PlaceCamera();
+                            angle=-27+33*Mathf.Sin(pan);PlaceCamera();MidnightProbe.Mark("clockCamera");
                             double step=0;
                             do{
                                 yield return null;
@@ -452,8 +462,8 @@ namespace Haven
                                 double interval=(now-prior)*1000;
                                 daylight.Add(interval);step=Math.Max(step,interval);prior=now;
                             }while(midnightPending);
-                            string details=MidnightProbe.End();
-                            if(step>60)Debug.Log($"Daylight day={wallet.Day} hour={cityHours} ms={step:F1}"+details);
+                            string details=MidnightProbe.End();MidnightProbe.Daylight=false;
+                            if(step>33||i==1)Debug.Log($"Daylight day={wallet.Day} hour={cityHours} ms={step:F1}"+details);
                         }
                         if(cityHours!=23||midnightPending)throw new InvalidOperationException("Daylight clock drift");
                     }

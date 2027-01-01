@@ -31,11 +31,33 @@ Use the shortcuts on the Paris bar or the usual **Maps** menu (**Tab**) and **M�
 
 | View | Public data in the game | Game controls |
 | --- | --- | --- |
-| Métro | The selected line shows the estimated next stop of the nearest scheduled service. Archived schedules are dated. | Choose a line with a local run. **Ride inside** jumps to a booked passenger on the next occupied train. **Watch boarding** follows a rider from the platform. |
+| Métro | The selected line shows the estimated next stop of the nearest scheduled service. Archived schedules are dated. | Choose a line with a local run. **View train now** opens the closest train on the selected branch at the current game time. Use **Map view** or Escape to return. **Ride with resident** jumps to a booked journey. **Watch boarding** follows a rider from the platform. |
 | Pollution | The Paris PM2.5 estimate in µg/m³ comes from CAMS via Open-Meteo. | The coloured field shows simulated exposure at buildings. |
 | Water | Five reservoir sites, mapped aqueduct sections, the documented inner main corridor and 2024 drinking-water consumption. The separate Hub’Eau gauge reports the Seine at Austerlitz. | **Ceinture intérieure** jumps to the northern main. Select a reservoir marker or use **Next source** and **Locate**. |
 | Power | Enedis underground distribution lines, transformer sites and 2025 consumption. [RTE éCO2mix](https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-tr/) reports Île-de-France demand and net exchanges. | **Local transformer** goes to the nearest site. Hover over a cable for voltage class and estimated kW or MW. |
 | Traffic | Counter lines use last week’s matching hour and an archived fallback. | Toggle the lines to compare with the game’s congestion and traffic arrows. |
+
+### Everyday rail passengers in playable Paris
+
+Select **Métro** and a line to see the current estimates aboard and waiting on the central service. The regional map has separate full-length train manifests. Do not add the two views together. The top live timetable clock and the playable city's boarding clock can differ.
+
+The normal demand curve uses Île-de-France Mobilités [daily station entries](https://data.iledefrance-mobilites.fr/explore/dataset/validations-reseau-ferre-nombre-validations-par-jour-2eme-trimestre/) and [hourly profiles](https://data.iledefrance-mobilites.fr/explore/dataset/validations-reseau-ferre-profils-horaires-par-jour-type-2eme-trimestre/) for April through June 2026. Weekdays and Saturdays during and outside school holidays have distinct profiles. Sundays and public holidays share a fifth profile. The game retains its fixed service timetable. Counts depend on the simulation date and hour.
+
+Station entries do not specify a train, direction, transfer or exit. The model shares each station's hourly demand across eligible scheduled departures, then estimates how many passengers stay aboard. Existing residents count toward demand. Visitors add to it within capacity. Anonymous passengers occupy simulated places in cabins without creating households, jobs or fare revenue. The figures represent game-sized trains. M18 uses a synthetic schedule and only the shared Massy interchange has source data. TER and player-built lines keep their existing bookings.
+
+### Events in playable Paris
+
+Close open tools and select **Events** in the upper right. This works in a normal Paris game and in the playable **Live Paris** branch. A normal game reads the local calendar cache. Open Live Paris to refresh it. **Highlights** prioritizes upcoming stadium dates and disruption reports. Switch to **All listings** for the municipal calendar and imported history. Use **Locate** to visit a venue or **Try now** to simulate it at the current game time.
+
+**PSG**, **Stade**, **Grève**, **March**, **Émeute**, **Bercy** and **Festival** let you run one scenario at a time without a connection. For a controlled comparison, pause, turn **Calendar off**, start a scenario, then use **Clear** to remove it. A scenario changes the current simulation, including reservations. Clearing it leaves elapsed game time and past decisions intact. Replanning a large city can take a few seconds.
+
+- The city starts from the current Paris date when opened. Dates advance with game days. The top Paris bar and All feeds viewer follow the real Paris clock. The bottom clock drives the playable simulation. Scenario and calendar controls are temporary. Saving the city preserves the normal consequences of play.
+- The event card shows estimated extra road pressure, blocked map cells, extra local passengers on board and unfilled transit legs for the whole city. The number of affected services covers the game day. Zoom in within 360 metres to see additional walkers. Click the active event name for its main approach. The PSG model connects the Parc des Princes to western Paris and lines 9 and 10. The Stade de France model uses the northern approaches, Métro 13 and 14 and RER B and D.
+- Marches move only when an itinerary is supplied. The **March** scenario follows a sample République–Bastille route. The **Émeute** scenario is fictional. Published citywide announcements cannot establish a particular blocked street. Figures for demand, queues, passenger loads and service reductions are estimates.
+- Stadium and concert arrivals reserve spaces in nearby public lots and garages. Fees and distance affect demand. These bays are unavailable to residents until the visitors leave. The parking panel lists visitor occupancy separately. Estimated visits generate no city revenue.
+- In the Traffic view, the measured counter overlay remains independent. Use the game's traffic colours and vehicle movements to see simulation effects.
+
+See [sources, access and local event formats](../Assets/Scripts/LiveParis/README.md#paris-event-sources) for coverage.
 
 ### Reading water and power
 
@@ -84,7 +106,7 @@ For a source-by-source explanation of polling, bundled files, estimates, prerequ
 
 For the local networks, the line colours, stops, paths and times come from the [Île-de-France Mobilités timetable](https://prim.iledefrance-mobilites.fr/jeux-de-donnees/offre-horaires-tc-gtfs-idfm). The onboard display shows the destination and progress toward the next stop. The countdown changes to departure time during a scheduled stop. The vehicle follows its own trip pattern, including branches, express sections and early termini.
 
-The game estimates positions between scheduled stops. It has no vehicle telemetry or live delays. A cutaway view keeps trains and the selected tram visible behind buildings. Articulated trams and buses also appear in close street views. They follow the published route separately from simulated traffic. Track heights, vehicle lengths, liveries and train compositions are approximate.
+The game estimates positions between scheduled stops. Matched SNCF trips can receive real delays or cancellations. Most regional services follow the timetable. A simulated service reduction is labelled in the vehicle card. A cutaway view keeps trains and the selected tram visible behind buildings. Articulated trams and buses also appear in close street views. They follow the published route separately from simulated traffic. Track heights, vehicle lengths, liveries and train compositions are approximate.
 
 Choose **Tram** or **Transilien** for a regional overview. Click a coloured line badge to frame that line’s active branches, then select a vehicle or its destination in the list to follow it. **All** restores the network view. The Tram filter includes T1, T2, T3a, T3b and T4 through T14, including tram-trains. Transilien covers H, J, K, L, N, P, R, U and V. A replacement bus with the same line number appears under **Bus**.
 

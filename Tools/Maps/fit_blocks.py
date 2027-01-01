@@ -118,6 +118,8 @@ def prepare(folder,city):
     data=(folder/f'{city}.city').read_bytes()
     rows=list(buildings(data,city))
     patches,before=fix(rows)
+    from street_fit import clear_streets
+    kinds,braces=clear_streets(data,rows,patches,solids,valid)
     # Rounding newly cut edges to the player's float coordinates can
     # reintroduce thin wedges on long party walls. Recheck the actual
     # stored vertices, tracking ownership through every split.
@@ -137,8 +139,10 @@ def prepare(folder,city):
                 a,b=b,a
             updates.setdefault(a,[]).append(after[b][2])
         redo={owners[a] for a in updates}
+        labels=[label for i in range(len(rows)) for label in kinds.get(i,[0]*len(patches.get(i,[None])))]
         for i in redo:
             patches[i]=[]
+            kinds[i]=[]
         for k,(low,high,p) in enumerate(after):
             i=owners[k]
             if i not in redo:
@@ -146,17 +150,26 @@ def prepare(folder,city):
             for obstacle in updates.get(k,()):
                 p=p.difference(obstacle.buffer(.025*(2**iteration),quad_segs=4))
             rounded=valid(shp.transform(p,lambda x:x.astype('f4').astype('f8')))
-            patches[i].extend((low,high,q) for q in solids(rounded) if q.area>=.75)
-        for i in redo:
-            patches[i].sort(key=lambda row:row[2].area,reverse=True)
+            for q in solids(rounded):
+                if q.area>=.75:
+                    patches[i].append((low,high,q))
+                    kinds[i].append(labels[k])
     print(city,len(rows),'before',len(before),round(sum(p[2] for p in before),1),
           'patched',len(patches),'suppressed',sum(not p for p in patches.values()),
           'after',len(remaining),round(sum(p[2] for p in remaining),3),flush=True)
     out=io.BytesIO()
-    out.write(b'FIT1'+hashlib.sha256(data).digest()+struct.pack('<i',len(patches)))
+    out.write(b'FIT2'+hashlib.sha256(data).digest()+struct.pack('<i',len(patches)))
     for index, pieces in patches.items():
         out.write(struct.pack('<iH',index,len(pieces)))
-        for piece in pieces:
+        labels=kinds.get(index,[0]*len(pieces))
+        if len(labels)!=len(pieces):
+            raise ValueError(f"Missing street treatment for building {index}")
+        for label,piece in zip(labels,pieces):
+            support=braces.get((index,piece[2])) if label==3 else None
+            if support is not None:
+                out.write(struct.pack('<B4f',4,*support))
+            else:
+                out.write(bytes([label]))
             out.write(encode(piece))
     dst=folder/f'{city}.fit'
     tmp=dst.with_suffix('.fit.part')

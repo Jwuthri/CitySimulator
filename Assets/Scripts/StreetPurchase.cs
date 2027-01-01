@@ -7,6 +7,7 @@ namespace Haven {
         bool paintingStage,stagePressed,includeStroke;
         readonly HashSet<int> stageStroke=new();
         Vector2 lastStagePoint;
+        StageEstimate strokeEstimate;
         void BeginStageBrush(){
             ClearParcelTool();paintingStage=true;streetStudy=showFuture=stagePressed=false;
             stageStroke.Clear();ReviewQuote();
@@ -88,7 +89,9 @@ namespace Haven {
         void StageBrush(){
             var e=Event.current;
             float x=DockX,y=DockY+98;
-            var bar=R(x,y,DockWidth,127);
+            var bar=R(x,y-28,DockWidth,155);
+            bool dragging=stagePressed&&stageStroke.Count>0&&!strokeEstimate.unavailable;
+            var income=dragging?strokeEstimate.revenue:SelectionYield;
             bool map=!bar.Contains(mouseUI)&&mouseUI.y>78&&mouseUI.y<H-76;
             if(stagePressed&&e.type==EventType.MouseUp){
                 stagePressed=false;PaintSelection(includeStroke);e.Use();return;
@@ -96,6 +99,7 @@ namespace Haven {
             if(map&&e.button==0&&(e.type==EventType.MouseDown||stagePressed&&e.type==EventType.MouseDrag)){
                 bool start=e.type==EventType.MouseDown;
                 if(start){stageStroke.Clear();lastStagePoint=mouseUI;stagePressed=false;}
+                int count=stageStroke.Count;
                 int steps=Mathf.Clamp(Mathf.CeilToInt(Vector2.Distance(lastStagePoint,mouseUI)/4),1,128);
                 for(int j=1;j<=steps;j++){
                     var pt=Vector2.Lerp(lastStagePoint,mouseUI,j/(float)steps);
@@ -110,6 +114,7 @@ namespace Haven {
                     foreach(var h in skipped)
                         if(gridReview?h.box.Contains(cell):InsideTitle(h.site,point)){Hit(h.site?.address??h.box.Address,true);break;}
                 }
+                if(stageStroke.Count!=count)strokeEstimate=CompareSelection(true);
                 lastStagePoint=mouseUI;e.Use();return;
             }
             if(e.type==EventType.Repaint){
@@ -119,6 +124,10 @@ namespace Haven {
                     if(pt.y<82||pt.y>H-86||bar.Contains(pt))return;
                     bool on=stageStroke.Contains(id)?includeStroke:active;
                     var rect=R(pt.x-12,pt.y-12,24,24);
+                    if(on&&income.blocked==id){
+                        var marker=R(pt.x-42,pt.y-40,84,23);
+                        Fill(marker,Ink,6);Txt(marker,Short(income.reason),12,Rose,true,1);
+                    }
                     Fill(rect,on?Mint:Ink,12);
                     Txt(rect,pinnedLots.Contains(id)?"P":on?"✓":"+",14,on?Ink:Gold,true,1);
                 }
@@ -126,8 +135,12 @@ namespace Haven {
                 foreach(var h in skipped)Mark(h.site?.address??h.box.Address,h.site?.fit.Center??h.box.Center,false);
             }
             JadePanel(bar,16);
-            var cost=EstimateStage(0);
-            Txt(R(x+12,y+3,498,26),$"Buy {reviewSites.Count}   ·   {Money(cost.capital)}   +{Money(cost.monthly)}/mo   ·   {skipped.Count} later",15,White,true);
+            var cost=dragging?strokeEstimate:EstimateStage(0);
+            int quantity=reviewSites.Count+(dragging?(includeStroke?1:-1)*stageStroke.Count:0);
+            int net=sim.Stats.Net-cost.monthly+income.eligible;
+            string test=income.ceiling<cost.monthly?"Full lot tax falls short":income.eligible<cost.monthly?"Below cost":"May cover upkeep";
+            Txt(R(x+12,y-26,500,25),$"Tax $0–{Money(income.eligible)}/mo   ·   {test}   ·   City up to {Dollars(net)}/mo",13,net<0?Gold:Mint,true);
+            Txt(R(x+12,y+3,498,26),$"Buy {quantity}   ·   {Money(cost.capital)}   +{Money(cost.monthly)}/mo   ·   {skipped.Count+reviewSites.Count-quantity} later",15,White,true);
             Txt(R(x+12,y+30,497,23),rowError??"Drag from ✓ to defer or + to include. P keeps a pinned lot.",13,rowError!=null?Rose:JadeLight);
             if(PlannerButton(R(x+10,y+56,125,30),"Ready only")){
                 for(int i=0;i<reviewSites.Count;i++)if(QuotePermit(i)!=Permit.Ready)stageStroke.Add(RowId(i));
@@ -141,7 +154,10 @@ namespace Haven {
             }
             if(PlannerButton(R(x+10,y+91,150,28),"Draw service")){StartBlockSite();return;}
             if(works.active&&PlannerButton(R(x+169,y+91,157,28),"Remove works")){works=new WorkPlan();ReviewQuote();return;}
-            if(!works.active)Txt(R(x+169,y+92,335,24),"Unbought land stays available.",13,JadeLight);
+            if(!works.active)Txt(R(x+169,y+92,157,24),"Land stays available",13,JadeLight);
+            if(PlannerButton(R(x+333,y+91,178,28),"Compare plans")){
+                paintingStage=false;zoneAdvanced=true;foldBlock=false;BeginMix();blockTab=13;showYield=true;
+            }
         }
     }
 }

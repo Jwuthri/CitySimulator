@@ -285,7 +285,7 @@ namespace Haven
             }
             bool initial=seeding>0;
             if(!initial&&!running)return;
-            int demand=Min(streetCapacity,Demand(hour,Clamp01(population/1350f)));
+            int demand=Min(streetCapacity,Demand(hour,Clamp01(population/1350f))+(sim.mobility?.Cars(target)??0));
             if(active>=demand){seeding=0;return;}
             load.Clear();
             local?.CountApproaches(load);

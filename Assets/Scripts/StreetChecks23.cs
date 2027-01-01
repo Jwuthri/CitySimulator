@@ -18,7 +18,7 @@ namespace Haven {
 
         // Small, flat Edit Mode fixture. Charge all works at catalogue prices.
         // No occupants, firms or completed buildings are seeded.
-        static int Purchase(CitySim sim,int y,int count,bool residential=false,int yardX=14){
+        static int Purchase(CitySim sim,int y,int count,bool residential=false,int yardX=14,bool infill=false){
             var s=sim.State;var tiles=sim.Tiles;
             var row=new BlockSale{day=s.Day,number=++s.rowNumber,kind=Kind.Homes,tracked=true,
                 lots=new int[count],uses=new Kind[count],fees=new int[count],saleDays=new int[count],
@@ -31,14 +31,14 @@ namespace Haven {
                 if(!Grid.Zoned(kind)){t.level=1;t.build=Catalog.Duration(t);}
                 cost+=Catalog.Price(t);tiles[id]=t;
             }
-            if(y==20){
+            if(!infill&&y==20){
                 Buy(12,y+1,Kind.Power);Buy(13,y+1,Kind.Water);
                 Buy(yardX,y+1,Kind.Waste);Buy(15,y+1,Kind.School);
-            }else for(int z=21;z<y;z++)Buy(11,z,Kind.Road);
-            for(int x=11;x<=30;x++)Buy(x,y,Kind.Road);
+            }else if(!infill)for(int z=21;z<y;z++)Buy(11,z,Kind.Road);
+            if(!infill)for(int x=11;x<=30;x++)Buy(x,y,Kind.Road);
             for(int k=0;k<count;k++){
                 int x=15+k%8*2,z=y+(k<8?-1:1);
-                if(k>=8)x++;
+                if(k>=8||infill)x++;
                 Kind use=(k%8) switch{0=>Kind.Shops,3=>Kind.Industry,7=>Kind.Offices,_=>Kind.Homes};
                 if(residential&&k>=8)use=Kind.Homes;
                 Buy(x,z,use);
@@ -248,7 +248,7 @@ namespace Haven {
             StreetChecks23.Check(reviewSites.Count==5&&skipped.Count==3,"161 recover one title");
             restore();
             StreetChecks23.Check(reviewSites.Count==8&&skipped.Count==0&&RowId(7)==Grid.Index(57,59),"161 undo stroke");
-            reviewSites.Clear();reviewBoxes.Clear();reviewTiles.Clear();gridReview=false;
+            reviewSites.Clear();reviewBoxes.Clear();reviewTiles.Clear();pinnedLots.Clear();gridReview=false;
             var map=new Tile[Grid.Count];
             for(int x=43;x<=65;x++)map[Grid.Index(x,58)]=new Tile{kind=Kind.Road,level=1};
             using var city=new CitySim(map,Grid.N,CityState.Founded());
@@ -272,6 +272,7 @@ namespace Haven {
             }
             var total=CompareSelection();
             StreetChecks23.Check(!total.unavailable&&total.capital==expected&&reviewTiles.Count==4&&skipped.Count==0,"171–172 four pinned titles, shared yard charged once");
+            CheckPlans25(order.price,total.revenue);
             pinnedLots.Clear();rowIndex=0;
             var small=CompareSelection();
             StreetChecks23.Check(!small.unavailable&&small.capital==order.price+Catalog.Price(reviewTiles[0])&&reviewTiles.Count==4&&skipped.Count==0&&rowIndex==0,"172 smaller quote restores draft");

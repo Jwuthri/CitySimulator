@@ -168,22 +168,30 @@ namespace Haven {
             FitFloors(ref t,t.rules.minFloors);reviewTiles[rowIndex]=t;ReviewQuote();
             if(rowError!=null){undoStreet();Notify("This shape needs its existing floors");}
         }
-        // Use the same snapshots as the street undo tool. Only substitutions,
-        // height reductions and deferrals are allowed while comparing.
+        // Replaying an alternative must not consume the player's undo action.
         Action originalMix,otherMix;
         string mixReceipt;
         bool alternative;
         int mixRevision;
         readonly string[] mixLines=new string[2];
         Action SaveMix(){
-            var previous=undoStreet;RememberStreet();
-            var restore=undoStreet;undoStreet=previous;
-            return restore;
+            var restore=StreetSnapshot();
+            return ()=>{restore();ReviewQuote();};
         }
         string MixStamp(){
             var value=new System.Text.StringBuilder(rowError);
             value.Append('|').Append(rowBill).Append('|').Append(reviewDoors).Append('|').Append(usableBays);
             for(int i=0;i<reviewTiles.Count;i++)value.Append('|').Append(RowId(i)).Append('=').Append((int)QuotePermit(i));
+            if(works.active){
+                var o=orderQuote;
+                value.Append('|').Append(o.price).Append('|').Append(o.monthly).Append('|').Append(o.extraStaff)
+                    .Append('|').Append(o.wasteFirst).Append('|').Append(o.wasteNow).Append('|').Append(o.firstHire)
+                    .Append('|').Append(pAfter).Append('|').Append(wAfter);
+                foreach(var site in o.services)value.Append('|').Append(site.id).Append('/').Append(site.model.jobs)
+                    .Append('/').Append(site.model.parcel.street).Append('/').Append(site.model.serviceCut)
+                    .Append('/').Append(site.model.wings.Key);
+                foreach(var cell in o.alignment)value.Append('|').Append(cell);
+            }
             return value.ToString();
         }
         string MixLine(){
@@ -219,13 +227,14 @@ namespace Haven {
             }
         }
         void BeginMix(){
+            if(originalMix!=null){RefreshMix();return;}
             mixBase.Clear();
             for(int i=0;i<reviewTiles.Count;i++)mixBase[RowId(i)]=(reviewTiles[i].kind,reviewTiles[i].rules.minFloors);
             originalMix=otherMix=SaveMix();alternative=true;RefreshMix();
         }
         void RefreshMix(){
             blockTab=9;
-            if(alternative)otherMix=SaveMix();
+            if(alternative)otherMix=SaveMix();else originalMix=SaveMix();
             // Replay both queues with fresh funds and applicant competition.
             for(int i=0;i<2;i++){
                 bool useB=(i==1)==alternative;
@@ -235,7 +244,8 @@ namespace Haven {
             mixRevision=sim.Revision;mixReceipt=MixStamp();
         }
         void SwitchMix(){
-            if(alternative)otherMix=SaveMix();
+            if(alternative)otherMix=SaveMix();else originalMix=SaveMix();
+            undoStreet=null;
             alternative=!alternative;(alternative?otherMix:originalMix)();RefreshMix();
         }
         void MixSheet(float x,float y){
@@ -258,8 +268,10 @@ namespace Haven {
                 }
                 if(PlannerButton(R(x,y+272,97,30),"Lower")){LowerStage();RefreshMix();return;}
                 if(PlannerButton(R(x+101,y+272,97,30),"Defer")){SkipLot();RefreshMix();return;}
-                if(PlannerButton(R(x+202,y+272,98,30),"Reset B")){originalMix();RefreshMix();return;}
+                if(PlannerButton(R(x+202,y+272,98,30),"Reset B")){undoStreet=null;originalMix();RefreshMix();return;}
             }else Txt(R(x,y+240,300,40),"Select B to change this plan.",14,SecondaryInk);
+            if(alternative&&PlannerButton(R(x,y+354,146,29),"Edit works")){blockTab=4;return;}
+            if(alternative&&PlannerButton(R(x+152,y+354,148,29),"Draw service")){StartBlockSite();return;}
             if(PlannerButton(R(x,y+315,82,33),"Stage"))blockTab=6;
             if(PlannerButton(R(x+86,y+315,105,33),"Balance"))blockTab=13;
             if(PlannerButton(R(x+195,y+315,105,33),"School costs")){QuoteSchool();blockTab=10;}

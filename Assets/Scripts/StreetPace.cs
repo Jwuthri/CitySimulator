@@ -27,7 +27,8 @@ namespace Haven
         double PlaybackSeconds(float dt)
         {
             if(onFoot)return 1;
-            double normal=1440.0/dayMinutes;
+            bool districtTime=QuayActive&&!quayFull;
+            double normal=districtTime?4800.0:1440.0/dayMinutes;
             if(!StreetTime && !NearStreet){
                 streetSeconds=0;
                 return fastDays?86400:normal;
@@ -38,7 +39,7 @@ namespace Haven
             if(streetSeconds<=0)streetSeconds=target;
             else streetSeconds=Lerp(streetSeconds,target,1-Exp(-dt*(streetSeconds>target?10:1.5f)));
             if(StreetTime)return streetSeconds;
-            float zoom=SmoothStep(0,1,InverseLerp(StreetDistance,CityDistance,distance));
+            float zoom=SmoothStep(0,1,InverseLerp(StreetDistance,districtTime?210:CityDistance,distance));
             return streetSeconds*System.Math.Pow(normal/streetSeconds,zoom);
         }
     }

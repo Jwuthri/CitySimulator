@@ -28,7 +28,7 @@ Everything you can do in the game, in detail. For an overview, setup and credits
 
 For the development build, see [Port Azure streets and city controls](PORT-AZURE.md). It covers the compact HUD, building styles, road-following lots and version 8 saves.
 
-Open **Build → Fusion-Master → Tidehaven.app** or run `./Tools/mac.sh play` to update and launch the game. You start in Port Azure. **Space** pauses the game and **F1** opens the in-game guide.
+Open **Build → Fusion-Master → Tidehaven.app** or run `./Tools/mac.sh play` to update and launch the game. Choose **Build a City**, **Become Mayor**, **Sandbox** or **Load saved city**. See the [first-term guide](PHASES-39-48.md) for the district controls. **Space** pauses the game and **F1** opens the in-game guide.
 
 ## Contents
 
@@ -46,7 +46,7 @@ Open **Build → Fusion-Master → Tidehaven.app** or run `./Tools/mac.sh play` 
 
 ### Choose a city
 
-Click **Cities** or **Esc → New city**. Pick a tab, select a city and click **Start**. Save your current city first. Starting a new one replaces unsaved progress.
+Choose **Classic city menu → New city & maps** from the opening screen or **Esc → New city & maps** while playing. Pick a tab, select a city and click **Start**. Save your current city first. Starting a new one replaces unsaved progress.
 
 | Tab | Places to try |
 | --- | --- |

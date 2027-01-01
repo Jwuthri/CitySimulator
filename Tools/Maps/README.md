@@ -40,6 +40,16 @@ python3 Tools/Maps/check_region.py
 
 The current timetable date is 8 January 2027. The GTFS files rotate. Keep the original IDFM and SNCF zip files for a reproducible build. When changing dates, update both timetables together, clear the dated extracted calls if replacing the IDFM feed, and review line IDs and station order. District upgrades in game saves use the hub index. The map tiles are cached independently of the timetable.
 
+### ParisEntries.bin
+
+Run `python3 Tools/Maps/paris_ridership.py` after building the rail network and station profiles. The importer uses the paired Q2 2026 IDFM exports `daily.json` and `hourly.json` from `Build/inputs/ParisHistory`, the calendar in `ParisFootfall.json`, and `Build/ParisImport/calls-20270108.json`. Keep these snapshots together. When updating the edition, change the period checks and the dated GTFS filename in the importer. The packaged file is tied to the hub indices and route order in the corresponding regional and central databases.
+
+The importer joins GTFS parent stops to the IDFM station cluster ID. Mean daily counts are scaled by normalized hourly shares for each of the five day types. Missing day categories use the companion school period or weekday. Every hourly entry with eligible service is divided among that hub's departures, including all lines at an interchange. Unmatched origins produce no new entries. Trains can still carry through riders. This omits unobserved transfers and cannot recover actual destinations.
+
+The model assumes a mean ride of seven stops by Métro and five by regional rail with reference capacities of 700 and 1,500 respectively. It averages the resulting load and boarding fractions per directed link and hour. The game scales them to its own vehicles. One-way track on the simplified return path uses the nearest directed link on that line. This affects Javel – André Citroën to Mirabeau on M10. M18 has no measured line-level history in this snapshot. Only shared Massy entries can contribute to its synthetic service. Separate TER trains have no IDFM allocation.
+
+Run `python3 Tools/check-paris-ridership.py` to validate network coverage. To also check the player, pass the folder containing `match.csv` and `lines.csv` recorded with `-liveParisQA -parisGameQA -psgShow -mappedWalkQA`. This test pairs the same 72 times, with and without the game, and checks the vehicle capacities and panel counts. The selected match date determines the passenger day type. Lighting is held constant across captures.
+
 ### ParisRegion.bin
 
 All integers are little endian. Line IDs index the route array in `ParisRail.json`, with TER appended as the last service. The service-day times retain both GTFS after-midnight conventions. No trip crosses the game’s 03:00 service boundary.

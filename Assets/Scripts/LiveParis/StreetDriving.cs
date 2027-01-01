@@ -187,6 +187,8 @@ namespace Haven
             p=map.Origin(e)+dir*along+Right(dir)*map.Offset(e,false,0);
             p.y=s.y+.01f;
             if(life.InBuilding(p)||life.Crossing(p)||role==2&&life.InBuilding(p-dir*7))return false;
+            if(role is 1 or 4&&!life.heavy.FitsTruck(p,dir))return false;
+            if(role==2&&!life.heavy.FitsTruck(p-dir*7,dir))return false;
             foreach(var old in service)if((old.car.Position-p).sqrMagnitude<18*18)return false;
             foreach(var c in cars)if((c.motor.pose.Position-p).sqrMagnitude<10*10)return false;
             void Add(Vector3 at,int model,int type){

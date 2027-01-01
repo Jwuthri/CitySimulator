@@ -20,7 +20,7 @@ namespace Haven
         readonly List<(Vector3 p,bool lake)> habitat=new();
         readonly List<(double at,Entry exit,int size)> waves=new();
         sealed class Route {
-            internal readonly List<int> edges=new();
+            internal readonly HeavyRoads.Course path=new();
             internal float length;
             internal int model,key;
         }
@@ -45,17 +45,21 @@ namespace Haven
             if(!map.CanDrive(e)||!life.Permitted(e))e^=1;
             if(!map.CanDrive(e)||!life.Permitted(e))return;
             var route=new Route{model=model,key=k};
-            for(int i=0;i<32&&e>=0&&route.length<360;i++){
-                route.edges.Add(e);route.length+=map.spans[e>>1].length;
+            var heavy=life.heavy;
+            if(!heavy.Start(heavy.truck,e,route.path))return;
+            for(int i=0;i<32&&route.length<360;i++){
                 int next=-1;float best=-.34f;
                 for(int b=map.first[e];b>=0;b=map.next[b]){
                     if((b>>1)==(e>>1)||!map.CanDrive(b)||!life.Permitted(b,e)||map.spans[b>>1].underpass)continue;
                     float score=Vector3.Dot(map.Dir(e),map.Dir(b));
-                    if(score>best){best=score;next=b;}
+                    if(score>best&&heavy.Link(heavy.truck,e,b)){best=score;next=b;}
                 }
+                if(next<0)break;
+                heavy.Link(heavy.truck,e,next,route.path);
+                route.length=route.path.Length;
                 e=next;
             }
-            if(route.length>35)services.Add(route);
+            if(route.length>35&&heavy.Open(heavy.truck,route.path.At(0))&&heavy.Open(heavy.truck,route.path.At(route.length)))services.Add(route);
         }
         void Scan(DistrictLife d,Vector3 center,Tile[] tiles,DateTimeOffset time){
             origin=center;revision=d.revision;lastCall=0;
@@ -153,10 +157,8 @@ namespace Haven
                 float elapsed=(float)((seconds+r.key%359)%(r.length/speed+41));
                 float m=Max(0,elapsed-9)*speed;
                 if(m>r.length)continue;
-                int i=0;var e=r.edges;
-                while(i<e.Count-1&&m>map.spans[e[i]>>1].length)m-=map.spans[e[i++]>>1].length;
-                map.Sample(i==0?-1:e[i-1],e[i],i+1<e.Count?e[i+1]:-1,m,false,.92f,out var p,out var dir);
-                Show(r.model,p,dir);
+                var q=r.path.At(m);
+                Show(r.model,q.p,q.f);
             }
         }
         void Birds(DistrictLife d,float t){
@@ -225,7 +227,7 @@ namespace Haven
                     int prev=step==0?-1:run.edges[step-1],next=step+1==run.edges.Count?-1:run.edges[step+1];
                     if(!d.Permitted(edge,prev))continue;
                     map.Sample(prev,edge,next,span.length*((at-run.start)/CleaningBook.Seconds-step),false,0,out var point,out var dir);
-                    Show(Sweeper,point,dir);
+                    if(d.heavy.FitsTruck(point,dir))Show(Sweeper,point,dir);
                 }
             }
             foreach(var s in features){
@@ -238,8 +240,10 @@ namespace Haven
                     if(travel>delta.magnitude)continue;
                     var dir=delta.normalized*((s.a&256)==0?-1:1);
                     int k=d.Near(((s.a&256)==0?s.q:s.p)+dir*travel,10,out var curb);
-                    if(k>=0)
-                        Show(Sweeper,curb+Right(dir)*(map.spans[k].half-1),dir);
+                    if(k>=0){
+                        curb+=Right(dir)*(map.spans[k].half-1);
+                        if(d.heavy.FitsTruck(curb,dir))Show(Sweeper,curb,dir);
+                    }
                 }
                 if(s.kind!=31&&s.kind!=1||tables>=112||!d.Serving(s))continue;
                 int n=s.kind==31?Clamp((int)(s.q.x/1.96f),1,5):2;

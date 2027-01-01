@@ -5,7 +5,7 @@ namespace Haven
     {
         const string SoundKey="Audio.Enabled";
         AudioSource ambience, feedback;
-        AudioClip surf,build,click;
+        AudioClip surf,build,click,quayOpen;
         // Reusable, camera-relative beds. No source per vehicle or resident.
         const int BedCount=7;
         readonly AudioSource[] streetBeds=new AudioSource[BedCount];
@@ -101,6 +101,11 @@ namespace Haven
                 return (swell*1.8f+.13f*wind*wave)*(.5f+wave)*Mathf.Clamp01(150*Mathf.Min(p,1-p));
             });
             build=Clip("Construction",6500,p=>Mathf.Exp(-12*p)*(.47f*Mathf.Sin(183*p-88*p*p)+.23f*Noise())+.25f*Noise()*Mathf.Exp(-34*Mathf.Abs(p-.32f)));
+            quayOpen=Clip("Opening day",15840,p=>{
+                float hit=Mathf.Exp(-36*p)+.6f*Mathf.Exp(-55*Mathf.Abs(p-.19f));
+                return .55f*hit*Mathf.Sin(324*p-89*p*p)+.35f*Noise()*hit+
+                    .13f*Noise()*Mathf.Sin(Mathf.PI*p)*Mathf.Sin(41*p);
+            });
             click=Clip("Button",1200,p=>Mathf.Exp(-10*p)*(.18f*Noise()+.15f*Mathf.Sin(478*p)));
             void Bed(int index,AudioClip clip){
                 var src=streetBeds[index]=gameObject.AddComponent<AudioSource>();
@@ -181,6 +186,6 @@ namespace Haven
         void UpdateSound(){MixStreets();ambience.volume=(.047f+.085f*Mathf.InverseLerp(670,60,distance))*levels[0]/100;music.volume=.55f*levels[3]/100;}
         void PlayBuild(){if(!quiet)feedback.PlayOneShot(build,.42f*levels[1]/100);}
         void Click(){if(!quiet)feedback.PlayOneShot(click,.38f*levels[2]/100);}
-        void DisposeSound(){foreach(var bed in streetBeds)if(bed){Destroy(bed.clip);Destroy(bed);}StopTrack();Destroy(surf);Destroy(build);Destroy(click);}
+        void DisposeSound(){foreach(var bed in streetBeds)if(bed){Destroy(bed.clip);Destroy(bed);}StopTrack();Destroy(surf);Destroy(build);Destroy(click);Destroy(quayOpen);}
     }
 }

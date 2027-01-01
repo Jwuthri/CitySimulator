@@ -203,8 +203,7 @@ namespace Haven
                 if(leases&&r.LastMonth.Days>=20){
                     var m=trade[NeighborhoodOf(id)*3+ZoneEconomy.Sector(r.Kind)];
                     int asking=m.floor==0?0:(int)(Math.Max(0,m.earned)*RentShare*Floor(id)/(m.floor*100));
-                    // Nobody signs for a higher rent after a month of losses.
-                    if(asking<r.Rent||r.LastMonth.Profit>0)r.Rent+=(asking-r.Rent)/RentPace;
+                    r.Rent=RenewShopLease(r,asking);
                 }
                 r.Capital-=r.Drawings;
                 r.ReviewDay=day;r.ReviewCapital=r.Capital;
@@ -239,6 +238,21 @@ namespace Haven
             if(budget.Expired){yield return default;budget.Restart();}
             using var chains=ReviewChains(day,budget,localGap);
             while(chains.MoveNext())yield return default;
+        }
+
+        // A staffed shop can negotiate a turnover lease before a loss
+        // forces layoffs. The owner wants at least half the neighborhood
+        // asking rent. Past losses stay on the tenant's books.
+        internal static int RenewShopLease(in Operations firm,int asking){
+            int rent=firm.Rent;
+            int next=asking<rent||firm.LastMonth.Profit>0?rent+(asking-rent)/RentPace:rent;
+            int days=firm.LastMonth.Days;
+            if(firm.Kind!=Kind.Shops||firm.Bankrupt||days<20||firm.LastMonth.Customers==0||
+               firm.Crew.Positions<=0||firm.Crew.Hired*5L<firm.Crew.Positions*4L)return next;
+            long trading=firm.LastMonth.Profit+(long)days*rent;
+            if(trading<=0)return next;
+            long offer=Math.Max(asking/2,85*trading/(100L*days));
+            return (int)Math.Min(next,offer);
         }
 
         int Floor(int id)=>Catalog.JobCapacity(map[id])+map[id].condition.suspended;

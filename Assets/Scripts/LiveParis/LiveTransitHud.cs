@@ -215,7 +215,7 @@ namespace Haven
             TransitBadge(R(33,top+16,train?63:46,30),v.Line,false,v.number);
             string title=(train?v.path.origin:v.Line.Label)+"  →  "+v.Destination;
             Txt(R(train?108:92,top+8,397,39),ParisShort(title,42),train?15:17,White,true);
-            Txt(R(493,top+12,203,29),view.network.archive?"Archive estimate":v.delay!=0?$"Adjusted · {v.delay:+0;-0} s":"Schedule estimate",13,view.network.archive?Gold:Mint,true,2);
+            Txt(R(493,top+12,203,29),view.network.archive?"Archive estimate":view.network.Reduced(v.Line)?"Simulated reduction":v.delay!=0?$"Adjusted · {v.delay:+0;-0} s":"Schedule estimate",13,view.network.archive?Gold:Mint,true,2);
             int i=v.call;
             float left=37,right=492;
             float fraction=v.stopped?1:InverseLerp(v.path.at[i-1],v.path.at[i],v.metres);

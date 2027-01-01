@@ -397,16 +397,15 @@ namespace Haven
         readonly int[] occupants=new int[Flat.Room];
         PropertyQuote Occupancy(long address,out int units){
             var q=Market.QuoteAt(address);
-            units=q.Units;
-            // A crowded building can hold more families than its plan has flats.
-            if(Market.Range(address,out int first,out int count))for(int i=first;i<first+count;i++){
-                var h=Market.At(i);units=Max(units,h.Unit+h.ExtraUnits);
-            }
-            units=Min(units,Flat.Room);
+            units=Min(q.Units,Flat.Room);
             Array.Fill(occupants,-1,0,units);
-            for(int i=first;i<first+count;i++){
+            // Extend the scratch roster only when a crowded building needs
+            // extra flats. Read each household once, including joined leases.
+            if(Market.Range(address,out int first,out int count))for(int i=first;i<first+count;i++){
                 var h=Market.At(i);
-                for(int u=h.Unit-1;u>=0&&u<h.Unit+h.ExtraUnits&&u<units;u++)occupants[u]=i;
+                int end=Min(Flat.Room,h.Unit+h.ExtraUnits);
+                if(end>units){Array.Fill(occupants,-1,units,end-units);units=end;}
+                for(int u=h.Unit-1;u>=0&&u<end;u++)occupants[u]=i;
             }
             return q;
         }

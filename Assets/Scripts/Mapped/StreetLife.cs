@@ -8,7 +8,7 @@ namespace Haven
     {
         static readonly int[] Awnings={0xd96143,0x235e60,0x367d91,0xe49f3e,0x3d6950,0xc2503b};
 
-        static void Front(Geo g,Vector3 p,Vector3 along,Vector3 outwards,float width,float height,int style,uint seed,bool shop,bool apartments,string[] names)
+        static void Front(Geo g,Vector3 p,Vector3 along,Vector3 outwards,float width,float height,int style,uint seed,bool shop,bool apartments,string[] names,bool setback)
         {
             float yaw=Atan2(-along.z,along.x)*Rad2Deg;
             // Set-back entrance glazing, projecting canopy and shopfront.
@@ -41,7 +41,10 @@ namespace Haven
             Panel(g,door+vertical*1.395f,along,.1f,2.79f,Dark);
             Panel(g,door+vertical*2.26f,along,w,.083f,Dark);
             Panel(g,door+vertical*.19f,along,w,.16f,Metal);
-            if(!shop)g.Box(p+vertical*2.83f+outwards*.59f,new Vector3(w+.65f,.22f,1.34f),cap,yaw);
+            // Tight street frontages use a shallow door hood, folded fabric
+            // awnings and Juliet rails below the first full storey.
+            if(!shop)g.Box(p+vertical*2.83f+outwards*(setback?.15f:.59f),
+                new Vector3(w+.65f,.22f,setback?.38f:1.34f),cap,yaw);
             if(shop)
             {
                 // One painted fascia for each business, with its real name when
@@ -77,9 +80,10 @@ namespace Haven
                     g.Quad(left,left+up,right+up,right,lowPane,skyPane,skyPane,lowPane);
                     Panel(g,side+outwards*.117f+vertical*1.385f,along,.102f,2.77f,Trim);
                     Panel(g,side+outwards*.117f+vertical*2.05f,along,span,.092f,Trim);
-                    var off=outwards*.97f-vertical*.61f;
+                    float reach=setback?.29f:.97f,drop=setback?.22f:.61f;
+                    var off=outwards*reach-vertical*drop;
                     g.Quad(left+up+off,left+up,right+up,right+up+off,accent);
-                    Panel(g,side+outwards*1.016f+vertical*2.086f,along,span,.156f,Trim);
+                    Panel(g,side+outwards*(reach+.046f)+vertical*(2.696f-drop),along,span,.156f,Trim);
                     if(!shop)continue;
                     // Shadowed recess with shelves of different heights.
                     var shelf=side+outwards*.078f+vertical*.79f;
@@ -107,24 +111,25 @@ namespace Haven
                 for(int j=shop?1:0;j<rows;j++)
                 {
                     float y=j==0 ? 3.29f : height-3.17f;
-                    var center=p+outwards*.43f+Vector3.up*y;
-                    g.Box(center,new Vector3(width*.91f,.17f,.96f),Trim,yaw);
-                    var rail=center+outwards*.45f;
+                    bool shallow=setback&&y<4.7f;
+                    var center=p+outwards*(shallow?.13f:.43f)+Vector3.up*y;
+                    g.Box(center,new Vector3(width*.91f,.17f,shallow?.32f:.96f),Trim,yaw);
+                    var rail=center+outwards*(shallow?.13f:.45f);
                     Panel(g,rail+vertical*.83f,along,width*.91f,.129f,Dark);
                     Panel(g,rail+vertical*.22f,along,width*.91f,.074f,Dark);
                     int posts=Clamp(RoundToInt(width*.65f),4,14);
                     for(int k=0;k<=posts;k++)
                         Panel(g,rail+vertical*.52f+along*(width*.9f*(k/(float)posts-.5f)),along,.085f,.68f,Dark);
-                    if((seed&1)==0) g.Box(center+along*(width*.28f)+Vector3.up*.61f,
+                    if(!shallow&&(seed&1)==0) g.Box(center+along*(width*.28f)+Vector3.up*.61f,
                                         new Vector3(1.86f,.42f,.54f),C(0x568253),yaw);
                 }
             }
             if(style==Tokyo && width>8 && height>8)
             {
-                var sign=p+along*(width*.39f)+outwards*.64f+Vector3.up*5.07f;
+                var sign=p+along*(width*.39f)+outwards*(setback?.16f:.64f)+Vector3.up*5.07f;
                 accent.a=108;
-                g.Box(sign,new Vector3(.54f,4.73f,1.26f),accent,yaw);
-                for(int i=-1;i<=1;i++) g.Box(sign+Vector3.up*(i*1.21f),new Vector3(.58f,.71f,.6f),Light,yaw);
+                g.Box(sign,new Vector3(.54f,4.73f,setback?.31f:1.26f),accent,yaw);
+                for(int i=-1;i<=1;i++) g.Box(sign+Vector3.up*(i*1.21f),new Vector3(.58f,.71f,setback?.33f:.6f),Light,yaw);
             }
         }
 
@@ -620,7 +625,8 @@ namespace Haven
                         float side=(seed&1)==0 ? 1 : -1;
                         var normal=Right(dir)*side;
                         var curb=a+dir*dist;
-                        if(marker>4 && (j<p.Length-1 || length-dist>4) && !(city==5 && Vendome.PavedSquare(curb)))
+                        if(marker>4 && (j<p.Length-1 || length-dist>4) &&
+                           !(city==5 && (Vendome.PavedSquare(curb)||StreetVision.Narrow(curb))))
                         {
                             float offset=half+(boulevard ? 1.47f:1.18f);
                             float height=(boulevard?10.4f:width>5.5f?8.3f:6.3f)+(r>>6)%19*.104f;

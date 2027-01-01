@@ -190,10 +190,40 @@ namespace Haven
     internal sealed partial class ParkingLot
     {
         internal readonly List<ParkingVisit> stays=new List<ParkingVisit>();
+        // Visitor holds share the bay calendar with residents. They have no
+        // resident identity and are excluded from trips and city receipts.
+        internal readonly List<ParkingVisit> eventCars=new();
+        internal void ReserveEvents(ParisMobility plan){
+            eventCars.Clear();
+            if(plan==null||!Public||!open)return;
+            foreach(var w in plan.today){
+                if(w.row.area||w.Loss||w.row.kind is "march" or "riot" or "rally")continue;
+                float strength=w.Strength(center,w.start);
+                if(strength<=0)continue;
+                int count=RoundToInt(usable*Min(.9f,.3f*strength)*Clamp01(1-fee/40f));
+                foreach(var bay in bays){
+                    if(count<=0)break;
+                    if(!bay.Accessible)continue;
+                    int seed=id*257+bay.number;
+                    float stagger=(Geo.Hash((uint)seed)%100)*.01f;
+                    float start=Max(0,w.start-w.Lead*(.15f+.65f*stagger));
+                    float end=Min(1440,w.end+w.Tail*(.85f-.65f*stagger));
+                    if(start>=end||!ParkingBook.Available(bay,start,end))continue;
+                    var hold=new ParkingVisit{bay=bay,lot=this,destination=this,arrival=start,departure=end,
+                        model=StreetVehicles.PrivateModel(seed),member=-1,home=-1};
+                    bay.calendar.Add(hold);eventCars.Add(hold);count--;
+                }
+            }
+        }
+        internal int Visitors(float minute,int floor=-1){
+            int n=0;
+            foreach(var v in eventCars)if((floor<0||v.bay.floor==floor)&&v.Here(minute))n++;
+            return n;
+        }
         internal int overflow;
         internal bool open;
         internal int Taken(float minute){
-            int n=0;
+            int n=Visitors(minute);
             foreach(var v in stays)if(v.Here(minute))n++;
             return n;
         }
@@ -348,6 +378,7 @@ namespace Haven
                         lots[i]=site=new ParkingLot(i,t,gate,yaw,true);
                     site.fee=t.parkingFee;site.stays.Clear();
                     foreach(var bay in site.bays)bay.calendar.Clear();
+                    site.ReserveEvents(sim.mobility);
                     if(site.open){if(!calendar)Catchment(gate);facilities.Add(site);}
                     continue;
                 }

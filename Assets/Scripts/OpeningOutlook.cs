@@ -29,7 +29,9 @@ namespace Haven {
         internal Network ForecastGrid(HashSet<int> groups,int p,int w){
             var n=new Network();
             foreach(int g in groups)if(g!=0)n.MergeServiceArea(networks[g]);
-            n.Generation+=p;n.Supply+=w;
+            // A net consumer on a bare street creates load, never negative generation.
+            if(p<0)n.PowerLoad-=p;else n.Generation+=p;
+            if(w<0)n.WaterLoad-=w;else n.Supply+=w;
             for(int j=0;j<BuildingCount;j++){
                 var t=Tiles[BuildingId(j)];
                 if(!groups.Contains(t.group)||t.build==0||t.mapped)continue;
@@ -124,6 +126,18 @@ namespace Haven {
                 }
             }
             QuoteWaste(o);
+            bool adjusted=works.active&&(works.powerBudget>0||works.waterBudget>0);
+            if(blockTab==14||adjusted)MeasureUtilities();
+            if(adjusted&&o.error==null){
+                foreach(var site in o.services){
+                    var t=site.model;
+                    int k=t.kind==Kind.Power?0:t.kind==Kind.Water?1:-1;
+                    if(k<0||(k==0?works.powerBudget:works.waterBudget) is 0 or 100)continue;
+                    int day=tiles[site.id].kind==t.kind?0:Catalog.Duration(t);
+                    int risk=utilityFit[k].Check(day,Catalog.Supply(t)).first;
+                    if(risk>=0)rowError??=$"{t.kind} gap on day {risk} · review funding";
+                }
+            }
         }
         void WorksForecast(float x,float y){
             Txt(R(x,y,300,23),$"Power {pAfter:+#;-#;0}   ·   Water {wAfter:+#;-#;0}   after build",13,pAfter<0||wAfter<0?ErrorInk:TypeInk,true);

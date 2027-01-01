@@ -146,6 +146,7 @@ namespace Haven {
 
         struct StageEstimate {
             internal int capital,monthly,power,water;
+            internal StreetYield revenue;
             internal bool unavailable;
         }
         StageEstimate EstimateStage(int choice){

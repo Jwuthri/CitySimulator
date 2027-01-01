@@ -36,7 +36,7 @@ namespace Haven
         }
 
         static readonly Color32 Iron=C(0x283831),Slate=C(0x515953),Oak=C(0x996235);
-        static void StreetDetails(Geo g,MapFeature f,uint seed){
+        internal static void StreetDetails(Geo g,MapFeature f,uint seed){
             var p=f.points;
             var corners=GeometryRegion?.corners;
             for(int j=1;j<p.Length;j++){
@@ -54,20 +54,33 @@ namespace Haven
                     var a=At(p[j-1],h);
                     var b=At(p[j],h);
                     if(f.height>0){
-                        // Open bridge rails sit just outside the travelled strip.
-                        for(int s=-1;s<=1;s+=2){
-                            var side=normal*(half+.03f)*s;
-                            g.Beam(a+side,b+side,.18f,C(0x756c5d));
-                            for(int k=0;k<2;k++){
-                                var lift=side+Vector3.up*(.52f+.5f*k);
-                                g.Beam(a+lift,b+lift,.065f,Iron);
-                            }
-                            int n=CeilToInt(length/3.2f);
-                            for(int i=0;i<=n;i++){
-                                var foot=Vector3.Lerp(a,b,(float)i/n)+side;
-                                g.Beam(foot,foot+Vector3.up*1.05f,.078f,Iron);
+                        // Graded road decks already have their own sloping rails.
+                        if(f.type==2 && GeometryRegion is { } region &&
+                           h+Max(region.Deck(a),region.Deck(b))>.29f)continue;
+                        void Rails(float from,float to){
+                            if(to-from<.35f)return;
+                            var start=a+dir*from;
+                            var end=a+dir*to;
+                            for(int s=-1;s<=1;s+=2){
+                                var side=normal*(half+.03f)*s;
+                                g.Beam(start+side,end+side,.18f,C(0x756c5d));
+                                for(int k=0;k<2;k++){
+                                    var lift=side+Vector3.up*(.52f+.5f*k);
+                                    g.Beam(start+lift,end+lift,.065f,Iron);
+                                }
+                                int n=CeilToInt((to-from)/3.2f);
+                                for(int i=0;i<=n;i++){
+                                    var foot=Vector3.Lerp(start,end,(float)i/n)+side;
+                                    g.Beam(foot,foot+Vector3.up*1.05f,.078f,Iron);
+                                }
                             }
                         }
+                        float cursor=0;
+                        if(f.clearPaint?[j] is { } cuts)foreach(var cut in cuts){
+                            Rails(cursor,cut.x);
+                            cursor=cut.y;
+                        }
+                        Rails(cursor,length);
                     }else if(f.type==2){
                         var site=Planting.Nearby(f);
                         for(int s=-1;s<=1;s+=2){

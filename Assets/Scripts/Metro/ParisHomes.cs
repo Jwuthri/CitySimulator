@@ -164,7 +164,7 @@ namespace Haven
                     for(int j=leg.from;j<leg.to;j++){
                         int held=0;
                         round?.seats.TryGetValue((leg.train,j),out held);
-                        if(train.calls[j].load+held>=train.Capacity){available=false;break;}
+                        if(train.calls[j].load+train.calls[j].unavailable+held>=train.Capacity){available=false;break;}
                     }
                     if(!available)break;
                 }

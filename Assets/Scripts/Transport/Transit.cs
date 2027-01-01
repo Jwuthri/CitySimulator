@@ -629,6 +629,13 @@ namespace Haven
         int occupancy;
         int generation,revision=-1,network=-1,cursor,requested,free;
         float hour,nextScan,scannedHour=-1;
+        // A passenger replay can supply the same nearby-traffic work schedule
+        // to both forecasts without changing the city or vehicle clocks.
+        internal int AuditScanFrames;
+        int scanFrame;
+        internal int AuditScanCount=>generation;
+        internal int AuditMoving=>LocalTraffic?bodyCount:0;
+        bool ScanDue=>AuditScanFrames>0?Time.frameCount-scanFrame>=AuditScanFrames:Time.unscaledTime>=nextScan;
         Vector3 center,eye;
         Ray sight;
         float trackedDepth;
@@ -719,6 +726,7 @@ namespace Haven
         void Nearby(Vector3 target,bool everyone=false)
         {
             center=target;scannedHour=hour;nextScan=Time.unscaledTime+.38f;lastCutaway=Cutaway;
+            if(AuditScanFrames>0)scanFrame=Time.frameCount;
             foreach(var group in bands)group.Clear();
             int period=Clamp((int)(hour*2),0,StreetScheduleJob.Periods-1);
             if(periodWords==0)candidates.Clear();
@@ -1267,7 +1275,7 @@ namespace Haven
                 !LocalTraffic&&Cutaway<0&&selected==0&&RealRegion.Active&&RealRegion.Current.world==5;
             if(overview)scannedHour=-1;
             else if(scannedHour<0||Abs(scannedHour-hour)>.12f||Cutaway!=lastCutaway||
-               Time.unscaledTime>=nextScan&&(resize||Abs(scannedHour-hour)>.003f||moved>(close?576:1600))){
+               ScanDue&&(resize||Abs(scannedHour-hour)>.003f||moved>(close?576:1600))){
                 if(resize)budget=desired;
                 Nearby(target);
             }
@@ -1343,9 +1351,10 @@ namespace Haven
             // Parked vehicles are independent of the bounded moving-trip
             // pool. Submit in batches even when hundreds share one mesh.
             foreach(var lot in Parking.lots.Values){
-                if(lot.id==Draft || lot.stays.Count==0 ||
+                if(lot.id==Draft || lot.stays.Count==0&&lot.eventCars.Count==0 ||
                     !GeometryUtility.TestPlanesAABB(planes,new Bounds(lot.center,new Vector3(100,6,100))))continue;
-                foreach(var stay in lot.stays){
+                for(int k=0;k<lot.stays.Count+lot.eventCars.Count;k++){
+                    var stay=k<lot.stays.Count?lot.stays[k]:lot.eventCars[k-lot.stays.Count];
                     if(!stay.Here(time*60))continue;
                     var parked=stay.Parked;
                     if((parked.Position-eye).sqrMagnitude<70*70)parked.DoorFraction=stay.DoorAt(time*60);

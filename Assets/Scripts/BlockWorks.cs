@@ -9,7 +9,13 @@ namespace Haven {
         // Unpurchased designs have no entry in the parcel book.
         readonly Dictionary<Kind,(CurveParcel plot,Tile model)> heldServices=new();
         sealed class WorkPlan {
-            internal readonly HashSet<Kind> custom=new();
+            internal HashSet<Kind> custom=new();
+            internal int powerBudget,waterBudget;
+            internal WorkPlan Copy(){
+                var next=(WorkPlan)MemberwiseClone();
+                next.custom=new HashSet<Kind>(custom);
+                return next;
+            }
             internal int handle=-1,start=-1,end=-1,power=-1,water=-1,waste=-1,pSize=1,wSize=1,yardSize=1;
             internal int pick,size=1;
             internal bool active;
@@ -131,6 +137,8 @@ namespace Haven {
                 else if(!tiles[id].district.Equals(t.district)||PolicyIssue(id,plot,t,plot.street,plot.fit.yaw)!=null){
                     o.error="Check current district rules";return;
                 }
+                int budget=kind==Kind.Power?works.powerBudget:kind==Kind.Water?works.waterBudget:0;
+                if(budget>0)t.serviceCut=(byte)(100-budget);
                 int group=expand?prior.group:ServiceGroup(t,box);
                 if(group==0||!o.groups.Contains(group)){o.error="Site needs a connected street";return;}
                 int cost=expand?UpgradeCost(t)+Mathf.Max(0,Catalog.Price(t)-Catalog.Price(prior)):Catalog.Price(t);
@@ -238,6 +246,8 @@ namespace Haven {
         void PickWork(int id,bool held=false){
             if((uint)id>=Count)return;
             var kind=works.pick==3?Kind.Power:works.pick==4?Kind.Water:works.pick==6?Kind.Waste:Kind.Empty;
+            if(kind==Kind.Power)works.powerBudget=0;
+            if(kind==Kind.Water)works.waterBudget=0;
             if(held)works.custom.Add(kind);else works.custom.Remove(kind);
             switch(works.pick){
                 case 5:works.handle=id;break;
@@ -304,7 +314,8 @@ namespace Haven {
             Txt(R(x,y+262,300,23),$"Waste {o.wasteNow} now · {o.wasteFirst} +hire · {o.wasteFull} max / {o.wasteNeed}",13,AccentInk,true);
             if(o.error!=null||rowError!=null)Txt(R(x,y+290,300,40),o.error??rowError,13,ErrorInk);
             else WorksForecast(x,y+284);
-            if(PlannerButton(R(x,y+353,300,32),works.active?"Remove from purchase":"Include works in purchase",works.active)){
+            if(PlannerButton(R(x,y+353,143,32),"Fit utilities")){works.pick=0;blockTab=14;MeasureUtilities();return;}
+            if(PlannerButton(R(x+149,y+353,151,32),works.active?"Remove works":"Include works",works.active)){
                 works.active=!works.active;stageChoice=0;ReviewQuote();
             }
         }

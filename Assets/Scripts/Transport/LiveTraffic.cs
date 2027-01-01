@@ -179,6 +179,17 @@ namespace Haven
                     if(road.kind==Kind.Road&&!road.mapped)b.cruise*=Catalog.RoadSpeed(road.design)/30f;
                 }
                 if(rainStreets!=null)RainDriving(ref b);
+                if(sim.mobility?.closed.Count>0&&!a.Urgent&&!sim.mobility.closed.Contains(tile)){
+                    float nose=RoadMotion.Nose(a)+.6f;
+                    float limit=Min(b.meters[^1],b.driver.progress+Max(14,nose+b.driver.speed*b.driver.speed/3+3));
+                    for(float at=b.driver.progress+1;at<limit;at+=1.75f){
+                        var pt=Along(b.path,b.meters,at,out _);
+                        if(!sim.mobility.closed.Contains(MappedStreets.TileAt(pt)))continue;
+                        float room=Max(0,at-b.driver.progress-nose);
+                        b.cruise=Min(b.cruise,Sqrt(3*room));b.goal=Min(b.goal,b.driver.progress+room);
+                        b.controlled=true;break;
+                    }
+                }
                 if(workWindows.Count!=0)WorkTraffic(tile,ref b,a);
                 if(calls.Count!=0)ControlIncidents(ref b,a);
                 float lost=sim.QueueSeconds(tile,hour*60);

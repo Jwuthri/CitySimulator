@@ -8,6 +8,12 @@ namespace Haven
     {
         // -liveParisQA -parisGameQA goes through the real map picker and HUD.
         IEnumerator ParisGameFlight(){
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-psgShow")>=0){
+                yield return ParisMatchReport();yield break;
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-parisEventQA")>=0){
+                yield return ParisEventFlight();yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-rainGameQA")>=0){
                 yield return RainGameFlight();yield break;
             }

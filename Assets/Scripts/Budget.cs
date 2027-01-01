@@ -46,6 +46,7 @@ namespace Haven
         }
 
         void BudgetSheet(){
+            if(showBill){MonthlyBill();return;}
             if(showCash){CashSheet(wallet.accountStart,false);return;}
             var s=sim.Stats;
             var state=wallet;
@@ -129,7 +130,9 @@ namespace Haven
             }
             Row(119,"Taxes incl. land",s.Taxes.Total+s.LandTax);
             Row(143,"Transit fares",s.BusRevenue+s.MetroRevenue+s.RailRevenue);
-            Row(167,"Networks & services",-(s.Expenses-s.Policies-state.DebtService));
+            if(DesignButton(R(b,y+167,337,24),"Monthly bill  ·  Services & roads  "+Money(s.Expenses-s.Policies-state.DebtService)+"   ›","Compare expenses with the last close")){
+                billFocus=-1;showBill=true;return;
+            }
             int benefits=sim.Market.Benefits+(sim.Region!=null?ParisRegion.AidShare(sim.Region.market.Benefits):0);
             Row(191,"Policies & housing aid",benefits-s.Policies);
             Row(215,"Unemployment benefits",-benefits);

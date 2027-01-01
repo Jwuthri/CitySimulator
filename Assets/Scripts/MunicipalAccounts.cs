@@ -50,6 +50,7 @@ namespace Haven
             State.lastClose=CashBasis.At(State);
             var month=AccountReading(result,day);
             month.settled=State.lastClose;
+            month.bill=CurrentBill;State.closingSites=BillSites();
             month.service=service;
             month.spending=result.Expenses+service;
             var old=State.MonthlyAccounts;

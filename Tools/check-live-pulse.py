@@ -34,7 +34,10 @@ class PulseTest(unittest.TestCase):
                 self.assertEqual(request.call_args.kwargs['timeformat'],'unixtime')
     def test_local_calendar(self):
         with patch.dict(os.environ,{},clear=True),patch.object(pulse,'get',side_effect=ConnectionError()):
-            for i in pulse.regions:
+            # Map 12 (Amsterdam) has no --pulse job. Check every supported
+            # calendar, including the fallback if all public feeds are down.
+            self.assertEqual(set(pulse.REGULAR),set(range(5,12)))
+            for i in pulse.REGULAR:
                 rows=pulse.events(i)['rows']
                 self.assertTrue(rows)
                 self.assertTrue(all(pulse.near(i,q['lat'],q['lon']) and q['at']<q['until'] for q in rows))

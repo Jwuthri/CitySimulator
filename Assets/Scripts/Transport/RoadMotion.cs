@@ -14,6 +14,7 @@ namespace Haven
         internal int checkedVersion=-1;
         internal int stamp, committed=-1, next;
         internal StreetActor pose;
+        internal HeavyRoads.Course haul;
         internal bool live,entering;
         internal int blocker,request=-1;
         float response,lane,offset;
@@ -146,6 +147,11 @@ namespace Haven
         }
 
         void ApplyPosition(Vector3 p,Vector3 f,List<Vector3> path,List<float> meters){
+            if(haul!=null){
+                var sample=haul.At(progress);
+                p=sample.p;f=sample.f;
+                offset=lane=0;
+            }
             pose.Steering=0;
             if(pose.Kind==StreetKind.Driver&&meters[^1]-progress>.05f){
                 const float span=2.65f;
@@ -164,6 +170,7 @@ namespace Haven
                 var back=Point(path,meters,Max(0,progress-half),out _);
                 pose.Grade=Clamp((front-back).normalized.y,-.15f,.15f);
             }else if(pose.Bay==0)pose.Grade=0;
+            if(haul!=null)pose.Grade=Clamp(pose.Grade,-.06f,.06f);
             pose.Position=p;pose.Tile=MappedStreets.TileAt(p);pose.Speed=speed;
             pose.RouteMeter=progress;
         }
@@ -262,6 +269,7 @@ namespace Haven
             if(ClearCoachTurn(junctions,index,path,meters,dt))return;
             float priorOffset=offset;
             float desired=ResponseOffset(index,map,path,meters,out bool yielding,laneSpace);
+            if(haul!=null)desired=0;
             offset=MoveTowards(offset,desired,dt*(pose.Urgent?1.18f:.63f));
             var obstacle=index.Ahead(pose,speed,path,meters,progress,horizon);
             if(yielding){
@@ -370,6 +378,10 @@ namespace Haven
             if(delta>0||offset!=priorOffset){
                 var proposed=pose;
                 Sample(path,meters,progress+delta,out center,out heading);
+                if(haul!=null){
+                    var q=haul.At(progress+delta);
+                    center=q.p;heading=q.f;
+                }
                 proposed.Position=center;proposed.Forward=heading;
                 proposed.Position+=MappedStreets.Right(proposed.Forward)*(offset-3.48f*SmoothStep(0,1,lane));
                 if(index.Closing(pose,proposed,dt,out var hit)){

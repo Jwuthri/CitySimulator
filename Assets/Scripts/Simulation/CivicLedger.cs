@@ -167,7 +167,10 @@ namespace Haven
                 var staff=Staff[j];
                 stats.seekingToday+=staff.SeekingWork;
                 monthlyOutput+=staff.Payroll+30*staff.OperatingProfit;
-                if(!t.mapped && Catalog.StaffLimited(t))stats.Expenses+=Catalog.Upkeep(t);
+                if(!t.mapped && Catalog.StaffLimited(t)){
+                    int cost=Catalog.Upkeep(t);
+                    stats.Expenses+=cost;stats.bills.Add(t.kind,cost);
+                }
                 if (!Grid.Zoned(t.kind)) continue;
                 // A floor-independent site assessment. Irregular parcels carry surveyed square metres.
                 if (!t.mapped && t.level>0 && t.build==0)

@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rue des Beaux-Arts · Tidehaven</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:2.2vw 2.5vw 24px;color:#213436;background:#f6f4ef;font:15px/1.45 system-ui,sans-serif}
+header,nav,.group{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+header,nav{justify-content:space-between;gap:12px}
+strong,summary{font-weight:600}
+h1{font:normal clamp(30px,3vw,50px) Georgia;letter-spacing:-1px;margin:5px 0}
+h2{font:normal 23px Georgia;margin:0}
+.tag{font-size:11px;text-transform:uppercase;letter-spacing:1.9px;color:#226455;font-weight:750}
+nav{margin:17px 0 12px;border-top:1px solid #cdd5cd;padding-top:13px}
+button,select{background:#fffefa;border:1px solid #cbd2c9;border-radius:7px;color:inherit;cursor:pointer;font:550 14px system-ui;padding:8px 12px}
+button:hover,select:hover{border-color:#136151}button.active{background:#18584f;color:#fff;border-color:#18584f}
+a{color:#216358;text-underline-offset:3px}small,footer{font-size:13px;color:#53675f}
+main{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;align-items:start}
+article{border-radius:8px;background:white;overflow:hidden}
+h3{display:flex;justify-content:space-between;align-items:center;margin:0;background:#204943;color:white;padding:10px 13px;font-size:15px;font-weight:620}
+article:first-child h3{background:#263440}
+h3 a{color:#fff;font-weight:450;font-size:12px;text-decoration:none}
+figure{margin:0;position:relative;overflow:hidden;aspect-ratio:1.5;touch-action:none;user-select:none;background:#e3e5df}
+img{width:100%;height:100%;display:block;pointer-events:none}
+article section{font-size:14px;padding:12px 14px}
+article p{margin:0 0 5px}
+details{margin:8px 0 0;font-size:13px}pre{white-space:pre-wrap;font-size:12px}summary{cursor:pointer;color:#216358}
+aside{display:grid;grid-template-columns:1fr 1fr;gap:3vw;margin:22px 0 15px}
+aside p{margin:6px 0;font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:6px 9px;border-bottom:1px solid #d6ded6}th{font-weight:520;color:#53675f}th:first-child,td:first-child{text-align:left}
+footer{margin:16px 0;border-top:1px solid #cdd5cd;padding-top:12px}
+body.two main{grid-template-columns:repeat(2,minmax(0,1fr))}
+body.paper{padding:0;background:#fff}
+.paper>:not(main),.paper article section,.paper h3 a{display:none}
+.paper h3{font-size:16px;height:29px;padding:2px 12px}
+.paper article{border-radius:0}.paper main{gap:4px}
+@media(max-width:1080px){body:not(.paper) main{grid-template-columns:repeat(2,minmax(0,1fr))}aside{display:block}table{margin-top:12px}}
+@media(max-width:600px){body:not(.paper) main{grid-template-columns:1fr}button,select{padding:7px}td,th{font-size:12px;padding:5px 3px}}
+</style>
+<header>
+<div><div class="tag">Tidehaven &nbsp; / &nbsp; Live Paris &nbsp; / &nbsp; 06</div><h1>Rue des Beaux-Arts</h1></div>
+<div class="group"><button id="back" aria-label="Previous address">←</button><select id="address" aria-label="Street address"></select><button id="next" aria-label="Next address">→</button></div>
+</header>
+<nav>
+<div class="group"><button id="street">Street</button><button id="front">Façade</button><button id="layout">2 × 2</button></div>
+<small>Drag to pan all four images · Arrow keys change addresses</small>
+<div class="group"><button id="minus">−</button><button id="reset">100%</button><button id="plus">+</button></div>
+</nav>
+<main id="frames"></main>
+<aside>
+<div><h2>What matched the photo?</h2>
+<p>Exact matches across 12 façades. Floors count full rows above street level. Bays count vertical window columns. The “Both” column requires both counts to match. Shutters measures presence only.</p>
+<small>Visual estimates from the source crops. Four frontages have unclear boundaries and are shown without scores. No estimates were fed to the models or renderer. <a href="review.json">Review notes</a></small></div>
+<table><thead><tr><th>Model</th><th>Floors</th><th>Bays</th><th>Both</th><th>Shutters</th></tr></thead><tbody id="scores"></tbody></table>
+</aside>
+<footer>The same wall crops, prompt, field definitions, procedural geometry and camera poses were used throughout. Camera positions come from panorama GPS with an assumed height of 2.5 m. Street traffic and lighting vary. Shop names come from mapped businesses and can appear on the wrong storefront.<br>
+Photography by Immergis pour la Ville de Paris via <a href="https://api.panoramax.xyz/api/collections/cb2825a3-372d-4ed1-9b73-53d8dbdc2c9d">Panoramax</a> · <a href="https://adresse.data.gouv.fr/outils/telechargements">Base Adresse Nationale</a> · Licence Ouverte 2.0 · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></footer>
+<script>
+const data=__TRIAL__,params=new URLSearchParams(location.search),$=id=>document.getElementById(id);
+const names={photo:'Paris · 5 May 2025',qwen:'Qwen4 35B',muse:'Muse Glimmer 1.5',luna:'GPT-6 Luna'};
+const key=params.get('view')||location.hash.slice(1),sites=data.sites;
+let index=Math.max(0,sites.findIndex(s=>key.startsWith(s.key+'-'))),mode=key.endsWith('street')?'street':'front';
+let zoom=1,x=0,y=0,drag;
+const numbers=s=>s.addresses.map(a=>a.text.split(data.street)[0].trim()).join(' / ');
+if(params.has('paper'))document.body.classList.add('paper');
+sites.forEach((s,i)=>$('address').add(new Option((i+1)+' of '+sites.length+'   ·   № '+numbers(s),i)));
+function node(parent,tag,text,link){
+ const item=document.createElement(tag);item.textContent=text||'';if(link)item.href=link;parent.append(item);return item;
+}
+for(const [model,stats] of Object.entries(data.stats)){
+ const row=node($('scores'),'tr');node(row,'td',names[model]);
+ for(let i of [0,1,3,2])node(row,'td',stats.hits[i]+' / '+stats.n);
+}
+function transform(z=zoom){
+ zoom=Math.min(5,Math.max(1,z));
+ const limit=v=>Math.min((zoom-1)/2,Math.max((1-zoom)/2,v));
+ x=limit(x);y=limit(y);
+ for(const image of document.images)image.style.transform='translate('+100*x+'%,'+100*y+'%) scale('+zoom+')';
+ $('reset').textContent=Math.round(100*zoom)+'%';
+}
+function render(i=index,m=mode){
+ index=(i+sites.length)%sites.length;mode=m;$('address').value=index;
+ const s=sites[index],id=s.key+'-'+mode;
+ for(const a of ['street','front'])$(a).classList.toggle('active',a===mode);
+ $('frames').replaceChildren();
+ for(const [model,name] of Object.entries(names)){
+  const src=model==='photo'?'../photo-'+id+'.jpg':model+'/game-'+id+'.png';
+  const article=node($('frames'),'article'),head=node(article,'h3',name);
+  node(head,'a','Full size ↗',src);
+  const fig=node(article,'figure'),image=node(fig,'img');image.src=src;image.alt=name+' · '+numbers(s)+' '+data.street;
+  fig.onpointerdown=e=>{fig.setPointerCapture(e.pointerId);drag={x,y,u:e.clientX,v:e.clientY}};
+  fig.onlostpointercapture=()=>drag=null;
+  fig.onpointermove=e=>{if(!drag)return;x=drag.x+(e.clientX-drag.u)/fig.clientWidth;y=drag.y+(e.clientY-drag.v)/fig.clientHeight;transform()};
+  const info=node(article,'section');
+  if(model==='photo'){
+   const ref=data.review.rows[s.key], [lon,lat]=s.location;
+   node(info,'p',numbers(s)+' '+data.street);
+   node(info,'p',ref?ref[0]+' upper floors · '+ref[1]+' bays · '+(ref[2]?'shutters':'no shutters'):data.review.excluded[s.key]+' · unscored');
+   node(info,'a','Model input','../../inputs/StreetVision/'+s.key+'-wall.jpg');info.append(' · ');
+   node(info,'a','Map','https://www.openstreetmap.org/?mlat='+lat+'&mlon='+lon+'#map=20/'+lat+'/'+lon);
+  }else{
+   const v=s.variants[model];
+   node(info,'p',v.upper_floors+' upper floors · '+v.bays+' bays · '+(v.shutters==='none'?'no':v.shutters)+' shutters');
+   node(info,'p',v.wall+' · '+v.roof+' · '+v.ground);
+   const d=node(info,'details');node(d,'summary','Model output');node(d,'pre',JSON.stringify(v,null,2));
+  }
+ }
+ transform(1);
+}
+$('address').onchange=e=>render(+e.target.value);
+$('back').onclick=()=>render(index-1);$('next').onclick=()=>render(index+1);
+$('layout').onclick=()=>{$('layout').textContent=document.body.classList.toggle('two')?'4 across':'2 × 2'};
+$('plus').onclick=()=>transform(zoom+.5);$('minus').onclick=()=>transform(zoom-.5);$('reset').onclick=()=>transform(1);
+for(let a of ['street','front'])$(a).onclick=()=>render(index,a);
+document.onkeydown=e=>{if(e.target===$('address'))return;if(e.key==='ArrowRight')render(index+1);if(e.key==='ArrowLeft')render(index-1)};
+render();
+</script></html>

@@ -252,8 +252,14 @@ namespace Haven
                 $"{ParisTransit.Ride.Clock(nearest.NextTime)}   {(nearest.stopped?"at":"to")} {ParisShort(nearest.Stop,29)}";
             Txt(R(x+14,y+32,330,24),next,14,Mint,true);
             Txt(R(x+14,y+57,330,21),"Estimated stop   ·   Boarding uses game time",13,Pearl);
-            if(routes[parisPage].runs.Length>0&&PrimaryButton(R(x+14,y+124,330,32),"Ride inside   ·   Jump to next occupied train")){
-                BoardParisTrain();return;
+            if(routes[parisPage].runs.Length>0){
+                if(PrimaryButton(R(x+14,y+124,155,32),"View train now")){
+                    if(!ViewParisCoach(railIndex,focus))Notify("No train in service.");
+                    return;
+                }
+                if(Button(R(x+176,y+124,168,32),"Ride with resident")){
+                    BoardParisTrain();return;
+                }
             }
             if(nearest!=null&&Button(R(x+14,y+85,155,31),"Locate service")){
                 goal=nearest.position;goalDistance=175;goalTilt=55;

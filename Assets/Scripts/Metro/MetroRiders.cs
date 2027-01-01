@@ -11,6 +11,7 @@ namespace Haven
         // trains reuse the same manifest as the interior camera, including
         // coach, outfit, boarding doorway and exact transfer time.
         readonly List<Ticket> carTickets=new List<Ticket>(162);
+        readonly List<int> extraSeats=new List<int>(162);
         readonly Matrix4x4[][] riders=new Matrix4x4[8][];
         readonly Vector4[][] riderPose=new Vector4[8][];
         readonly int[] riderCounts=new int[8];
@@ -30,6 +31,20 @@ namespace Haven
                     if((center-eye).sqrMagnitude>125*125||
                         !GeometryUtility.TestPlanesAABB(planes,new Bounds(center,Vector3.one*39)))continue;
                     passengers.VisitOnboard(n,vehicle,carTickets);
+                    passengers.EntrySeats(n,vehicle,carTickets,extraSeats);
+                    foreach(int seat in extraSeats){
+                        var pose=passengers.Pose(new Ticket{network=n,vehicle=vehicle,seat=seat},hour*60);
+                        if(!plan&&MetroProfile.Underground(n,pose.center.y))continue;
+                        int id=Passengers.EntryLook(n,vehicle,seat),style=id%8;
+                        if(riderCounts[style]>=512)continue;
+                        var seats=riders[style]??=new Matrix4x4[512];
+                        var motion=riderPose[style]??=new Vector4[512];
+                        var facing=Vector3.Cross(Vector3.up,pose.forward)*((seat&2)==0?1:-1);
+                        if(facing.sqrMagnitude<.01f)continue;
+                        motion[riderCounts[style]]=StreetModels.Dress(new Vector4(.1f*Sin(id%31+hour*2988),.052f,1,-10),id);
+                        seats[riderCounts[style]++]=Matrix4x4.TRS(pose.center,Quaternion.LookRotation(facing),Vector3.one);
+                        VisibleRiders++;
+                    }
                     foreach(var ticket in carTickets){
                         var pose=passengers.Pose(ticket,hour*60);
                         if(!plan&&MetroProfile.Underground(n,pose.center.y))continue;

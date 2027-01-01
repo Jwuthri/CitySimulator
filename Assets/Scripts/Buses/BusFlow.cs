@@ -229,11 +229,19 @@ namespace Haven
             int key=line*MaxFleet+vehicle;
             var current=new StreetActor{Kind=StreetKind.Bus,Key=key,Position=pose.position,Forward=pose.forward};
             float end=Min(minute,clock+1.35f*elapsed);
+            if(sim.mobility!=null){
+                int pressure=sim.mobility.Road(MappedStreets.TileAt(pose.position));
+                end=Min(end,clock+elapsed*Lerp(1.35f,.4f,pressure*.01f));
+            }
             float start=clock;
             int steps=Max(1,CeilToInt((end-start)*60/.22f));
             for(int i=1;i<=steps;i++){
                 float at=Lerp(start,end,i/(float)steps);
                 var sample=PoseAt(l,table,vehicle,at,out int arm,out float gate,out bool left);
+                if(sim.mobility?.closed.Count>0&&sim.mobility.closed.Contains(MappedStreets.TileAt(sample.position))
+                    &&!sim.mobility.closed.Contains(MappedStreets.TileAt(current.Position))){
+                    pose.speed=0;pose.hold=TrafficHold.Junction;break;
+                }
                 // A late coach can miss the green used by the timetable.
                 if(arm>=0&&clock<=gate&&at>gate){
                     var approach=Signals.Arms[arm];

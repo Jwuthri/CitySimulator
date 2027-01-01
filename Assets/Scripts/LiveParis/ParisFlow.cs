@@ -55,6 +55,7 @@ namespace Haven
         sealed class Car
         {
             internal readonly RoadMotion motor=new();
+            internal HeavyRoads.Course haul;
             internal readonly List<Vector3> path=new(256);
             internal readonly List<float> meters=new(256);
             internal readonly List<ParisArc> roads=new(256);
@@ -282,6 +283,11 @@ namespace Haven
             serial++;
             start=Min(length-10,start);
             RoadMotion.Sample(car.path,car.meters,start,out actor.Position,out actor.Forward);
+            if(car.motor.haul!=null){
+                var q=car.motor.haul.At(start);actor.Position=q.p;actor.Forward=q.f;
+            }
+            if(car.motor.haul!=null)
+                actor.Speed=car.motor.haul.CornerSpeed(0,start,actor.Speed);
             actor.Tile=MappedStreets.TileAt(actor.Position);
             car.motor.Start(signals,car.path,car.meters,actor,start);
             if((!selected&&inbound.Full(car.motor,signals))||!car.motor.Enter(nearby,car.path,car.meters)){pool.Push(car);return;}
@@ -303,6 +309,14 @@ namespace Haven
         float BuildPath(Car car,int e,int model,int preferred=-1){
             int back=-1;
             float length=0,clear=0;
+            var heavy=model>=6?life?.heavy:null;
+            car.motor.haul=null;
+            if(heavy!=null){
+                car.haul??=new HeavyRoads.Course();
+                if(!heavy.Start(heavy.truck,e,car.haul))return 0;
+                car.motor.haul=car.haul;
+                car.path.Add(car.haul.points[0]);car.meters.Add(0);car.roads.Add(sensor[e]);car.edges.Add(e);
+            }
             for(int n=0;n<110&&length<940||map.spans[e>>1].underpass||length<clear;n++){
                 ref var span=ref map.spans[e>>1];
                 // Commit to a complete through movement. The ordinary
@@ -315,6 +329,7 @@ namespace Haven
                     float dot=Vector3.Dot(map.Dir(e),map.Dir(j));
                     if(dot<-.73f||Abs(map.spans[j>>1].y-span.y)>.25f)continue;
                     if(map.spans[j>>1].underpass&&(!OpenBore(e,j)||length>=940||n>=110))continue;
+                    if(heavy!=null&&!heavy.Link(heavy.truck,e,j))continue;
                     float depth=flood?.Depth(j)??0;
                     if(j==preferred&&depth<StreetFlood.Closed){next=j;break;}
                     float score=dot+(life?.Preference(j,model)??0)+(float)rng.NextDouble()*.97f+(sensor[j]?.current.Valid==true?.65f:0);
@@ -324,6 +339,20 @@ namespace Haven
                     if(obstructed.Contains(j))score-=6;
                     score-=depth>=StreetFlood.Closed?5:depth*9;
                     if(score>best){next=j;best=score;}
+                }
+                if(heavy!=null){
+                    if(next<0){
+                        if(span.underpass&&map.Destination(e)!=MappedStreets.Outlet.Boundary)return 0;
+                        break;
+                    }
+                    if(!heavy.Link(heavy.truck,e,next,car.haul))return 0;
+                    for(int j=car.path.Count;j<car.haul.points.Count;j++){
+                        car.path.Add(car.haul.points[j]);car.meters.Add(car.haul.metres[j]);
+                        car.roads.Add(sensor[next]);car.edges.Add(next);
+                    }
+                    length=car.haul.Length;
+                    back=e;e=next;
+                    continue;
                 }
                 int steps=Max(1,CeilToInt(span.length/4));
                 for(int j=n==0?0:1;j<=steps;j++){
@@ -338,6 +367,7 @@ namespace Haven
                 if(next<0)break;
                 back=e;e=next;
             }
+            if(heavy!=null&&!heavy.Open(heavy.truck,car.haul.At(length)))return 0;
             return length;
         }
 
@@ -408,6 +438,7 @@ namespace Haven
                     // Let vehicles already inside clear a newly closed bore.
                     if(speed<=0&&InsideTunnel(c))speed=4;
                     Drive(c,ref speed,goal);
+                    if(m.haul!=null&&speed>0)speed=m.haul.CornerSpeed(c.point,m.progress,speed);
                     m.Advance(signals,nearby,c.path,c.meters,dt,seconds,Min(c.scooter?5.5f:55,speed),goal,tiles,rain:pulse?.exposure??0);
                     if(goal<c.meters[^1]&&goal-m.progress<.2f)m.pose.Braking=true;
                 }
