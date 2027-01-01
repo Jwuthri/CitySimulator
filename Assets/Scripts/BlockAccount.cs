@@ -45,7 +45,7 @@ namespace Haven {
             ref var b=ref row.budget;
             var (code,impact)=b.orderRates.LargestChange(CurrentBill,State.DebtService-b.orderDebt);
             var quote=b.serviceQuote;b.serviceQuote=null;
-            if(impact==0||code==0||code==19)return;
+            if(impact==0||code==0||code>=19)return;
             var expected=new Dictionary<int,int>();
             if(quote!=null)foreach(var item in quote)if(CityBill.Group(item.kind)==code)expected[item.id]=item.amount;
             var lots=new HashSet<int>(row.lots);

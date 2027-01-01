@@ -9,7 +9,7 @@ SubShader {
         #pragma vertex vert
         #pragma fragment frag
         #pragma multi_compile_local _ UNCUT_WATER
-        #pragma multi_compile_local _ MAPPED_WATER
+        #pragma multi_compile_local _ MAPPED_WATER HAVEN_GRID
         #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
         #include "UnityCG.cginc"
         #include "AutoLight.cginc"
@@ -43,7 +43,11 @@ SubShader {
         }
         #include "ParisCut.cginc"
         half4 frag(v2f i):SV_Target{
+            // The estuary quad extends under the whole city. Let the GPU
+            // reject covered water before shading waves on regular maps.
+            #if !defined(HAVEN_GRID)
             ParisGround(i.wp);
+            #endif
             #if !defined(UNCUT_WATER)
             float2 cutUV=(i.wp.xz+8)/(_Lots*16);
             if(all(cutUV>=0)&&all(cutUV<1))clip(.5-tex2D(_Excavation,cutUV).r);

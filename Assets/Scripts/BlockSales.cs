@@ -37,6 +37,7 @@ namespace Haven {
         public int starts;
         public long construction;
         public BlockReading now,month,quarter;
+        public FrontageHistory frontage;
     }
     public sealed partial class CityState {
         public BlockSale[] rows;
@@ -143,6 +144,7 @@ namespace Haven {
                     }
                 }
                 r.now=reading;
+                if(day%30==0)r.frontage.Close(Tiles,r,day);
                 ReadCollection(ref r,day);
                 if(day%30==0&&r.HasHomes)r.families=ReadFamilies(r,day);
                 if(age==30)r.month=reading;
@@ -180,6 +182,23 @@ namespace Haven {
         // A replacement at the same address must not inherit an earlier sale.
         void UpdateTitles(Edit edit,bool undo){
             if(wallet.rows==null||edit.ids.Count==0)return;
+            if(edit.reuse>=0){
+                // An approved change of use continues the same title and original fees.
+                var linked=(BlockSale[])wallet.rows.Clone();
+                for(int j=0;j<linked.Length;j++){
+                    ref var row=ref linked[j];
+                    int k=Array.IndexOf(row.lots,edit.reuse);
+                    if(k<0||row.fees[k]!=0)continue;
+                    var uses=new Kind[row.lots.Length];Array.Fill(uses,row.kind);
+                    if(row.uses!=null)Array.Copy(row.uses,uses,uses.Length);
+                    uses[k]=tiles[edit.reuse].kind;
+                    row.uses=Array.TrueForAll(uses,u=>u==uses[0])?null:uses;
+                    row.kind=uses[0];
+                    break;
+                }
+                wallet.rows=linked;
+                return;
+            }
             if(undo&&edit.retired==null)return;
             System.Collections.Generic.HashSet<int> removed=null;
             if(!undo){
@@ -278,9 +297,11 @@ namespace Haven {
                     QuoteWaste(waste);
                 }
                 var yard=waste.services.Find(v=>v.model.kind==Kind.Waste);
-                r.collection=new StreetCollection{tracked=true,promised=waste.wasteFirst,load=waste.wasteNeed,
-                    yard=yard.model.kind==Kind.Waste?yard.id+1:0,
-                    hireCost=waste.firstHire?Catalog.Upkeep(yard.model)+waste.firstCost:0};
+                var plannedYard=yard.model.kind==Kind.Waste?yard.model:waste.yardId<0?default:tiles[waste.yardId];
+                plannedYard.jobs+=waste.crewCount;
+                r.collection=new StreetCollection{tracked=true,promised=waste.pickups,load=waste.wasteNeed,
+                    yard=waste.yardId+1,
+                    plannedHires=waste.crewCount,hireCost=waste.crewCount>0?Catalog.Upkeep(plannedYard):0};
                 if(wallet.rows is {Length:>0}){
                     r.collection.priorStreet=wallet.rows[0].number;
                     r.collection.priorMissed=sim.StreetMisses(wallet.rows[0]);
@@ -304,6 +325,9 @@ namespace Haven {
                 r.budget.serviceQuote=sites.ToArray();
             }
             edit.saleNumber=r.number;
+            r.frontage.last=wallet.Day/30*30;
+            r.frontage.snapshot=new FrontageReading[r.lots.Length];
+            for(int i=0;i<r.lots.Length;i++)r.frontage.snapshot[i]=FrontageReading.At(tiles,r,i);
             var prior=wallet.rows;
             var rows=new BlockSale[(prior?.Length??0)+1];rows[0]=r;
             if(prior!=null)Array.Copy(prior,0,rows,1,prior.Length);

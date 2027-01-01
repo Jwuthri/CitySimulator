@@ -328,7 +328,7 @@ namespace Haven
                     StreetNames();
                     if(tokyoProfiling)namesMs+=ProfileElapsed(start);
                 }
-                if(bar&&!InteriorBar&&!drawer&&!Designing){if(!SimpleCard){StreetContext();ServiceDesk();}StreetTasks();}
+                if(bar&&!InteriorBar&&!drawer&&!Designing){if(!SimpleCard&&!ComparingJobs){StreetContext();ServiceDesk();}StreetTasks();ResumeJobButton();}
                 if(!ZoneCompact&&!reviewingRow&&!EditingRoute&&(tool!=0||panel==Panel.Buses||panel==Panel.Metro&&!ParisOpen)&&hover>=0&&(!OverHud(Input.mousePosition)||diagnostic&&SingleLot&&earth.grades.ContainsKey(hover))){
                     string hint=districtBrush&&Grid.Zoned((Kind)tool)?problem??($"{brush.Count} sites   ·   "+(eraseDistrict?"Remove district rules":"Apply district rules")):subdivision.Count>0&&!FollowRoad?problem??PlotSummary():FreeLot?ShapeHint():FollowRoad||singleBend?FrontHint():SingleLot?SizeHint():problem??(panel==Panel.Metro?RailHint():panel==Panel.Buses?(Array.IndexOf(buses.Lines[busIndex].stops,hover)>=0?"Remove stop":"Add stop   $250"):tool==CurveTool&&bend<0?CurveHint:tool==10?"Clear "+brush.Count+" lots":("$"+price.ToString("N0")+(brush.Count>1?"   /   "+brush.Count+" lots":"")));
                     if(tool==1 && problem==null && brush.Count>0){
@@ -752,7 +752,7 @@ namespace Haven
             if(Sym(R(x+4,top+4,37,row-1),34,"See the entire region  /  M"))Region();
             if(Sym(R(x+4,top+4+row,37,row-1),21,"Map layers  /  Tab",panel==Panel.Layers||layer!=Layer.Natural))Open(Panel.Layers);
             if(Sym(R(x+4,top+4+2*row,37,row-1),26,"Undo construction  /  Ctrl or Cmd + Z"))UndoEdit();
-            if(UsesShelf || streetPalette&&(tool==1||tool==CurveTool) || panel!=Panel.None && panel!=Panel.Layers)return;
+            if(CrimeVisible||UsesShelf || streetPalette&&(tool==1||tool==CurveTool) || panel!=Panel.None && panel!=Panel.Layers)return;
             x=(ShowingMayorDesk&&mayorOpen?MayorBox.x:W)-69;y=H-340;
             Card(R(x,y,47,191),17);
             var pivot=new Vector3(x+23.5f,y+28,0);
@@ -911,6 +911,7 @@ namespace Haven
             int approaches=inspect&&selected>=0&&tiles[selected].kind==Kind.Road&&!tiles[selected].mapped&&!Bay.Protected(selected)
                 ? Junction.Approaches(tiles,selected):0;
             if(approaches!=0&&!junctionFacts){JunctionPanel(x,y,approaches);return;}
+            if(ComparingJobs){JobsCard();return;}
             if(ShowingCards){AddressCards();return;}
             if(inspect&&ProfileSheet(x,y))return;
             bool report=panel==Panel.Goals||panel==Panel.Census;

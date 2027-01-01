@@ -66,7 +66,11 @@ namespace Haven {
                     Txt(R(x,top+28,300,22),$"City net {Signed(q.balance)}/mo   ·   {q.lost} displaced",13,SecondaryInk);
                 }
                 Txt(R(x,y+268,300,23),$"School payroll  {Money(schoolQuote.payroll)}/mo",14,TypeInk,true);
-                Txt(R(x,y+291,300,22),"After debt. Staffing and works sold separately.",12,SecondaryInk);
+                var cut=tiles[id];cut.serviceCut=90;
+                cut.jobs=Min(cut.jobs,Catalog.JobCapacity(cut));
+                int lost=Max(0,sim.Report(id).Enrollment-cut.jobs*Catalog.PupilsPerTeacher);
+                int saved=Catalog.Upkeep(tiles[id])-Catalog.Upkeep(cut);
+                Txt(R(x,y+291,300,22),$"10% budget saves {Money(saved)}/mo · {lost} pupils at risk",12,lost>0?ErrorInk:SecondaryInk);
             }
             if(PlannerButton(R(x,y+318,300,32),"Return to plans"))blockTab=9;
         }

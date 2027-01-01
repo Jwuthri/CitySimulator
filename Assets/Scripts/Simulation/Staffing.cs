@@ -12,9 +12,56 @@ namespace Haven
             return true;
         }
 
-        bool EligibleInGroup(int group,Citizen c)=>c.RegionalJob==0 && c.Age>=18 && c.Age<65 &&
-            c.ClinicLot<0 && c.Career.SearchDay<=State.Day && map[c.Home].group==group;
+        internal string ApplicantBlock(int group,in Citizen c){
+            if(c.Age<18||c.Age>=65)return "Outside working age";
+            if(c.RegionalJob!=0)return "Employed outside the city";
+            if(c.ClinicLot>=0)return "In medical care";
+            if(c.Career.SearchDay>State.Day)return "Waiting to resume job search";
+            if(group==0||map[c.Home].group!=group)return "Disconnected streets";
+            return null;
+        }
+        bool EligibleInGroup(int group,Citizen c)=>ApplicantBlock(group,c)==null;
         bool Eligible(int lot,Citizen c)=>c.Work!=lot && EligibleInGroup(map[lot].group,c);
+
+        internal string VacancyBlock(int lot){
+            if(!reports.TryGetValue(lot,out var r))return "No employer here";
+            if(r.Bankrupt)return "Business closed";
+            if(map[lot].group==0)return "No connected street";
+            if(!map[lot].power||!map[lot].water)return !map[lot].power?"Power unavailable":"Water unavailable";
+            if(r.Crew.Vacancies==0)return r.Crew.Positions==0?"No positions":"All positions filled";
+            return LocalVacancies(lot,r)==0?"Reserved for regional workers":null;
+        }
+
+        // Same home slot, household strength and pay-adjusted threshold as
+        // EmploymentJob.Seekers / Rank. This is a filter, not a reservation.
+        internal (int minutes,int limit) JobAccess(int lot,in Citizen c){
+            int from=ZoneFor(c.Home),to=ZoneFor(lot);
+            if(to<0||map[c.Home].group==0||map[c.Home].group!=map[lot].group)return default;
+            if(from<0){
+                int best=int.MaxValue;
+                for(int z=0;z<zones.Length;z++){
+                    if(zones[z].Group!=map[c.Home].group)continue;
+                    int d=Journey.Blocks(c.Home,zones[z].Anchor,size);
+                    if(d<best){best=d;from=z;}
+                }
+            }
+            if(from<0)return default;
+            int strength=50;
+            if(ScheduledById(c.Id,out _,out int slot)){
+                for(int i=sites[c.Home].FirstMarket;i<markets.Length&&markets[i].Home==c.Home;i++){
+                    var m=markets[i];
+                    if(m.First<=slot&&slot<m.First+m.Members&&m.First+m.Members<=map[c.Home].people){
+                        strength=m.Strength;break;
+                    }
+                }
+            }
+            int reserve=LaborRules.Reserve(strength,c.Career,State.Day);
+            var field=c.Career.Field;
+            var trade=Catalog.Mixed(map[lot])?Kind.Shops:map[lot].kind;
+            int raise=Catalog.Business(trade)?Report(lot).WagePremium:0;
+            int bonus=LaborRules.Bonus(field,field==Kind.Empty?0:c.Grade,trade,raise);
+            return (ZoneMinutes(from,to),LaborRules.Limit(reserve)-LaborRules.Level(0,bonus));
+        }
 
         internal int LocalApplicants(int group){
             if(group==0)return 0;
@@ -26,20 +73,38 @@ namespace Haven
             return count;
         }
 
+        internal static int OpenLocalPosts(int vacancies,int reserved)=>System.Math.Max(0,vacancies-reserved);
+
         internal int LocalVacancies(int lot,Operations report){
             int reserved=Region!=null && regionalOffers.IsCreated && regionalOffers.Length>map.Length
                 ?regionalOffers[regionalOffers.Length-map.Length+lot]:0;
-            return System.Math.Max(0,report.Crew.Vacancies-reserved);
+            return OpenLocalPosts(report.Crew.Vacancies,reserved);
         }
 
         public void Candidates(int lot,bool transfers,List<Citizen> result){
             result.Clear();
-            if(!reports.TryGetValue(lot,out var r) || r.Bankrupt || LocalVacancies(lot,r)==0 ||
-                !map[lot].power || !map[lot].water || map[lot].group==0)return;
+            if(VacancyBlock(lot)!=null)return;
             for(int i=0;i<living;i++){
                 var c=residents[i];
                 if((c.Work>=0)==transfers && Eligible(lot,c))result.Add(c);
             }
+        }
+
+        // Proposed yards have no operations entry yet. Match the hiring list's
+        // eligibility and ordering, taking each resident at most once.
+        internal List<Citizen> YardApplicants(int id,int group,int slots){
+            var result=new List<Citizen>(2);
+            if(group==0)return result;
+            if(map[id].kind==Kind.Waste){
+                if(!reports.TryGetValue(id,out var r)||r.Bankrupt||!map[id].power||!map[id].water)return result;
+                slots=System.Math.Min(slots,LocalVacancies(id,r));
+            }
+            int limit=System.Math.Min(2,slots);
+            for(int pass=0;pass<2;pass++)for(int j=0;j<living&&result.Count<limit;j++){
+                var c=residents[j];
+                if((c.Work>=0)==(pass==1)&&c.Work!=id&&EligibleInGroup(group,c))result.Add(c);
+            }
+            return result;
         }
 
         public Citizen Offer(int lot,Citizen c){
@@ -55,14 +120,14 @@ namespace Haven
 
         // Require the same source employer the player saw when choosing a transfer.
         public bool Recruit(int lot,int id,int source){
-            if(!reports.TryGetValue(lot,out var r) || r.Bankrupt || LocalVacancies(lot,r)==0 ||
-                !map[lot].power || !map[lot].water || map[lot].group==0 ||
+            if(VacancyBlock(lot)!=null ||
                 !TryCitizen(id,out var c) || c.Work!=source || !Eligible(lot,c))return false;
             if(source>=0){
                 var old=Report(source);
                 old.TransfersOut++;
                 reports[source]=old;
             }
+            var r=reports[lot];
             r.Recruits++;
             reports[lot]=r;
             residents[lastLookup]=Offer(lot,c);

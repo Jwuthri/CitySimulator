@@ -25,6 +25,12 @@ namespace Haven
             if(strength<=0)return 0;
             if(!w.row.area&&w.During(minute)&&(w.row.kind=="riot"||w.row.kind=="march"&&w.row.path!=null)
                 &&(stop-w.Point(minute)).sqrMagnitude<230*230)return -capacity;
+            if(w.nine+w.ten>0&&serves){
+                // Through riders in the clipped city reflect differences in the
+                // two observed catchments. Some passengers transfer between lines.
+                int lift=code=="M9"?w.nine:w.ten;
+                strength*=Clamp(.4f+lift/10000f,.4f,1.5f);
+            }
             return CeilToInt(capacity*Min(.85f,strength*.27f));
         }
     }
@@ -133,6 +139,7 @@ namespace Haven
                             ref var c=ref t.calls[j];
                             float m=c.dep%86400/60f;
                             if(m<w.start-w.Lead||m>=w.end+w.Tail)continue;
+                            if(ParisMobility.Parc(w)&&w.Serves(code)&&m>=w.end)continue;
                             var p=hubs[c.hub].point;
                             int n=ParisEventSeats.Seats(w,code,new Vector3(p.x,0,p.y),m,index,t.Capacity);
                             if(n==0)continue;
@@ -145,6 +152,7 @@ namespace Haven
                     }
                 }
             }
+            PlanGates(plan);
         }
         readonly string[] eventCodes;
     }

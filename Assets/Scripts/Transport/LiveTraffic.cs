@@ -23,13 +23,67 @@ namespace Haven
             internal bool selected;
         }
 
+        struct TripSample
+        {
+            internal StreetActor actor;
+            internal float gait;
+            internal bool found;
+        }
+        readonly TripSample[] samples=new TripSample[Capacity];
+        readonly int[] walkers=new int[Capacity+1];
+
+        // Each worker owns one journey's sampling cache. Always stage in
+        // pool order after the join, including on the first tick after a zoom.
+        struct SampleJob:IJobParallelFor
+        {
+            public int selected;
+            public void Execute(int i){
+                var city=AdvanceJob.city;
+                var j=city.pool[i];
+                if(j.id==0||j.id==selected||!j.IndependentTrip(city.hour*60))return;
+                ref var result=ref city.samples[i];
+                result.found=j.SampleCrowd(city.sim,city.hour,out result.actor,out result.gait);
+            }
+        }
+
+        void StageTrips(int selected,bool parallel){
+            if(parallel){
+                AdvanceJob.city=this;
+                new SampleJob{selected=selected}.Schedule(pool.Length,16).Complete();
+            }
+            for(int i=0;i<pool.Length;i++){
+                var j=pool[i];
+                if(j.id==0||j.id==selected)continue;
+                if(parallel&&j.IndependentTrip(hour*60)){
+                    ref var result=ref samples[i];
+                    if(result.found)Stage(j,result.actor,result.gait,false);
+                }else if(j.SampleCrowd(sim,hour,out var a,out float gait))Stage(j,a,gait,false);
+            }
+        }
+
+        void WalkStep(int i,float now,float dt,bool continued){
+            ref var b=ref others[i];var j=b.journey;
+            j.walk.Advance(b.goal,j.path,j.meters,nearby,now,dt,continued,rainStreets);
+            b.actor=j.walk.pose;b.gait=b.actor.RouteMeter*6.4f;
+        }
+
         // A driver writes only its own motion and reads this tick's snapshot,
         // so the result is the same on any thread and in any order.
         struct AdvanceJob:IJobParallelFor
         {
             internal static Transit city;
             internal float dt,now,rain;
+            internal int walkCount;
+            internal bool continued;
             public void Execute(int i){
+                if(i>=city.bodyCount){
+                    // Pack lightweight walk updates into the same job as the
+                    // drivers. Both read the same immutable proximity snapshot.
+                    int start=(i-city.bodyCount)*4;
+                    for(int k=start;k<Min(start+4,walkCount);k++)
+                        city.WalkStep(city.walkers[k],now,dt,continued);
+                    return;
+                }
                 ref var b=ref city.moving[i];
                 b.driver.Advance(city.junctions,city.nearby,b.path,b.meters,dt,now,b.cruise,b.goal,city.sim.Tiles,rain:rain);
             }
@@ -135,12 +189,9 @@ namespace Haven
             for(int i=0;i<bodyCount;i++)load.Add(moving[i].driver);
         }
 
-        void TrafficFrame(Camera camera,Vector3 target,int selected,int routes)
+        void AdvanceTraffic(Vector3 target,int selected,int routes)
         {
             Signals(routes);
-            lights.Begin();
-            if(curbEngine.FireRun)Submit(curbEngine,0,true,false);
-            foreach(var unit in medicalStops)Submit(unit,0,true,false);
             double elapsed=CitySecond-lastSecond;
             if(lastSecond<0||elapsed<0||elapsed>2){
                 frame++;through.Reset();elapsed=0;
@@ -148,16 +199,16 @@ namespace Haven
             lastSecond=CitySecond;
             frame++;bodyCount=otherCount=0;
             walkBudget=1;
-            inspectBudget=streetQuality<.7f?5:12;routeBudget=1;
+            inspectBudget=CityRendering.PriorClock&&streetQuality<.7f?5:12;routeBudget=1;
             if(selected>0 && sim.Traveler(selected,out var person)){
                 if(active.TryGetValue(selected,out var cached)&&cached.Sample(sim,hour,out var current,out float walk))
                     Stage(cached,current,walk,true);
                 else if(SampleAt(person,hour,routes,out var pinned,out float gait))
                     Stage(pin,pinned,gait,true);
             }
-            foreach(var j in pool)
-                if(j.id!=0 && j.id!=selected && j.SampleCrowd(sim,hour,out var a,out float gait))
-                    Stage(j,a,gait,false);
+            bool parallel=!RealRegion.Active&&!CityRendering.PriorEastFrame&&!Mayor.PerfReference&&
+                !RoadMotion.VerifySampling&&SystemInfo.processorCount>2;
+            StageTrips(selected,parallel&&active.Count>=128);
             StageCalls(routes,selected);StageRemovals(selected);StageFreight(selected,target);StageCollection(selected,target);StageSweepers(selected,target);
             through.Populate(junctions,target,hour,sim,selected,elapsed>0,Street,this);
             foreach(var t in through.trips){
@@ -247,23 +298,31 @@ namespace Haven
                 float now=(float)(CitySecond-(steps-1-tick)*dt);
                 junctions.SampleQueues(now);
                 for(int i=0;i<bodyCount;i++)junctions.Waiting(moving[i].driver,now);
+                int walkCount=0;
+                bool share=parallel&&otherCount>=64&&rainStreets==null;
                 for(int i=0;i<otherCount;i++){
                     ref var b=ref others[i];var j=b.journey;
                     if(j==null)continue;
-                    j.walk.Advance(b.goal,j.path,j.meters,nearby,now,dt,tick>0,rainStreets);
-                    b.actor=j.walk.pose;b.gait=b.actor.RouteMeter*6.4f;
+                    if(share&&j.walk.IndependentStep(b.goal))walkers[walkCount++]=i;
+                    else WalkStep(i,now,dt,tick>0);
                 }
                 for(int i=0;i<bodyCount;i++){
                     ref var b=ref moving[i];
                     nearby.Request(b.driver,b.path,b.meters,junctions,now,Rain);
                 }
                 AdvanceJob.city=this;
-                var advance=new AdvanceJob{dt=dt,now=now,rain=Rain};
+                var advance=new AdvanceJob{dt=dt,now=now,rain=Rain,walkCount=walkCount,continued=tick>0};
                 // The reference sampling counters are not thread safe.
-                if(reuse&&!RoadMotion.VerifySampling)advance.Schedule(bodyCount,8).Complete();
-                else advance.Run(bodyCount);
+                if(reuse&&!RoadMotion.VerifySampling)advance.Schedule(bodyCount+(walkCount+3)/4,8).Complete();
+                else advance.Run(bodyCount+(walkCount+3)/4);
             }
             Street.Traffic=nearby;
+        }
+
+        void DrawTraffic(Camera camera){
+            lights.Begin();
+            if(curbEngine.FireRun)Submit(curbEngine,0,true,false);
+            foreach(var unit in medicalStops)Submit(unit,0,true,false);
             // Selected actor first so foreground occlusion and picking
             // continue to use the exact physical pose, including at rest.
             for(int pass=0;pass<2;pass++){
@@ -271,15 +330,6 @@ namespace Haven
                     ref var b=ref others[i];
                     if(b.selected!=(pass==0))continue;
                     var a=b.actor;
-                    if(a.Person&&a.Speed>.15f&&!a.Bicycle&&!a.Stroller&&a.Partner==0&&
-                       a.Phase==RidePhase.None&&a.Parking==ParkingPhase.None&&a.Hold==TrafficHold.None&&
-                       a.Position.y>=0&&(a.Position-eye).sqrMagnitude<46*46){
-                        float clearance=nearby.WalkingClearance(a);
-                        if(Abs(clearance)>.014f){
-                            var sidestep=a.Position+new Vector3(a.Forward.z,0,-a.Forward.x)*clearance;
-                            if(sim.Geometry.Dry(sidestep)&&sim.Geometry.Check(a.Position,sidestep))a.Position=sidestep;
-                        }
-                    }
                     Draw(a,b.gait,b.selected);
                 }
                 for(int i=0;i<bodyCount;i++){

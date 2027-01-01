@@ -65,7 +65,7 @@ namespace Haven
             if(side==1&&stop==0||side==0&&stop==last)return -1;
             int visit=side==0||stop==last?stop:2*last-stop;
             int run=service.RunAt(visit,minute);
-            if(minute<service.Arrival(run,visit)+service.dwell[visit])return 0;
+            if(minute<service.Arrival(run,visit)+service.Dwell(run,visit))return 0;
             return Clamp(CeilToInt(service.Arrival(run+1,visit)-minute),1,99);
         }
 

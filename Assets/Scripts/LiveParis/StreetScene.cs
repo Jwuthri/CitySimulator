@@ -41,27 +41,21 @@ namespace Haven
         void RouteFrom(DistrictLife life,Entry s,int model){
             int k=life.Near(s.p,32,out _);
             if(k<0||map.spans[k].half<1.6f)return;
+            foreach(var existing in services)if(existing.key==k&&existing.model==model)return;
             int e=k*2;
             if(!map.CanDrive(e)||!life.Permitted(e))e^=1;
             if(!map.CanDrive(e)||!life.Permitted(e))return;
             var route=new Route{model=model,key=k};
             var heavy=life.heavy;
-            if(!heavy.Start(heavy.truck,e,route.path))return;
-            for(int i=0;i<32&&route.length<360;i++){
-                int next=-1;float best=-.34f;
-                for(int b=map.first[e];b>=0;b=map.next[b]){
-                    if((b>>1)==(e>>1)||!map.CanDrive(b)||!life.Permitted(b,e)||map.spans[b>>1].underpass)continue;
-                    float score=Vector3.Dot(map.Dir(e),map.Dir(b));
-                    if(score>best&&heavy.Link(heavy.truck,e,b)){best=score;next=b;}
-                }
-                if(next<0)break;
-                heavy.Link(heavy.truck,e,next,route.path);
+            // Deliveries return to the same curb after a full block.
+            // Repeating an open polyline used to teleport the van to its start.
+            if(heavy.ServiceAccess(e,route.path)||heavy.ServiceAccess(e^1,route.path)||
+               heavy.ServiceLoop(e,route.path)||heavy.ServiceLoop(e^1,route.path)){
                 route.length=route.path.Length;
-                e=next;
+                services.Add(route);
             }
-            if(route.length>35&&heavy.Open(heavy.truck,route.path.At(0))&&heavy.Open(heavy.truck,route.path.At(route.length)))services.Add(route);
         }
-        void Scan(DistrictLife d,Vector3 center,Tile[] tiles,DateTimeOffset time){
+        void Scan(DistrictLife d,Vector3 center,Tile[] tiles,DateTimeOffset time,Camera camera){
             origin=center;revision=d.revision;lastCall=0;
             shops.Clear();doors.Clear();
             foreach(var s in d.DetailNear(center)){
@@ -70,7 +64,16 @@ namespace Haven
                 if(s.kind==42&&s.a<6&&s.a!=2&&s.edge>=0)doors.Add(s);
             }
             shops.Sort((a,b)=>(a.p-center).sqrMagnitude.CompareTo((b.p-center).sqrMagnitude));
-            features.Clear();exits.Clear();habitat.Clear();signs.Clear();services.Clear();
+            features.Clear();exits.Clear();habitat.Clear();signs.Clear();
+            // Camera and feed refreshes must not delete a van still in view.
+            for(int i=services.Count-1;i>=0;i--){
+                var route=services[i];
+                if((route.path.points[0]-center).sqrMagnitude<240*240)continue;
+                var pose=ServicePose(route,time.ToUnixTimeMilliseconds()*.001);
+                var view=camera.WorldToViewportPoint(pose.p);
+                if(view.z>0&&view.x>-.1f&&view.x<1.1f&&view.y>-.1f&&view.y<1.1f)continue;
+                services.RemoveAt(i);
+            }
             foreach(var s in d.Nearby(center)){
                 float range=(s.p-center).sqrMagnitude;
                 if(range>220*220)continue;
@@ -83,6 +86,11 @@ namespace Haven
             }
             features.Sort((a,b)=>(a.p-center).sqrMagnitude.CompareTo((b.p-center).sqrMagnitude));
             int parcels=0,trash=0;
+            foreach(var route in services){
+                if((route.path.points[0]-center).sqrMagnitude>190*190)continue;
+                if(route.model==Parcel)parcels++;
+                else if(route.model==Refuse)trash++;
+            }
             foreach(var s in d.Nearby(center)){
                 if((s.p-center).sqrMagnitude>190*190)continue;
                 int seed=TileAt(s.p);
@@ -151,13 +159,21 @@ namespace Haven
             }
             if(passengers>0)models.Actors(draw,TransitModels.PersonDetail,crowd,passengers,pose);
         }
+        static HeavyRoads.Pose ServicePose(Route r,double seconds){
+            float speed=r.model==Parcel?5:r.model==Refuse?2.7f:1.92f;
+            float elapsed=(float)((seconds+r.key%359)%(r.length/speed+41));
+            float m=Min(r.length,Max(0,elapsed-9)*speed);
+            if(r.path.bay>0){
+                float bay=r.path.bay;
+                float enter=r.path.reverseIn?1.2f:speed,leave=r.path.reverseIn?speed:1.2f;
+                elapsed=(float)((seconds+r.key%359)%(bay/enter+bay/leave+41));
+                m=Min(bay,elapsed*enter)+Clamp((elapsed-bay/enter-32)*leave,0,bay);
+            }
+            return r.path.At(m);
+        }
         void Service(double seconds){
             foreach(var r in services){
-                float speed=r.model==Parcel?5:r.model==Refuse?2.7f:1.92f;
-                float elapsed=(float)((seconds+r.key%359)%(r.length/speed+41));
-                float m=Max(0,elapsed-9)*speed;
-                if(m>r.length)continue;
-                var q=r.path.At(m);
+                var q=ServicePose(r,seconds);
                 Show(r.model,q.p,q.f);
             }
         }
@@ -190,7 +206,7 @@ namespace Haven
             tables=flock=vehicles=passengers=0;
             if(d==null||range>405||ParisWorld.Outside(center))return;
             map??=MappedStreets.For(RealRegion.Current);
-            if(revision!=d.revision||(origin-center).sqrMagnitude>49*49)Scan(d,center,tiles,t);
+            if(revision!=d.revision||(origin-center).sqrMagnitude>49*49)Scan(d,center,tiles,t,cam);
             double seconds=t.ToUnixTimeMilliseconds()*.001;
             float clock=(float)(seconds%86400);
             Array.Clear(counts,0,counts.Length);

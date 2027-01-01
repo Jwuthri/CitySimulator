@@ -77,6 +77,11 @@ namespace Haven
                 front=-5.99f+Pick(13744,6)*.244f;
                 height=(level==3?3.02f:3.21f)+Pick(13745,5)*.117f;
             }
+            if(Bay.World==0&&!t.protectedSite&&t.constructionEra!=0){
+                // Older buildings have taller rooms. The survey and both
+                // meshes still derive every sill and landing from this plate.
+                height+=t.constructionEra==1?.12f+.07f*Pick(13746,4):t.constructionEra==3?-.08f:.04f;
+            }
             // Reserve the rear clearance for ledges, balconies and corner arcs.
             front=Min(front,(homes?6.31f:7.18f)-depth);
             return new StreetPlate(width,depth,front+depth*.5f,baseline.floors,height);
@@ -120,12 +125,13 @@ namespace Haven
         Color32 Frame(Tile t)=>Joinery[Finish(t,3,7,813,Joinery.Length)];
         int Crown(Tile t)=>Finish(t,6,3,814,RoofDecks.Length);
 
-        internal void StreetBlock(Tile t,bool restaurant,int sides){
+        internal void StreetBlock(Tile t,bool restaurant,int sides,int joins){
             bool home=t.kind==Kind.Homes;
             bool office=!home&&(Catalog.Office(t)||level>=4);
             var p=Plate(t);
             var wall=Skin(t);var frame=Frame(t);
             if(!home&&p.floors>=7)TowerColours(t,ref wall,ref frame);
+            if(StreetCharacter.Local(t))StreetCharacter.Finish(t,g.origin,ref wall,ref frame);
             float front=p.z-p.depth*.5f,h=p.floors*p.pitch;
             Yard(Paving);
             Top(0,.045f,p.z,p.width+.57f,p.depth+.62f,C(0x817e73));
@@ -177,6 +183,7 @@ namespace Haven
                 else if(!Tower(t,o,p.width,p.depth,p.floors,p.pitch,wall,frame))
                     StreetRoof(t,o,p.width,p.depth,h,wall,frame);
             }
+            if(joins!=0||sides!=0&&StreetCharacter.Compact(t))StreetEnds(t,p,sides,joins,wall,frame);
             if(!Fine)return;
             if(!t.mapped){
                 if(composed&&!home&&!office)AddressPlate(V(p.width*.5f-.19f,1.68f,front-.559f),Vector3.right,Vector3.back,0);

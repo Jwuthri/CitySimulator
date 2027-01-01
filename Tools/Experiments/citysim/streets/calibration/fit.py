@@ -21,6 +21,11 @@ BASE = {"extra": 0.0, "capacity": 1.0, "spread": 0.0}
 def background(d, params):
     """Keep real commute representatives. Draw additional background ODs
     from their paths and vary how much traffic is spread outside the peak."""
+    if "diary" in params:
+        from .local import supplement
+
+        base = {key: params[key] for key in BASE}
+        return supplement(d, params, *background(d, base))
     n = len(d.depart)
     extra = round(n * params["extra"])
     if not extra:

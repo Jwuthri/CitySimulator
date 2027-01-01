@@ -20,6 +20,7 @@ SubShader {
         #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
         #pragma multi_compile_instancing
         #pragma multi_compile_local_fragment _ HAVEN_FOLLOW
+        #pragma multi_compile_local_fragment _ HAVEN_GRID
         #include "UnityCG.cginc"
         #include "AutoLight.cginc"
         #include "Harbor.cginc"
@@ -161,7 +162,11 @@ SubShader {
         #endif
         #include "ParisCut.cginc"
         half4 frag (v2f i):SV_Target{
+            // A possible discard inhibits hidden surface removal on tile GPUs.
+            // Only mapped cities can cut through the ground during a Paris ride.
+            #ifndef HAVEN_GRID
             if(i.wp.y<.1 && i.wp.y>-.4)ParisGround(i.wp);
+            #endif
             FollowCutout(i.wp,i.pos.xy);
             half3 n=i.norm*rsqrt(max(dot(i.norm,i.norm),.001));
             #ifdef URBAN_SURFACES

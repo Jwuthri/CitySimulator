@@ -25,7 +25,9 @@ namespace Haven
             string detail="Q / E   Orbit     ·     F2   Hide";
             if(parisCoach is Ticket coach){
                 var train=passengers.lines[coach.network];
-                heading=$"{MetroNetwork.Name(coach.network-Passengers.M)}   ·   {train.load[coach.vehicle]} / {train.seats} aboard";
+                int stand=train.standing?[coach.vehicle]??0;
+                heading=$"{MetroNetwork.Name(coach.network-Passengers.M)}   ·   {train.load[coach.vehicle]} aboard   ·   {stand} standing";
+                detail=$"{train.load[coach.vehicle]-stand} / {train.seats} seated   ·   Q / E orbit";
             }
             if(tourPlan!=null){
                 heading=ParisIndoor?sim.Region.people[followPerson].Name:tourPlan.Kind.ToString();

@@ -158,7 +158,7 @@ namespace Haven
         }
 
         int EventPressure(int road,float minute){
-            int extra=mobility?.Road(road)??0;
+            int extra=mobility==null?0:mobility.Road(road)+mobility.SensorPressure(road);
             if(approaches.Count==0||!approaches.TryGetValue(road,out var links))return extra;
             float pressure=0;
             foreach(var link in links)pressure+=link.strength*link.show.Wave(minute);

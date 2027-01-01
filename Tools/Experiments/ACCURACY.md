@@ -1,0 +1,50 @@
+# Paris traffic accuracy
+
+[Offline report](../../Build/Research/idfm/accuracy/report.html) · [Transit lab](http://127.0.0.1:8765/accuracy) · [Original calibration](CALIBRATION.md)
+
+The regional morning model can add short trips to places missed by the commuter assignment. The dashboard compares this replay with the **previously fitted** traffic model on the same observations. The Unity player and existing calibration are unchanged.
+
+Use **Zero in baseline** to find roads where counters recorded traffic but no modelled vehicle crossed during any measured hour. Click a street to see its readings, matched OpenStreetMap way, distance from the detector, network connectivity and number of original commuter groups using that link. The CSV exports every reading in the current filter. Positive changes in absolute error mean worse predictions.
+
+## First replay
+
+The selected mix kept 1,613,400 commuter vehicles and added 45% copies, 15% diary trips and 30% service trips, with the second assignment enabled. This represents 3,065,460 morning trips. The baseline represents 2,581,440. The 95th percentile of simulated commute time fell from 75.9 to 72.4 minutes.
+
+| Reserved observations | Previous fit | Selected replay |
+| --- | ---: | ---: |
+| Paris, 2,371 sensor hours, weighted absolute error | 50.46% | 48.73% |
+| Suburbs, 425 morning records, weighted absolute error | 46.82% | 44.69% |
+| Mean Paris passages per hour, observed 800 | 548 | 676 |
+| Paris counters with no modelled crossings | 14 | 7 |
+| Congestion probability error, lower is better | 0.06018 | 0.06155 |
+
+Across Paris, 162 of 248 sites improved, 77 worsened and nine tied. Lower citywide bias still leaves large local misses. Rue du Quatre Septembre rose from zero to 97 vehicles per hour against 713 observed. Boulevard des Capucines stayed at zero against 581. Check sensor alignment and driving restrictions before adjusting trip volumes.
+
+The weighted absolute error divides total absolute differences by total observed volume. A paired bootstrap resampled 2 km cells defined by each link's downstream endpoint 10,000 times. The middle 95% of improvements ranged from −1.6 to +7.1 percentage points in Paris (16 cells) and +0.6 to +3.5 in the suburbs (155 cells). Nearby cells can share traffic and only two dates were checked in Paris. These are spatial sensitivity ranges. Keep the profile experimental.
+
+## Run offline
+
+From the repository root, with the prepared [morning street model](TRAFFIC.md), [calibration](CALIBRATION.md) and [full-day](FULL_DAY.md) inputs available, run
+
+```sh
+export PYTHONPATH="$PWD/Tools/Experiments"
+base=Build/Research/idfm
+source "$base/venv/bin/activate"
+python -m citysim.streets accuracy --workers 2
+open "$base/accuracy/report.html"
+```
+
+The first run needs the cached EMP travel survey, facilities archive, INSEE population grid and commuting flows. It writes journey arrays, an opt-in profile with bus area data, JSON results and a standalone HTML dashboard to `$base/accuracy`. Subsequent runs reuse those routes and replace the accuracy reports. Use `--output` with a fresh directory to rebuild routes after changing any inputs. The viewer uses the default folder. For a separate fixed-choice capacity comparison, use a new output path.
+
+```sh
+python -m citysim.streets compare --profile "$base/accuracy/profile.json" --days 0 --output "$base/accuracy/paired"
+(cd Tools/Experiments && python -m unittest test_accuracy test_streets test_calibration test_full_day)
+```
+
+## Assumptions
+
+- The baseline adds 60% more trips by copying existing routes. Of the 14 silent Paris counters, three were outside the largest strongly connected driving component. Ten more had no commuter path through the matched link. The last had traffic outside the measured hours. A road match can be wrong even when its direction is correct.
+- The diary pool uses synthetic motor journeys with a non-work destination and scheduled departure from 05:00 to before 11:00. It includes passengers and intermediate stops, so trip weights are fitted. The facility pool approximates service calls between two mapped destinations. Its second stop is nearest to a random offset with 4.5 km standard deviation per axis. Neither pool uses sensor coordinates or counts to select endpoints.
+- Discard same-junction trips, endpoint matches over 500 m and failed paths. The first build retained 59,094 diary and 59,118 service trips from 59,606 candidates each, excluding eight failed routes. Diary departure times vary by up to 150 seconds. Reusing paths adds up to five minutes of jitter to both pools. The selection search keeps all original commuters and changes the number of extra trips, so it cannot isolate the causal effect of trip type.
+- Route choices initially use the final commuter costs. A follow-up reassigns every second candidate with added congestion from 20% of the local pool plus 30% of commuter flow. This keeps endpoints, weights and departure times fixed. The rerouting check was added after inspecting initial results.
+- The original training objective selects the mix and whether to use the second assignment. The baseline must reproduce every saved traffic count. Calibration labels from reserved locations do not enter the objective. These locations have already been reviewed, so the comparison is exploratory. The same simulated morning is compared with two observed dates. New dates and sites are needed to establish generalisation.

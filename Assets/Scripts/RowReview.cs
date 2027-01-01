@@ -172,7 +172,7 @@ namespace Haven {
                 if(PathConflict())rowError??="Keep the public passage clear";
             }
             if(works.active)rowError??=orderQuote.error;
-            if(rowBill+(works.active?orderQuote.price:0)>wallet.Money)rowError??="Insufficient funds";
+            if((long)rowBill+(works.active?orderQuote.price:0)+PlannedPayment>wallet.Money)rowError??="Insufficient funds";
             if(gridReview){gridOwners.Clear();foreach(var b in reviewBoxes)gridOwners.Add(b.Address);}
             if(streetStudy)ShowAllStages();
             else if(gridReview){
@@ -356,6 +356,10 @@ namespace Haven {
                 Notify("Opening conditions changed · review again");return;
             }
             if(rowError!=null||rowBill!=expected||works.active&&orderQuote.price!=shared){Notify(rowError??"Review the new total");return;}
+            if(PlannedPayment>0||PlannedRate!=wallet.LandRate){
+                zoneAdvanced=true;foldBlock=paintingStage=false;BeginMix();blockTab=16;
+                Notify("Apply or clear city choices before building");return;
+            }
             var edit=new Edit{price=rowBill,added=gridReview?null:reviewSites.ToArray()};
             ApplyBendGround(edit);
             for(int i=0;i<reviewSites.Count;i++){
@@ -405,7 +409,7 @@ namespace Haven {
             if(streetStudy)TraceDoor(RowId(rowIndex),reviewTiles[rowIndex],reviewSites[rowIndex]);
             if(crossing!=null)for(int k=1;k<crossing.trace.Length;k++)
                 DesignLine(Project(crossing.trace[k-1]),Project(crossing.trace[k]),4,Gold);
-            if(blockTab==4)DrawWorks(x);
+            if(blockTab==4||blockTab==15)DrawWorks(x);
             if(!pickingFront&&works.pick==0)ReachKey();
 
             if(pickingFront){

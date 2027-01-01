@@ -7,7 +7,10 @@ namespace Haven {
 
         // Allocate the city's actual band receipts in census order. Rounding
         // carries between addresses and then between bands, just as in Collect.
-        internal TaxBands StreetShare(HashSet<int> ids,out TaxBands rest){
+        internal TaxBands StreetShare(HashSet<int> ids,out TaxBands rest)=>StreetShare(ids,out rest,out _,out _);
+        internal TaxBands StreetShare(HashSet<int> ids,out TaxBands rest,out int land,out int otherLand){
+            long basis=0;
+            land=0;
             TaxBands street=default,all=default;
             var rates=State.Rates;
             var lots=new List<(TaxBands before,TaxBands amount)>();
@@ -15,11 +18,15 @@ namespace Haven {
                 int id=BuildingId(i);
                 ref var t=ref Tiles[id];
                 if(!Grid.Zoned(t.kind))continue;
+                long next=basis+CityStats.Assessment(t);
+                if(ids.Contains(id))land+=CityStats.Levy(next,State.LandRate)-CityStats.Levy(basis,State.LandRate);
+                basis=next;
                 var amount=TaxBase(t,homeRoll[i]);
                 if(ids.Contains(id))lots.Add((all,amount));
                 for(int k=0;k<9;k++)all[k]+=amount[k];
             }
             long carry=0;
+            otherLand=Stats.LandTax-land;
             rest=Stats.Taxes;
             for(int k=0;k<9;k++){
                 foreach(var lot in lots){
@@ -47,6 +54,7 @@ namespace Haven {
     }
     public sealed partial class Mayor {
         int revenuePage,revenueRevision=-1,revenueNumber,arrivals,relocations,births,filledHere,jobMoves;
+        int hereLand,elseLand;
         TaxBands hereTax,elseTax;
         void ReadStreetRevenue(BlockSale selectedRow){
             int root=StreetRoot(selectedRow.number);
@@ -70,18 +78,21 @@ namespace Haven {
                     }
                 }
             }
-            hereTax=sim.StreetShare(ids,out elseTax);
+            hereTax=sim.StreetShare(ids,out elseTax,out hereLand,out elseLand);
         }
         void StreetReceipts(float x,float y,BlockSale row){
             if(Button(R(x+264,y+70,114,30),"‹ Totals")){revenuePage=0;return;}
             Txt(R(x,y+70,260,30),"Current tax per month",16,Gold,true);
             Txt(R(x,y+104,378,23),"Tax group                         Street          Rest of city",13,Muted);
             for(int j=0;j<9;j++){
-                float top=y+127+22*j;int k=TaxOrder[j];
+                float top=y+127+20*j;int k=TaxOrder[j];
                 Txt(R(x,top,151,22),TaxGroups[k],14,Pearl);
                 Txt(R(x+144,top,102,22),Money(hereTax[k]),14,Mint,true,2);
                 Txt(R(x+248,top,129,22),Money(elseTax[k]),14,White,false,2);
             }
+            Txt(R(x,y+307,150,22),"City land levy",14,Gold,true);
+            Txt(R(x+144,y+307,102,22),Money(hereLand),14,Mint,true,2);
+            Txt(R(x+248,y+307,129,22),Money(elseLand),14,White,false,2);
             var start=Array.Find(wallet.rows,r=>r.number==revenueNumber);
             bool known=start.budget.nextCitizen!=0;
             Txt(R(x,y+330,378,24),known?$"Arrivals {arrivals}   ·   Moved here {relocations}   ·   Births {births}":"Earlier resident history unavailable",13,Pearl);

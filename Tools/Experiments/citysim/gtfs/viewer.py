@@ -340,6 +340,17 @@ def serve(network, port=8765, launch=False):
                     payload = query(root, network.meta["sha256"], url.path, args)
                     body = gzip.compress(json.dumps(payload, allow_nan=False).encode(), compresslevel=2)
                     zipped = True
+                elif url.path == "/accuracy":
+                    from ..streets.calibration.report import dashboard
+
+                    report = root / "accuracy" / "report.html"
+                    if not report.exists():
+                        raise ValueError("Run python3 -m citysim.streets accuracy first.")
+                    saved = json.loads(report.with_name("profile.json").read_text())
+                    if saved["paths"] != dashboard(root, network.meta["sha256"])["profile"]["paths"]:
+                        raise ValueError("Rebuild the accuracy report for this network.")
+                    body = report.read_bytes()
+                    mimetype = "text/html; charset=utf-8"
                 elif url.path in ("/calibration", "/calibration.js"):
                     script = url.path.endswith(".js")
                     name = "calibration.js" if script else "calibration.html"

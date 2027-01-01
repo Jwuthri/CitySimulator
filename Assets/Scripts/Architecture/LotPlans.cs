@@ -89,7 +89,7 @@ namespace Haven
                 else if(CanFinish(t)){
                     int address=Grid.Index(RoundToInt(g.origin.x/Grid.Size),RoundToInt(g.origin.z/Grid.Size));
                     site.StreetBlock(t,t.kind==Kind.Shops&&CityPlaces.DiningLot(address,t),
-                        SideStreets(streets,address,yaw));
+                        SideStreets(streets,address,yaw),StreetCharacter.Joins(streets,address,yaw,t));
                 }
                 else if(g.streetLibrary!=null && t.build==0 && !Catalog.Mixed(t) &&
                     (t.kind==Kind.Homes || t.kind==Kind.Shops))

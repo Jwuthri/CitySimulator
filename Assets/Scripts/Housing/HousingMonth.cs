@@ -441,11 +441,18 @@ namespace Haven
             Pay(p.developer,HousingMarket.Freeholder(p.address),p.land);Org(p.developer).spent+=p.land;
             Permission(ref p);p.due=p.done+3;
         }
+        partial void TracePermit(HousingProject project,long prior,long after);
         void Permission(ref HousingProject p){
             // The city charges one percent of the works for a permit, plus what
             // this one asks. Refused plans pay nothing, so refusing earns nothing.
             int fee=(int)((long)p.cost*(1+p.levy)/100);
+#if UNITY_EDITOR
+            long before=Org(p.developer).cash;
+#endif
             Org(p.developer).cash-=fee;Tax(p.address,fee,1);
+#if UNITY_EDITOR
+            TracePermit(p,before,Org(p.developer).cash);
+#endif
             Org(p.developer).spent+=fee;
             // The builder grant is paid once, when work starts.
             int aid=(int)((long)p.cost*Min(10,Policy.developerAid)/100);

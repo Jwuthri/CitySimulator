@@ -21,7 +21,10 @@ namespace Haven
             public long baseline,paid;
             public int serviceMask,startTracking;
             public StreetClose[] closes;
-            internal StreetReading Copy()=>(StreetReading)MemberwiseClone();
+            public JobWatch job;
+            internal StreetReading Copy(){
+                var r=(StreetReading)MemberwiseClone();r.job=job?.Copy();return r;
+            }
             internal int Measure(int mode)=>mode switch{1=>residents,2=>jobs,3=>gaps,_=>value};
         }
         const int WatchLimit=8;
@@ -43,11 +46,15 @@ namespace Haven
             return streetReadings.ConvertAll(r=>r.Copy()).ToArray();
         }
         void RestoreStreet(StreetReading[] saved){
+            searchJobs=null;resumeJob=-1;
             schoolFocus=-1;renewalSites.Clear();renewalPage=0;streetReadings.Clear();watchMap=formSchool=showPinned=false;watchMode=watchIndex=watchMetric=0;
             if(saved==null)return;
             foreach(var r in saved){
                 if(r==null||(uint)r.id>=Count||r.day<0||r.day>wallet.Day||Watched(r.id)>=0)continue;
                 var record=r.Copy();
+                var job=record.job;
+                if(job!=null&&(job.id<=0||job.lot!=record.id||(uint)job.home>=Count||
+                    job.source< -1||job.source>=Count||job.day<0||job.day>wallet.Day))record.job=null;
                 if(record.baseline==0||record.startTracking<0||record.startTracking>wallet.Day||
                    record.paid<0||record.closes?.Length>24)StartReading(record);
                 if(record.closes!=null){

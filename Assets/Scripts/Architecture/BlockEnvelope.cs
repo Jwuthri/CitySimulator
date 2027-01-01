@@ -37,7 +37,7 @@ namespace Haven
             bool detached=t.blockForm==0&&fit.Width>=9.9f&&!t.district.continuous&&t.kind==Kind.Homes&&!Catalog.Mixed(t)&&t.design!=5&&t.wings.Tallest<=2;
             if(RectangleShape&&!t.district.Active&&(detached||t.kind==Kind.Industry))return null;
             int key=(int)t.kind+32*t.design+256*t.rules.building+65536*t.rules.parking;
-            key=HashCode.Combine(key,t.blockForm,t.retainShell,t.district.setback,t.district.continuous,t.district.Active,t.district.shops);
+            key=HashCode.Combine(key,t.shellSetback,t.blockForm,t.retainShell,t.district.setback,t.district.continuous,t.district.Active,t.district.shops);
             lock(this){
                 if(blockReady&&key==blockKey&&cachedWings.Same(t.wings))return cachedBlock;
                 var expected=Plan(t).wings;
@@ -51,7 +51,7 @@ namespace Haven
                     basis.wings=expected;
                     expected.site=t.wings.site;
                 }
-                cachedBlock=expected.Same(t.wings)?new BlockEnvelope(this,basis,detached):null;
+                cachedBlock=expected.Same(t.wings)?new BlockEnvelope(this,basis,detached,t):null;
                 if(cachedBlock!=null&&!cachedBlock.Valid)cachedBlock=null;
                 blockKey=key;cachedWings=t.wings;blockReady=true;
                 return cachedBlock;
@@ -77,6 +77,8 @@ namespace Haven
         internal readonly float secondDoor;
         internal readonly Vector2 garden;
         internal readonly float gardenRadius;
+        internal readonly int beds;
+        internal Vector2 Bed(int side)=>garden+new Vector2(side*.54f,.08f)*Min(6,gardenRadius);
         internal readonly float area;
         internal bool GardenTree=>!industrial&&gardenRadius>3.6f;
         readonly bool industrial;
@@ -87,6 +89,20 @@ namespace Haven
         internal readonly bool hasCafe,hasBalcony;
         internal readonly float balconyHeight;
         internal bool Valid=>walls.Count>=3&&area>12&&doorZ<float.MaxValue;
+        // Test the whole footprint in fitted coordinates, including every
+        // intersected paint cell. A centre test alone can straddle a parking bay.
+        internal static bool Room(in Tile t,Vector2 p,float rx,float rz,bool garden){
+            float w=t.parcel.Width,d=t.parcel.Depth;
+            if(w<=2||d<=2||Abs(p.x)+rx>w*.5f||Abs(p.y)+rz>d*.5f)return false;
+            int Col(float x)=>Clamp(FloorToInt(8+16*x/(w-2)),0,15);
+            int Row(float z)=>Clamp(FloorToInt(8+16*z/(d-2)),0,15);
+            for(int j=Row(p.y-rz);j<=Row(p.y+rz);j++)
+            for(int i=Col(p.x-rx);i<=Col(p.x+rx);i++){
+                var use=t.wings.site[i,j];
+                if(t.wings.site.At(i,j)!=PlantChoice.Auto||use==SiteUse.Parking||garden&&use!=SiteUse.Grass)return false;
+            }
+            return true;
+        }
         internal bool RoofSpace(Vector2 point,float radius)=>Inside(point)&&Clearance(point)>=radius;
         // Compare the clipped roof triangles with the exterior and courtyard
         // loops independently. A missing plate or bridged void changes the sum.
@@ -118,7 +134,7 @@ namespace Haven
         }
         static float Cross(Vector2 a,Vector2 b)=>a.x*b.y-a.y*b.x;
         static Vector2Int Key(Vector2 p)=>Vector2Int.RoundToInt(p*1000);
-        internal BlockEnvelope(CurveParcel parcel,Tile t,bool house){
+        internal BlockEnvelope(CurveParcel parcel,Tile t,bool house,in Tile surface){
             industrial=t.kind==Kind.Industry;
             detached=house;
             var inv=Quaternion.Euler(0,-parcel.fit.yaw,0);
@@ -144,8 +160,8 @@ namespace Haven
                 garageRight=Max(garageRight,pad.xMax+.25f);
             }
             float setback=Min(rear-5.65f,(house?Min(3,rear*.14f):.84f)+t.district.setback);
-            if(!t.retainShell&&!t.district.Active&&t.blockForm==0&&!t.mapped&&
-               (house||t.kind==Kind.Shops)&&rear>13&&Bay.World==0)
+            if(!t.district.Active&&t.blockForm==0&&!t.mapped&&rear>13&&Bay.World==0&&
+               (t.shellSetback==2||t.shellSetback==0&&!t.retainShell&&(house||t.kind==Kind.Shops)))
                 setback+=.24f*((parcel.FrontSeed/11)%5);
             float ratio=Clamp(t.rules.building*.01f,.15f,.8f);
             bool mill=t.kind==Kind.Industry;
@@ -274,11 +290,12 @@ namespace Haven
                     balcony=point+normal*.36f;balconyNormal=normal;
                     balconyHeight=WingPlan.Pitch(t.kind)*terraceFloor+.66f;hasBalcony=true;
                 }
-                if(setback<2.7f||!(Catalog.Mixed(t)||t.kind==Kind.Shops)||hasCafe)continue;
+                if(setback<2.55f||!(Catalog.Mixed(t)||t.kind==Kind.Shops)||hasCafe)continue;
                 for(float u=1.7f;u<(e.b-e.a).magnitude-1.6f;u+=1.85f){
                     var table=e.a+direction*u+normal*1.58f;
                     if(Abs(table.x-doorX)<2.35f||table.x>garageLeft-1.5f&&table.x<garageRight+1.5f||
-                       Abs(table.x)>parcel.fit.Width*.5f-1.5f||Abs(table.y)>parcel.fit.Depth*.5f-.7f)continue;
+                       !Room(surface,table,1.43f,.96f,false)||Inside(table)||
+                       Hits(table-Vector2.right*.49f,table+Vector2.right*.49f,1.02f))continue;
                     cafe=table;hasCafe=true;break;
                 }
             }
@@ -296,6 +313,12 @@ namespace Haven
                 r=Min(r,Clearance(point));
                 if(r>gardenRadius){garden=point;gardenRadius=r;}
             }
+            if(!industrial&&gardenRadius>=3.25f&&!t.retainShell&&!t.mapped&&!t.district.historic)
+                for(int side=-1;side<=1;side+=2){
+                    var bed=Bed(side);
+                    if(Plantable(bed)&&Clearance(bed)>=1.04f&&Room(surface,bed,.48f,.91f,true))
+                        beds|=side<0?1:2;
+                }
         }
         static float Distance(Vector2 a,Vector2 b,Vector2 p){
             var d=b-a;return (p-a-d*Clamp01(Vector2.Dot(p-a,d)/Max(.000001f,d.sqrMagnitude))).magnitude;

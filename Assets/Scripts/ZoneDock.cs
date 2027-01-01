@@ -195,20 +195,15 @@ namespace Haven
                 var stage=R(x+276,y-56,99,24);
                 Fill(stage,SeaGlass,9);
                 Txt(stage,"Stage  ›",14,White,true,1);
-                int ready=0,inReview=0;
-                for(int i=0;i<count;i++){
-                    var permit=QuotePermit(i);
-                    if(permit==Permit.Ready)ready++;
-                    if(permit==Permit.Review)inReview++;
-                }
                 var counts=R(x+4,y-104,DockWidth-8,38);
                 JadePanel(counts,15);
-                Txt(R(counts.x+3,counts.y,290,38),$"{ready} ready · {inReview} review · {count-ready-inReview} blocked · {skipped.Count} later",13,White,true,1);
-                if(PlannerButton(R(counts.x+294,counts.y+3,95,32),"Service")){StartBlockSite();return;}
-                if(PlannerButton(R(counts.x+394,counts.y+3,114,32),"Paint stage")){BeginStageBrush();return;}
+                if(!midnightPending&&DecisionStrip(counts.x+2,counts.y+4,EstimateStage(0),SelectionYield,orderQuote))return;
+                if(PlannerButton(R(counts.x+324,counts.y+3,83,32),"Service")){StartBlockSite();return;}
+                if(PlannerButton(R(counts.x+411,counts.y+3,99,32),"Paint lots")){BeginStageBrush();return;}
+                if(PlannerButton(R(x+377,y-55,86,24),"Compare")){CompareDraft();return;}
                 if(Action(stage,"Review eligible lots and defer the rest")){OpenStage();return;}
             }else Txt(R(x+282,y-58,100,26),summary,16,White,true);
-            Txt(R(x+377,y-58,84,26),count>0?Money(cash):"",16,Brass,true,2);
+            if(!reviewingRow)Txt(R(x+377,y-58,84,26),count>0?Money(cash):"",16,Brass,true,2);
             string note=parcelDrag?.issue??(held?rowError:null)??(!reviewingRow&&hover>=0?problem:null);
             if(!held&&Painting&&faceBreak!=default&&note=="Open curb · drag area"){
                 var at=Project(faceBreak);

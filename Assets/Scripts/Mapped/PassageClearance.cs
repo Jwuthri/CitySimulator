@@ -49,7 +49,7 @@ namespace Haven
             var side=MappedStreets.Right(forward);
             float half=arch.width*.5f+.08f,depth=arch.height>0?arch.height*.5f:7.2f;
             Span<Plane> planes=stackalloc Plane[5];
-            planes[0]=new Plane(Vector3.down,4.49f);
+            planes[0]=new Plane(Vector3.down,arch.type==2?arch.minHeight:4.49f);
             planes[1]=new Plane(forward,p-forward*1.25f);
             planes[2]=new Plane(-forward,p+forward*depth);
             planes[3]=new Plane(side,p-side*half);
@@ -58,6 +58,7 @@ namespace Haven
             int limit=indices.Count;
             for(int i=start;i<limit;i+=3){
                 int a=indices[i],b=indices[i+1],c=indices[i+2];
+                if(a==b||a==c||b==c)continue;
                 bool clear=false;
                 foreach(var plane in planes){
                     if(plane.GetDistanceToPoint(verts[a])<=0&&plane.GetDistanceToPoint(verts[b])<=0&&

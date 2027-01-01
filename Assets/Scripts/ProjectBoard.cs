@@ -22,7 +22,7 @@ namespace Haven
         }
         void OpenProjects()
         {
-            listingOrder=0;streetFocus=false;
+            doorDay=0;listingOrder=0;streetFocus=false;
             if(wallet.rows!=null){
                 int changed=System.Array.FindIndex(wallet.rows,r=>!string.IsNullOrEmpty(r.stageNotice)&&HasStage(r));
                 if(changed>=0)blockPage=changed;

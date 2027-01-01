@@ -4,12 +4,15 @@ using static Haven.Geo;
 
 namespace Haven
 {
-    // Photo measurements and classifications are baked offline. No inference
-    // or filesystem calls on the geometry worker threads.
+    // Photo measurements and classifications are baked offline. The city
+    // index can page in a measured wall, never inference or network requests.
     internal static partial class StreetVision
     {
         [System.Serializable]
         internal sealed class Site {
+            public int seed;
+            public float width;
+            [System.NonSerialized] internal bool city;
             public int vertices,edge,upper_floors,bays,long_balcony_floor,door_bay;
             public float startX,startZ,eave,ground;
             public bool arched_ground,top_balcony;
@@ -17,6 +20,15 @@ namespace Haven
                 railings,ornament,groundUse,shop_trim,awning,door_color,occlusion;
             public string[] places;
             public float[] centres;
+            public Floor[] rows;
+            public Opening[] openings;
+            public string cornice,joints;
+            public bool pilasters;
+            public int[] tint;
+            public string skin;
+            public int panels,bands;
+            public int[] film;
+            public int surface; // One-based material pair in the optional street trial.
             internal float Top=>eave+4.75f;
         }
         internal readonly struct View {
@@ -72,7 +84,7 @@ namespace Haven
             }
             if(lod<2)new Wall(g,m,p[(m.edge+1)%end],p[m.edge],lod==0,f.seed).Build();
         }
-        sealed class Wall {
+        sealed partial class Wall {
             readonly Geo g;
             readonly Site s;
             readonly Vector3 origin,right,front;
@@ -86,7 +98,7 @@ namespace Haven
                 this.g=g;this.s=s;this.fine=fine;this.seed=seed;
                 origin=a;right=(b-a).normalized;front=Vector3.Cross(Vector3.up,right);
                 length=(b-a).magnitude;yaw=Atan2(-right.z,right.x)*Rad2Deg;
-                bay=length/s.bays;pitch=(s.eave-s.ground-.25f)/s.upper_floors;
+                bay=length/s.bays;pitch=(s.eave-s.ground-.25f)/Max(1,s.upper_floors);
                 stone=Pigment(s.wall);trim=Pigment(s.shop_trim);frame=Pigment(s.frames);
             }
             Vector3 P(float x,float y,float d)=>origin+right*x+Vector3.up*y+front*d;
@@ -205,6 +217,7 @@ namespace Haven
                 }
             }
             internal void Build(){
+                if(s.rows!=null&&(s.city||s.rows.Length>0)){BuildRelief();return;}
                 float h=s.eave;
                 Band(.015f,.25f,.12f,shadow);
                 Band(s.ground-.06f,.14f,.28f,cream);
@@ -231,20 +244,23 @@ namespace Haven
                 for(int i=0;i<s.bays;i++){
                     float x=s.centres[i]*length;
                     Ground(i,x);
-                    if(s.dormers!="none"&&s.roof!="flat"){
-                        float w=Min(1.29f,bay*.56f);
-                        Box(x,h+.04f,w+.32f,1.71f,-.47f,1.17f,stone);
-                        Panel(x,h+.17f,w,1.42f,.14f,glass);
-                        Panel(x,h+.17f,.07f,1.42f,.16f,cream);
-                        Panel(x,h+1.1f,w,.065f,.16f,cream);
-                        if(s.dormers=="arched")Arch(x,h+1.59f,w*.5f,.38f,.17f,cream);
-                        else Box(x,h+1.75f,w+.51f,.12f,-.38f,1.22f,Pigment(s.roof));
-                    }
-                    if(fine&&s.roof!="flat"&&i%5==1){
-                        Box(x,h+2.15f,1.06f,1.99f,-1.66f,.67f,stone);
-                        Box(x,h+4.08f,1.24f,.13f,-1.66f,.83f,shadow);
-                        for(int j=-1;j<=1;j++)g.Cylinder(P(x+.31f*j,h+4.2f,-1.66f),.11f,.36f,C(0x905842),8);
-                    }
+                    RoofBay(i,x,h);
+                }
+            }
+            void RoofBay(int i,float x,float h){
+                if(s.dormers!="none"&&s.roof!="flat"){
+                    float w=Min(1.29f,bay*.56f);
+                    Box(x,h+.04f,w+.32f,1.71f,-.47f,1.17f,stone);
+                    Panel(x,h+.17f,w,1.42f,.14f,glass);
+                    Panel(x,h+.17f,.07f,1.42f,.16f,cream);
+                    Panel(x,h+1.1f,w,.065f,.16f,cream);
+                    if(s.dormers=="arched")Arch(x,h+1.59f,w*.5f,.38f,.17f,cream);
+                    else Box(x,h+1.75f,w+.51f,.12f,-.38f,1.22f,Pigment(s.roof));
+                }
+                if(fine&&s.roof!="flat"&&i%5==1){
+                    Box(x,h+2.15f,1.06f,1.99f,-1.66f,.67f,stone);
+                    Box(x,h+4.08f,1.24f,.13f,-1.66f,.83f,shadow);
+                    for(int j=-1;j<=1;j++)g.Cylinder(P(x+.31f*j,h+4.2f,-1.66f),.11f,.36f,C(0x905842),8);
                 }
             }
         }

@@ -52,6 +52,7 @@ namespace Haven
             month.settled=State.lastClose;
             month.bill=CurrentBill;State.closingSites=BillSites();
             month.service=service;
+            CloseOpening(ref month);
             month.spending=result.Expenses+service;
             var old=State.MonthlyAccounts;
             int keep=Math.Min(old?.Length??0,239);
@@ -156,7 +157,7 @@ namespace Haven
             Txt(R(b,y+269,310,22),"Drawn before emergency borrowing.",13,Pearl);
             Txt(R(b,y+292,310,22),"Earns 0.20% monthly on daily balances.",13,Muted);
             Fill(R(b,y+330,308,1),Line);
-            Txt(R(b,y+345,308,25),"Annual land tax",17,White,true);
+            Txt(R(b,y+345,308,25),"Annual city land levy",17,White,true);
             int step=Button(R(b,y+385,40,34),"−")?-1:Button(R(b+268,y+385,40,34),"+")?1:0;
             if(step!=0){
                 wallet.LandRate=Clamp(wallet.LandRate+step,0,20);

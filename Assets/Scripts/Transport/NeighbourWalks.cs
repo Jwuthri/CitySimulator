@@ -9,6 +9,35 @@ namespace Haven
         internal bool SkipPromenades;
         internal int Promenades {get;private set;}
 
+        // Only animate a school's actual arrival and dismissal windows.
+        // Nearby stops can attract a walk without routing across a platform.
+        internal static float Bell(int minute,int start,int end)=>
+            Clamp01(1-Min(Abs(minute-start),Abs(minute-end))/24f);
+        float StreetInterest(int road,int step,int side){
+            var map=sim.Tiles;
+            float interest=0;
+            for(int k=-1;k<=1;k++){
+                int id=road+k*step;
+                if((uint)id>=map.Length||Abs(id%N-road%N)>1||map[id].kind!=Kind.Road)continue;
+                ref var stop=ref map[id];
+                if(stop.busMask!=0||stop.metroStop)
+                    interest=Max(interest,stop.riders>0?.7f:.18f);
+                int near=id+side;
+                if((uint)near>=map.Length||Abs(near%N-id%N)>1)continue;
+                int root=Footprint.Owner(map,near);
+                ref var dest=ref map[root];
+                if(dest.build>0||root==Draft)continue;
+                if((dest.kind==Kind.Shops||Catalog.Mixed(dest))&&Serving(dest,sim.Report(root),hour))
+                    interest=Max(interest,.58f);
+                if(dest.kind!=Kind.School||!firstVisit.TryGetValue(root,out int cursor))continue;
+                for(int i=0;i<12&&cursor!=0;i++){
+                    var v=visits[cursor-1];cursor=v.previous;
+                    if(v.activity==StreetActivity.School)interest=Max(interest,Bell((int)(hour*60),v.start,v.end));
+                }
+            }
+            return interest;
+        }
+
         // These are local poses for residents at home or on a work break.
         // Keep leisure walks on one continuous sidewalk. Trips, appointments,
         // garden bookings and emergency duties all get first use of a resident.
@@ -20,7 +49,7 @@ namespace Haven
             float chance=daylight*(.24f+.24f*peak)*Lerp(1,.27f,Rain)*SceneDetail.Crowds;
             var map=sim.Tiles;
             int cx=RoundToInt(target.x/Size),cz=RoundToInt(target.z/Size);
-            int budget=RoundToInt((frameCost>.035f?22:frameCost>.023f?38:66)*SceneDetail.Crowds);
+            int budget=RoundToInt(66*SceneDetail.Crowds);
             extraLimit+=budget;
             int probes=0;
             for(int r=0;r<=6&&SpaceForPerson;r++)
@@ -31,7 +60,7 @@ namespace Haven
                 if(x<=0||x>=N-1||z<=0||z>=N-1)continue;
                 int lot=Index(x,z);
                 ref var home=ref map[lot];
-                if(lot==Draft||home.build!=0||home.mapped||home.parcel.Active)continue;
+                if(lot==Draft||home.build!=0||home.mapped||home.lotParent!=0)continue;
                 bool work=home.kind==Kind.Shops||home.kind==Kind.Offices;
                 int cursor=0;
                 if(work){
@@ -47,9 +76,11 @@ namespace Haven
                 var normal=mask==10?Vector3.forward:Vector3.right;
                 var along=mask==10?Vector3.right:Vector3.forward;
                 var center=Pos(rx,rz);
-                float side=Vector3.Dot(Pos(x,z)-center,normal);
+                float side=Vector3.Dot((home.parcel.Active?home.parcel.Center:Pos(x,z))-center,normal);
                 if(Abs(side)<1||!GeometryUtility.TestPlanesAABB(planes,new Bounds(center,Vector3.one*23)))continue;
                 normal*=Sign(side);
+                float interest=StreetInterest(road,mask==10?1:N,(side>0?1:-1)*(mask==10?N:1));
+                float localChance=chance*(1+.9f*interest);
                 int added=0;
                 int count=work?44:Min(22,home.people);
                 for(int i=0;i<count&&added<(work?3:4)&&SpaceForPerson;i++){
@@ -68,7 +99,7 @@ namespace Haven
                         if(!sim.TravelPlan(appointment.person,out c,out slot)||!c.Working((int)(hour*60)))continue;
                     }else if(!sim.TryResident(lot,slot,out c)||c.Working((int)(hour*60)))continue;
                     uint seed=Geo.Hash((uint)c.Id+15731u);
-                    if((seed&65535)>(work?Min(1,chance*2.9f):chance)*65535||c.Age<16||c.Health<40||
+                    if((seed&65535)>(work?Min(1,localChance*2.9f):localChance)*65535||c.Age<16||c.Health<40||
                        c.Visit.Emergency||c.CurrentOuting(hour).Valid||!Available(ref c,lot))continue;
                     bool outer=(seed&65536)!=0;
                     float strip=CycleTracks.Active(t)?(outer?7.24f:6.43f):
@@ -80,6 +111,7 @@ namespace Haven
                     if(!sim.Geometry.Dry(start)||!sim.Geometry.Dry(end)||!sim.Geometry.Check(start,end))continue;
                     float speed=c.Age>=68?.86f:1.04f+(seed>>27)*.016f;
                     float duration=(left+right)/speed;
+                    // Do not change the stride phase as a bell window fades.
                     float pause=2.2f+((seed>>12)&7);
                     float phase=Repeat(hour*3600+(seed%827),2*(duration+pause));
                     bool returning=phase>=duration+pause;
@@ -89,7 +121,7 @@ namespace Haven
                     var point=Vector3.Lerp(start,end,returning?1-progress:progress);
                     var forward=returning?-along:along;
                     var activity=stop?((seed&8)==0?StreetActivity.Phone:StreetActivity.Watch):StreetActivity.Stroll;
-                    var person=PersonAt(c,slot,lot,activity,point,stop?(-normal+forward*.45f).normalized:forward);
+                    var person=PersonAt(c,slot,lot,activity,point,stop?(normal*(interest>.5f?1:-1)+forward*.45f).normalized:forward);
                     if(work&&!stop)person.Activity=StreetActivity.BreakWalk;
                     person.GardenStop=stop;
                     person.Speed=stop?0:speed;

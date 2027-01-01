@@ -3,6 +3,51 @@ using UnityEngine;
 
 namespace Haven
 {
+    internal sealed partial class Passengers
+    {
+        internal void CheckCrowdClock(){
+            int blocked=0,retry=0,diverted=0;
+            for(int slot=MetroNetwork.Editable;slot<MetroNetwork.LineCount;slot++){
+                var t=lines[M+slot];var f=regular[slot];
+                int n=t.arrival.Length;
+                for(int k=0;k<f.Length;k++){
+                    int prior=k>=n?f[k-n].left:0;
+                    if(f[k].board+f[k].left+f[k].divert!=prior+f[k].arrivals||
+                       f[k].retry!=Mathf.Min(prior,f[k].board)||f[k].aboard>f[k].limit)
+                        throw new System.InvalidOperationException("Platform conservation "+slot);
+                    int next=k%n==n-1?k+1+(t.fleet-1)*n:k+1;
+                    if(next<f.Length&&t.runArrivals[k]+t.dwell[k%n]+t.extraDwell[k]>=t.runArrivals[next]||
+                       k>=n&&t.runArrivals[k-n]>=t.runArrivals[k])
+                        throw new System.InvalidOperationException("Train clock order "+slot);
+                    if(t.runArrivals[k]<0||t.runArrivals[k]>=1440)continue;
+                    blocked+=f[k].left;retry+=f[k].retry;diverted+=f[k].divert;
+                }
+            }
+            int checkedTrips=0;
+            for(int i=0;i<Count;i++){
+                var t=Get(i);
+                if(t.seat<0||t.network<M+MetroNetwork.Editable||t.network>=S)continue;
+                var l=lines[t.network];
+                int j=t.from<t.to?t.from:l.arrival.Length-t.from;
+                int end=t.from<t.to?t.to:l.arrival.Length-t.to;
+                int run=t.run+(end==l.arrival.Length?l.fleet:0);
+                if(Mathf.Abs(l.Arrival(t.run,j)-t.doors)>.001f||t.arrive<=t.doors||
+                   Mathf.Abs(l.Arrival(run,end%l.arrival.Length)-t.arrive)>.001f)
+                    throw new System.InvalidOperationException("Resident timetable mismatch");
+                checkedTrips++;
+            }
+            int bus=sim.mobility.busTransfers,rail=sim.mobility.tramTransfers,pickup=sim.mobility.DailyPickups,walk=sim.mobility.DailyWalks;
+            foreach(int i in receiving){
+                int count=transferTotals[i][1440];
+                if(i<M)bus+=count;else rail+=count;
+            }
+            if(bus+rail+pickup+walk!=diverted)
+                throw new System.InvalidOperationException("Unaccounted rerouted riders");
+            Debug.Log($"Paris diversions · {bus} bus · {rail} rail · {pickup} pickup · {walk} walking");
+            Debug.Log($"PSG passenger clock · {checkedTrips} ticketed legs · {blocked} missed calls · {retry} retries boarded · {diverted} rerouted");
+        }
+    }
+
     internal sealed partial class CabinView
     {
         internal void CaptureParisCoach(string path){
@@ -31,7 +76,12 @@ namespace Haven
             liveParis.counters=false;
             var folder=System.IO.Path.GetDirectoryName(Application.consoleLogPath);
             var game=ParisMobility.Sample("football");
-            foreach(var item in p.Calendar)
+            var replay=System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-psgLorient")>=0?new ParisReplay():null;
+            if(replay!=null){
+                game.text="PSG vs Lorient";game.source="PSG · estimated finish";
+                game.at=new System.DateTimeOffset(2026,5,2,17,0,0,System.TimeSpan.FromHours(2)).ToUnixTimeSeconds();
+                game.until=game.at+115*60;
+            }else foreach(var item in p.Calendar)
                 if(item.kind=="football"&&item.text.Contains("Auxerre")){game=item;break;}
             if(game.at>0){
                 p=sim.mobility=new ParisMobility(sim,ParisGeo.Local(System.DateTimeOffset.FromUnixTimeSeconds(game.at)).Date);
@@ -62,17 +112,19 @@ namespace Haven
                 }
                 return (aboard,platform);
             }
-            var csv=new System.Text.StringBuilder("match,minute,cells,mean,slow,closest,m9,m10,waiting9,waiting10,allEventRiders\n");
-            var audit=new System.Text.StringBuilder("match,minute,route,pattern,aboard,waiting,capacity\n");
+            var csv=new System.Text.StringBuilder("match,minute,cells,mean,slow,closest,m9,m10,waiting9,waiting10,allEventRiders,pickups10,walking10,pickupCells\n");
+            var audit=new System.Text.StringBuilder("match,minute,route,pattern,aboard,waiting,capacity,seats,standing,leftBehind,maxDelaySeconds,reboarded10,transfer10,road10,walk10\n");
             var seats=new System.Collections.Generic.List<int>();
             var tickets=new System.Collections.Generic.List<Ticket>();
             foreach(bool on in new[]{false,true}){
-                localTime=18;p.scenarioDay=sim.State.Day;p.scenario=on?match:null;p.dirty=true;
+                localTime=replay==null?18:0;p.scenarioDay=sim.State.Day;p.scenario=on?match:null;p.dirty=true;
                 UpdateParisEvents();
                 if(p.dirty||p.date==default){
                     Debug.LogError("PSG service day not ready");Application.Quit(1);yield break;
                 }
                 Debug.Log($"PSG entry profile · {p.date:yyyy-MM-dd} · category {sim.Region.entries.Category}");
+                passengers.CheckCrowdClock();
+                replay?.Day(sim.Region,p,on?1:0);
                 foreach(var train in sim.Region.trains){
                     int regular=0;
                     foreach(var call in train.calls){
@@ -82,9 +134,10 @@ namespace Haven
                     }
                     if(regular!=0)throw new System.InvalidOperationException("Paris passenger terminal");
                 }
-                for(int m=1080;m<=1435;m+=5){
+                for(int m=replay==null?1080:0;m<=1435;m+=5){
                     localTime=m/60f;
                     UpdateParisEvents();passengers.Dispatch(m,FastRouteRevision);
+                    if(m%60==0)replay?.Hour(sim,p,on?1:0,m/60);
                     int sum=0,slow=0;
                     foreach(int t in roads){int n=sim.Congestion(t,m);sum+=n;if(n>=60)slow++;}
                     var a=Riders("M9");var b=Riders("M10");
@@ -92,14 +145,23 @@ namespace Haven
                         var l=metro.Lines[i];
                         var table=passengers.lines[Passengers.M+i];
                         if(table==null)throw new System.InvalidOperationException("Missing service "+i);
-                        foreach(int load in table.load)if(load<0||load>table.seats)throw new System.InvalidOperationException("Train overflow "+i);
+                        for(int v=0;v<table.fleet;v++){
+                            int load=table.load[v];
+                            if(load<0||load>table.Capacity||table.standing[v]!=Mathf.Max(0,load-table.seats))
+                                throw new System.InvalidOperationException("Train overflow "+i);
+                        }
+                        if(table.leftBehind>l.Waiting||table.delay<0)
+                            throw new System.InvalidOperationException("Platform balance "+i);
                         if(l.Onboard!=ShuttleClock.Sum(table.load)||l.Waiting!=ShuttleClock.Sum(table.waiting))
                             throw new System.InvalidOperationException("Paris display mismatch "+i);
-                        audit.AppendLine($"{(on?1:0)},{m},{MetroNetwork.Name(i)},{i},{l.Onboard},{l.Waiting},{table.fleet*table.seats}");
+                        audit.AppendLine($"{(on?1:0)},{m},{MetroNetwork.Name(i)},{i},{l.Onboard},{l.Waiting},{table.fleet*table.Capacity},{table.fleet*table.seats},{ShuttleClock.Sum(table.standing)},{table.leftBehind},{Mathf.RoundToInt(60*table.delay)},{table.reboarded},{table.byTransit},{table.byRoad},{table.onFoot}");
                     }
-                    var row=System.FormattableString.Invariant($"{(on?1:0)},{m},{roads.Count},{(float)sum/roads.Count:F3},{slow},{sim.Congestion(closest,m)},{a.riding},{b.riding},{a.waiting},{b.waiting},{passengers.VisitorLoad}");
+                    int affected=0;
+                    foreach(var pickup in p.pickupTraffic)
+                        if(pickup.Value>0&&sim.Congestion(pickup.Key,m)<100)affected++;
+                    var row=System.FormattableString.Invariant($"{(on?1:0)},{m},{roads.Count},{(float)sum/roads.Count:F3},{slow},{sim.Congestion(closest,m)},{a.riding},{b.riding},{a.waiting},{b.waiting},{passengers.VisitorLoad},{p.RoadSwitches},{p.WalkSwitches},{affected}");
                     csv.AppendLine(row);
-                    if(m!=1080&&m!=start-15&&m!=start+60&&m!=match.end+15&&m!=1435)continue;
+                    if(m!=(replay==null?1080:840)&&m!=start-15&&m!=start+60&&m!=match.end+15&&m!=(replay==null?1435:1230))continue;
                     string tag="psg-"+(on?"match":"normal")+"-"+m;
                     Debug.Log("PSG sample "+row);
                     Open(Panel.None);hideUI=true;layer=Layer.Natural;RefreshMap();
@@ -132,11 +194,22 @@ namespace Haven
                     var service=passengers.lines[ride.network];
                     passengers.VisitOnboard(ride.network,ride.vehicle,tickets);
                     passengers.EntrySeats(ride.network,ride.vehicle,tickets,seats);
-                    if(seats.Count+tickets.Count!=service.load[ride.vehicle]||
+                    if(seats.Count+tickets.Count+service.standing[ride.vehicle]!=service.load[ride.vehicle]||
                         new System.Collections.Generic.HashSet<int>(seats).Count!=seats.Count)
                         throw new System.InvalidOperationException("Passenger seat balance");
-                    Debug.Log($"PSG coach {tag} M9 train {ride.vehicle} · {service.load[ride.vehicle]}/{service.seats} aboard");
+                    Debug.Log($"PSG coach {tag} M9 train {ride.vehicle} · {service.load[ride.vehicle]}/{service.Capacity} aboard · {service.standing[ride.vehicle]} standing");
                     cabin.CaptureParisCoach(System.IO.Path.Combine(folder,"live-"+tag+"-cabin.png"));
+                    parisCoach=null;
+                    yield return null;
+                    // Separate from the fixed-location sample, inspect a full
+                    // train to catch aisle rendering and capacity regressions.
+                    int busy=0;
+                    for(int v=1;v<service.fleet;v++)if(service.load[v]>service.load[busy])busy=v;
+                    ride.vehicle=busy;parisCoach=ride;
+                    yield return null;
+                    if(!cabinActive){Debug.LogError("PSG crowded camera unavailable");Application.Quit(1);yield break;}
+                    Debug.Log($"PSG busiest {tag} M9 train {busy} · {service.load[busy]}/{service.Capacity} aboard · {service.standing[busy]} standing");
+                    cabin.CaptureParisCoach(System.IO.Path.Combine(folder,"live-"+tag+"-aisle.png"));
                     parisCoach=null;
                     yield return null;
                     Open(Panel.None);hideUI=true;layer=Layer.Natural;RefreshMap();
@@ -144,6 +217,7 @@ namespace Haven
             }
             System.IO.File.WriteAllText(System.IO.Path.Combine(folder,"match.csv"),csv.ToString());
             System.IO.File.WriteAllText(System.IO.Path.Combine(folder,"lines.csv"),audit.ToString());
+            replay?.Save(folder);
             Debug.Log("PSG report finished");
             Application.Quit();
         }
@@ -197,6 +271,7 @@ namespace Haven
                 if(p.scenario==null)break;
                 UpdateParisEvents();
                 var w=p.scenario;
+                passengers.CheckCrowdClock();
                 LiveLook(w.Gateway(localTime*60),245,15,55);
                 yield return null;
                 int best=0,tile=-1;
@@ -235,7 +310,9 @@ namespace Haven
                 yield return Press(left+288,body+278);
                 Check(p.scenario==null,"clear control "+kind);
                 UpdateParisEvents();
-                Check(p.closed.Count==0&&p.Road(tile)==0&&sim.Congestion(tile,localTime*60)<pressure&&sim.QueueSeconds(tile,localTime*60)<seconds&&passengers.EventLines==0,"clear "+kind);
+                // Normal missed boardings can still generate pickups here.
+                p.pickupTraffic.TryGetValue(tile,out int ordinary);
+                Check(p.closed.Count==0&&p.Road(tile)==ordinary&&sim.Congestion(tile,localTime*60)<pressure&&sim.QueueSeconds(tile,localTime*60)<seconds&&passengers.EventLines==0,"clear "+kind);
                 Debug.Log($"Paris event clear {kind} · pressure {sim.Congestion(tile,localTime*60)} · {sim.QueueSeconds(tile,localTime*60):F2}s · {passengers.Unassigned} unassigned");
                 yield return null;
             }

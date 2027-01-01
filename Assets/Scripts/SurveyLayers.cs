@@ -36,6 +36,19 @@ namespace Haven
         struct LaneArrow { internal Vector4 origin,heading,color; }
         readonly List<LaneArrow> arrowData=new();
         GraphicsBuffer laneBuffer;
+        // Frames between fixed steps can show the same accepted poses.
+        // Compare the complete arrow data so camera and colour changes upload too.
+        LaneArrow[] uploadedArrows;
+        int uploadedCount;
+        bool SameArrows(){
+            if(uploadedCount!=arrowData.Count)return false;
+            for(int i=0;i<uploadedCount;i++){
+                var a=arrowData[i];
+                ref var b=ref uploadedArrows[i];
+                if(!a.origin.Equals(b.origin)||!a.heading.Equals(b.heading)||!a.color.Equals(b.color))return false;
+            }
+            return true;
+        }
         Material laneInk;
         Bounds arrowBounds;
         bool StreamLanes=>!CityRendering.Reference&&SystemInfo.graphicsShaderLevel>=45&&SystemInfo.supportsComputeShaders;
@@ -49,7 +62,13 @@ namespace Haven
                 laneBuffer=new GraphicsBuffer(GraphicsBuffer.Target.Structured,NextPowerOfTwo(arrowData.Count),48);
                 laneInk.SetBuffer("_Arrows",laneBuffer);
             }
-            laneBuffer.SetData(arrowData);
+            if(CityRendering.PriorEastFrame)laneBuffer.SetData(arrowData);
+            else if(!SameArrows()){
+                laneBuffer.SetData(arrowData);
+                if(uploadedArrows==null||uploadedArrows.Length<arrowData.Count)uploadedArrows=new LaneArrow[laneBuffer.count];
+                arrowData.CopyTo(uploadedArrows);
+                uploadedCount=arrowData.Count;
+            }
             var draw=new RenderParams(laneInk){camera=cam,worldBounds=arrowBounds,
                 shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
             Graphics.RenderPrimitives(draw,MeshTopology.Triangles,arrowData.Count*9);
@@ -80,6 +99,7 @@ namespace Haven
             ReleaseExposure();
             if(observationMesh)Destroy(observationMesh);
             laneBuffer?.Dispose();laneBuffer=null;
+            uploadedCount=0;
             if(laneInk)Destroy(laneInk);
             Shader.SetGlobalFloat("_FieldActive",0);
             Shader.SetGlobalFloat("_ColumnActive",0);

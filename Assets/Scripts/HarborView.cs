@@ -37,6 +37,20 @@ namespace Haven
         readonly Camera mirror;
         readonly RenderTexture reflections;
         readonly Light sun;
+        // Forward screen-space shadows can force a depth prepass even when
+        // the camera no longer requests one. Preserve the lighting setting
+        // when the map returns from the empty one-metre shadow range.
+        LightShadows? priorSunShadows;
+        internal void OverviewShadows(bool far){
+            if(far&&QualitySettings.shadowDistance<=1){
+                if(priorSunShadows.HasValue)return;
+                priorSunShadows=sun.shadows;
+                sun.shadows=LightShadows.None;
+            }else if(priorSunShadows.HasValue){
+                sun.shadows=priorSunShadows.Value;
+                priorSunShadows=null;
+            }
+        }
         readonly Camera cam;
         readonly List<Matrix4x4> turbines=new List<Matrix4x4>();
         Mesh blades;
@@ -63,6 +77,10 @@ namespace Haven
         {
             map=tiles; cam=camera;earth=EarthField.For(tiles);
             this.pilotOnly=pilotOnly;
+            if(!RealRegion.Active&&!CityRendering.PriorEastFrame){
+                material.EnableKeyword("HAVEN_GRID");
+                water.EnableKeyword("HAVEN_GRID");
+            }
             if(detailedSurfaces){
                 urbanSurfaces=new Material(material);
                 urbanSurfaces.EnableKeyword("URBAN_SURFACES");
@@ -337,12 +355,21 @@ namespace Haven
                 sig^=unchecked(t.garden*13579);
                 if(Catalog.Independent(t))sig^=0x1F13175;
                 if(!t.mapped&&Grid.Zoned(t.kind))sig^=Geo.Patina(t)*792491^(t.condition.closed>0?32177:0)^Min(5,t.distress/15)*27691^(t.condition.daysLeft>0||HomeWorks.Contains(i)?0x136852:0);
+                if(t.lotParent==0&&StreetCharacter.Local(t))
+                    sig^=t.constructionEra*130363^(int)StreetCharacter.Upkeep(t)*63473;
                 if(t.brand!=0)sig^=unchecked(t.brand*40503); // A new firm hangs a new sign.
                 if(Catalog.Landfill(t))sig^=(t.refuse*5/Catalog.Storage(t))*71513;
                 if(code==cached[i]&&sig==signatures[i])continue;
                 pending=true;signatures[i]=sig;
                 int x=i%N,z=i/N;
                 InvalidateBlock(x/Block+z/Block*Across,edit);
+                // An end gate belongs to both addresses, even across a chunk seam.
+                if(cached[i]>=0&&(Grid.Zoned(t.kind)||Grid.Zoned((Kind)(cached[i]/16)))){
+                    if(x%Block==0&&x>0)InvalidateBlock(BlockId(i-1),edit);
+                    if(x%Block==Block-1&&x<N-1)InvalidateBlock(BlockId(i+1),edit);
+                    if(z%Block==0&&z>0)InvalidateBlock(BlockId(i-N),edit);
+                    if(z%Block==Block-1&&z<N-1)InvalidateBlock(BlockId(i+N),edit);
+                }
                 if(t.kind==Kind.Road||cached[i]/16==(int)Kind.Road){
                     roads=true;
                     for(int j=Max(0,z-2);j<=Min(N-1,z+2);j+=1)
@@ -654,7 +681,8 @@ namespace Haven
                     g.yaw=LotFacing(index,t);
                     int start=g.Count;g.exteriorTop=0;
                     var model=VisibleDecks(index,t);
-                    if(index==paintedLot)model.style=previewStyle;
+                    if(index==paintedLot)model=model.Finished(previewStyle);
+                    else if(streetPaint!=null&&streetPaint.TryGetValue(index,out var sample))model=model.Finished(sample);
                     if(HomeWorks.Contains(index)&&!model.mapped)model.condition.daysLeft=1; // Scaffold.
                     g.openPit=CanOpenPit(index,model);
                     g.shift=null;g.machine=null;g.outlet=null;if(!DrawStudio(g,index))Architecture.Draw(g,model,StyleSeed(x,z),map);blockOutlets[cell]=g.outlet;

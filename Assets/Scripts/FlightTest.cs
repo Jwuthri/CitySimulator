@@ -427,7 +427,7 @@ namespace Haven
                 Array.Clear(l.entered,0,l.fleet);Array.Clear(l.exited,0,l.fleet);
                 l.boarded=fullScan?0:prior[i*Stride+bucket];
             }
-            // Eastbank audit: bypass both the activity index and cumulative
+            // Full audit bypasses both the activity index and cumulative
             // boarding counts, including tickets from delayed earlier runs.
             int end=fullScan?Count:offsets[bucket+1];
             for(int p=fullScan?0:offsets[bucket];p<end;p++){
@@ -452,6 +452,24 @@ namespace Haven
             for(int i=0;i<Services;i++){
                 var actual=lines[i];if(actual==null)continue;
                 var l=expected[i];
+                // Paris adds transfers, station demand and visitors after ticket
+                // dispatch. Compare tickets to the job's original ledger on
+                // those services. The replay also records all final counters,
+                // including these additional riders, for exact comparisons.
+                if(fullScan&&sim.mobility!=null){
+                    var info=dispatchLines[i];
+                    if(prior[i*Stride+bucket]+info.y!=l.boarded)
+                        throw new InvalidOperationException($"Ticket boardings differ on service {i} at {minute}");
+                    for(int j=0;j<l.waiting.Length;j++)
+                        if(waiting[services[i].first+j]!=l.waiting[j])
+                            throw new InvalidOperationException($"Ticket queue differs on service {i} at stop {j} at {minute}");
+                    for(int j=0;j<l.fleet;j++){
+                        var v=manifest[info.x+j];
+                        if(v.load!=l.load[j]||v.entered!=l.entered[j]||v.exited!=l.exited[j]||v.occupied!=l.occupied[j])
+                            throw new InvalidOperationException($"Ticket totals differ on service {i} vehicle {j} at {minute}");
+                    }
+                    continue;
+                }
                 if(actual.boarded!=l.boarded||!actual.waiting.AsSpan().SequenceEqual(l.waiting)||
                    !actual.entered.AsSpan().SequenceEqual(l.entered)||!actual.exited.AsSpan().SequenceEqual(l.exited)||
                    !actual.load.AsSpan().SequenceEqual(l.load)||!actual.occupied.AsSpan().SequenceEqual(l.occupied))

@@ -219,8 +219,12 @@ SubShader {
         bool steering=mode==-9;
         bool boarding=mode==-10;
         bool railing=mode==-11;
+        bool strap=mode==-12;
+        float grip=state.y;
+        float heightAtGrip=state.z;
+        if(strap)state.yz=0;
         float sit=boarding?saturate(state.z):1;
-        state.w=steering||boarding?-2:railing?-3:mode;
+        state.w=steering||boarding?-2:railing||strap?-3:mode;
         // Keep the stick rigid, folding the lower shaft into the handle
         // when the resident needs both hands to ride or drive.
         bool caneHand=_Cane>.5 && part.x==16;
@@ -402,6 +406,8 @@ SubShader {
             }
             if(railing&&weights.x>.001)
                 reachHand(v,weights*state.y,side,float3(side*.193,.923,.337));
+            if(strap&&side*grip>0&&weights.x>.001)
+                reachHand(v,weights,side,float3(side*.35,heightAtGrip,.248));
             if(gesture<0&&side<0)gesture=0;
             if(state.w==-2&&side>0)gesture=min(gesture,.68);
             UNITY_BRANCH if(weights.x>0 && abs(gesture)>.001){

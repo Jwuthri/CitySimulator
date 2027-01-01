@@ -28,6 +28,7 @@ namespace Haven
         readonly List<(float score,Chunk chunk)> wanted=new();
         sealed class Chunk
         {
+            internal StreetVision.Focus streetFocus;
             internal Vector2Int cell;
             internal int offset,length,lod,frame,version;
             internal Mesh mesh;
@@ -91,7 +92,7 @@ namespace Haven
         }
         Survey Prepare(Chunk c,int lod,int version,HashSet<int> hidden,List<MapFeature> existing){
             var features=existing??Read(c);
-            var geo=new Geo{low=lod!=1};
+            var geo=new Geo{low=lod!=1,streetFocus=lod==1?source.surveyedStreets?.focus:null};
             MappedArt.workerRegion=source;
             try{
                 foreach(var f in features){
@@ -113,6 +114,7 @@ namespace Haven
                     else MappedArt.Draw(geo,f,5);
                 }
                 if(lod==1)source.drainage?.Street(geo,c.cell);
+                if(lod==1)source.surveyedStreets?.DrawBoundaries(geo,c.cell);
             }finally{MappedArt.workerRegion=null;}
             return new Survey{features=features,geometry=geo,lod=lod,version=version};
         }
@@ -168,6 +170,7 @@ namespace Haven
                 if(data.version!=chunk.version)continue;
                 if(chunk.features==null)resident.Add(chunk);
                 chunk.features=data.features;chunk.lod=data.lod;
+                chunk.streetFocus=data.geometry.streetFocus;
                 if(chunk.mesh)Object.Destroy(chunk.mesh);
                 chunk.mesh=data.geometry.Count>0?data.geometry.Bake():null;
                 if(chunk.mesh)chunk.mesh.UploadMeshData(true);
@@ -183,7 +186,7 @@ namespace Haven
                 if(range>radius*512+120)continue;
                 c.frame=frame;
                 int lod=range<460&&distance<420?1:range<960&&distance<1150?2:3;
-                if(c.work==null&&c.lod!=lod)wanted.Add((range+(c.lod>0?450:0),c));
+                if(c.work==null&&(c.lod!=lod||lod==1&&StreetChanged(c)))wanted.Add((range+(c.lod>0?450:0),c));
             }
             wanted.Sort((a,b)=>a.score.CompareTo(b.score));
             foreach(var pair in wanted){
@@ -204,6 +207,12 @@ namespace Haven
                 if(chunk.mesh)Graphics.DrawMesh(chunk.mesh,Vector3.zero,Quaternion.identity,atlas,0,cam);
             }
             DrawSites(cam,city,center);
+        }
+        bool StreetChanged(Chunk c){
+            var position=source.surveyedStreets?.focus;
+            if(position==null||position==c.streetFocus)return false;
+            float x=c.cell.x*512+256,z=c.cell.y*512+256;
+            return position.Affects(x,z,256)||c.streetFocus?.Affects(x,z,256)==true;
         }
         public void Dispose(){
             foreach(var c in resident)if(c.mesh)Object.Destroy(c.mesh);

@@ -2,6 +2,8 @@
 
 Open [Calibration](http://127.0.0.1:8765/calibration) with [ParisTransit.command](ParisTransit.command) running. Choose **Held-out data** or **Training data**, then a metric. Selecting a counter opens the original readings, the model estimates and links to the corresponding directed street. The map remains the [original street experiment](TRAFFIC.md). The calibration page compares its assumptions with an independently saved fitted profile.
 
+See [Paris traffic accuracy](ACCURACY.md) for the follow-up with survey trips, service traffic and a second route assignment.
+
 ## What the current run found
 
 | Held-out measure | Original | Fitted | Evaluation sample |

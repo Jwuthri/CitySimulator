@@ -12,20 +12,35 @@ namespace Haven
         internal readonly float[] arrival,dwell;
         // Optional absolute bus times in run-major order. A run can start
         // before midnight and still serve later stops during the current day.
-        internal float[] runArrivals;
+        internal float[] runArrivals,extraDwell;
+        internal int[] standing,platform;
+        internal int leftBehind,reboarded,switched,byTransit,byRoad,onFoot;
+        internal float delay;
+        internal int Capacity=>standing==null?seats:seats+seats/54*Passengers.Aisle;
         internal int firstRun,runCount;
         internal int boarded;
         internal readonly ulong[] occupied;
         internal float Interval=>period/fleet;
-        internal int ScheduledRuns=>loop && runArrivals!=null && stops.Length!=0
-            ?Mathf.Clamp(runCount,0,runArrivals.Length/stops.Length):0;
+        internal int ScheduledRuns=>runArrivals!=null && arrival.Length!=0
+            ?Mathf.Clamp(runCount,0,runArrivals.Length/arrival.Length):0;
+        internal float Dwell(int run,int visit)=>dwell[visit]+(extraDwell==null?0:
+            extraDwell[Mathf.Clamp(run-firstRun,0,runCount-1)*arrival.Length+visit]);
+        internal int VehicleRun(int vehicle,float minute){
+            int run=RunAt(0,minute);
+            return run-(run+vehicle+fleet)%fleet;
+        }
+        internal int Visit(int run,float minute){
+            int j=0;
+            while(j+1<arrival.Length&&Arrival(run,j+1)<=minute)j++;
+            return j;
+        }
 
         internal float Arrival(int run,int stop)
         {
             int n=ScheduledRuns;
             if(n==0)return run*Interval+arrival[stop];
             int row=Mathf.Clamp(run-firstRun,0,n-1);
-            return runArrivals[row*stops.Length+stop];
+            return runArrivals[row*arrival.Length+stop];
         }
 
         internal int RunAt(int stop,float minute)
@@ -42,7 +57,7 @@ namespace Haven
             int lo=0,hi=n;
             while(lo<hi){
                 int mid=(lo+hi)>>1;
-                if(runArrivals[mid*stops.Length+stop]<=minute)lo=mid+1;
+                if(runArrivals[mid*arrival.Length+stop]<=minute)lo=mid+1;
                 else hi=mid;
             }
             return firstRun+Mathf.Max(0,lo-1);

@@ -14,7 +14,9 @@ namespace Haven
 
         BlockEnvelope PlantingShell(){
             if(DraftParcel==null||plantTool==PlantChoice.Auto&&!keepShell)return null;
-            var t=DesignTile;t.wings=draftWings;t.retainShell=keepShell||t.retainShell;
+            var t=DesignTile;t.wings=draftWings;
+            if(!Placing&&keepShell)t.shellSetback=t.ExistingSetback;
+            t.retainShell=keepShell||t.retainShell;
             return DraftParcel.Envelope(t);
         }
         bool OpenGarden(BlockEnvelope shell,int x,int z){
@@ -246,7 +248,7 @@ namespace Haven
         }
         void GardenTools(){
             float x=W-485,y=H-526;
-            if(!Placing){x=(W-369)*.5f-224;y=H-172;}
+            if(!Placing){x=(W-369)*.5f-224;y=H-192;}
             var access=DraftAccess();
             if(access!=null&&access.bays.Count>access.usable){
                 LotCard(R(x,y-39,454,39));
@@ -388,7 +390,9 @@ namespace Haven
         ParkingLot previewParking;
         ParkingLot DraftAccess(){
             if(PaintingSite)return null;
-            var t=DraftFacingTile();t.wings=draftWings;if(!Placing||paintingRow)t.retainShell=keepShell;
+            var t=DraftFacingTile();t.wings=draftWings;
+            if(!Placing)t.shellSetback=keepShell?t.ExistingSetback:(byte)0;
+            if(!Placing||paintingRow)t.retainShell=keepShell;
             int front=Placing?pendingParcel?.street??(t.kind==Kind.Homes?
                 HomeFronts.Street(tiles,selected,draft):sim.SiteFront(draft)):sim.Frontage(selected);
             var shape=DraftParcel;

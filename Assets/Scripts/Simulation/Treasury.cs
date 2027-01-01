@@ -158,6 +158,7 @@ namespace Haven
                 State.Debt+=EmergencyLoan;
                 State.Insolvent=State.Money<=0;
             }
+            NoteOpening(day,result);
             if(closing)CloseMonth(day,result,service);
         }
     }

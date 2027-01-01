@@ -278,11 +278,12 @@ namespace Haven
         public void Refresh() => Evaluate(false);
 
         // An appearance edit changes neither the census nor the household roster.
-        internal void Restyle(int id,BuildingStyle style){
+        internal void Restyle(int id,BuildingStyle style,bool? priorFront=null){
             if(dayQueued)throw new InvalidOperationException("Complete the active day before restyling");
-            var parcel=map[id];
-            parcel.style=style;map[id]=parcel;
-            Tiles[id].style=style;Past.Note(Tiles,id,State.Day);
+            var parcel=map[id].Finished(style);
+            if(priorFront.HasValue)parcel.keepFront=priorFront.Value;
+            map[id]=parcel;
+            Tiles[id].style=style;Tiles[id].keepFront=parcel.keepFront;Past.Note(Tiles,id,State.Day);
         }
         public void Step(){if(State.Insolvent)return;EndEventDay();BreakGround();Evaluate(true);}
 
@@ -508,7 +509,7 @@ namespace Haven
             if(mobility!=null){
                 mobility.Prepare(day);
                 for(int i=0;i<MetroHeadways.Length;i++)
-                    metroHeadways[i]=mobility.Headway(MetroNetwork.Name(i),MetroHeadways[i]);
+                    metroHeadways[i]=mobility.Headway(i,MetroNetwork.Name(i),MetroHeadways[i]);
             }
             long policy = (State.Filters ? 1 : 0) | (State.Outreach ? 2 : 0) | (State.TransitPass ? 4 : 0);
             var rates=State.Rates;

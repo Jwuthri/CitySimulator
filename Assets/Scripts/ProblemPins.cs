@@ -89,8 +89,18 @@ namespace Haven
             return visibleAlerts;
         }
 
+        System.Action returnFromClose;
+        CityState closeOwner;
         void ProblemPins()
         {
+            if(ComparingJobs||CrimeVisible)return;
+            if(returnFromClose!=null){
+                if(closeOwner!=wallet||panel!=Panel.Budget&&panel!=Panel.Inspect&&
+                    !(doorLot>=0&&panel==Panel.Projects&&watchLot==doorLot)){returnFromClose=null;closeOwner=null;}
+                else if(Button(R(20,88,196,34),"‹ Return to city close")){
+                    var back=returnFromClose;returnFromClose=null;closeOwner=null;back();return;
+                }
+            }
             if(remedyLot>=0&&panel==Panel.Inspect&&detail<0&&profile==ProfilePage.Summary){
                 ResponseOptions();return;
             }
@@ -201,6 +211,34 @@ namespace Haven
             }
             if(pin.members[index].issue!=BuildingIssue.Waste)GoToLot(lot,Max(96,view.heights[lot]*3));
         }
+        ProblemPin parkingReturn;
+        int parkingIndex;
+        bool ParkingRepair=>parkingReturn!=null&&Editing&&!Placing&&parkingReturn.members[parkingIndex].lot==selected;
+        string ParkingLock(int id){
+            var t=tiles[id];
+            if(!CanEdit(id)||t.district.historic||t.protectedSite||t.mapped)return "Protected building";
+            if(t.condition.daysLeft>0||t.build>0)return "Work in progress";
+            if(Architecture.Outdoor(t)||t.garden!=0||!Grid.Zoned(t.kind)&&!Catalog.ServiceSite(t.kind))
+                return "No editable yard";
+            return null;
+        }
+        void EditParking(ProblemPin group,int index){
+            var saved=new ProblemPin();saved.members.AddRange(group.members);
+            RememberCardCamera();parkingCamera=cardCamera;
+            OpenDesigner(true);
+            if(!Designing)return;
+            parkingReturn=saved;parkingIndex=index;openIssues=null;
+            siteTool=SiteUse.Parking;planView=true;FrameDesign();
+        }
+        (Vector3,Vector3,float,float,float,float,float,float) parkingCamera;
+        void DiscardRenovation(){
+            bool restore=ParkingRepair;
+            var group=parkingReturn;parkingReturn=null;
+            InspectLot(selected);
+            if(!restore)return;
+            openIssues=group;issueIndex=parkingIndex;profile=ProfilePage.Summary;problemsDirty=true;
+            cardCamera=parkingCamera;ResumeCardCamera();
+        }
         void IssueList(){
             const int page=5;
             var group=openIssues;
@@ -248,18 +286,28 @@ namespace Haven
                 BuildingIssue.Road=>0,BuildingIssue.Power or BuildingIssue.Both=>1,
                 BuildingIssue.Water=>2,BuildingIssue.School=>4,BuildingIssue.Clinic=>5,_=>-1
             };
-            if(link>=0){
+            if(current.issue==BuildingIssue.Jobs||current.issue==BuildingIssue.Staff){
+                bool homes=current.issue==BuildingIssue.Jobs;
+                if(PrimaryButton(R(x,y+70,351,35),homes?"Find work":"Find staff"))BeginJobs(current.lot,homes);
+            }else if(link>=0){
                 if(Button(R(x,y+70,351,35),"Check local "+LocalViews[link].ToLowerInvariant()+" access"))LocalView(link);
             }else if(current.issue>=BuildingIssue.Waste){
                 Kind kind=(Kind)((int)Kind.Waste+(current.issue-BuildingIssue.Waste));
                 if(Button(R(x,y+70,169,35),"Coverage map")){ShowCoverage(kind);return;}
                 if(PrimaryButton(R(x+177,y+70,174,35),"Compare fixes")){CompareResponse(selected,kind);return;}
             }else if(current.issue==BuildingIssue.Parking){
-                if(Button(R(x,y+70,351,35),"Choose public parking"))PickTool(12);
+                string reason=ParkingLock(current.lot);
+                if(reason!=null)Txt(R(x,y+70,171,35),reason,12,Gold);
+                else if(PrimaryButton(R(x,y+70,168,35),"Edit this lot")){
+                    EditParking(group,issueIndex);return;
+                }
+                if(Button(R(x+174,y+70,177,35),"Public parking"))PickTool(12);
             }else if(Button(R(x,y+70,351,35),"Open building facts"))profile=ProfilePage.Facts;
             if(count>1){
                 if(Button(R(x,y+114,170,32),"‹  Previous"))VisitIssue(group,(issueIndex+count-1)%count);
                 if(Button(R(x+181,y+114,170,32),"Next  ›"))VisitIssue(group,(issueIndex+1)%count);
+            }else if(current.issue!=BuildingIssue.Staff&&sim.Report(current.lot).Crew.Positions>0){
+                if(Button(R(x,y+114,351,32),"Find staff"))BeginJobs(current.lot,false);
             }else Txt(R(x,y+114,351,32),"One address in this group",12,Pearl,false,1);
         }
 
@@ -335,11 +383,11 @@ namespace Haven
                         "Add parking here or a public lot nearby.");
                 case BuildingIssue.Jobs:
                     return (amount == 1 ? "One adult here has no job." : $"{amount:N0} adults here have no job.",
-                        "Zone shops or industry on these streets.");
+                        "Compare openings, pay and travel time.");
                 case BuildingIssue.Staff:
                     return (lot < 0 ? $"Open positions across these sites   {amount:N0}" :
                         $"Open positions   {amount:N0} of {Catalog.JobCapacity(tiles[lot]):N0}",
-                        live && sim.Report(lot).ManualHiring ? "Hire staff or switch to automatic hiring." : "Connect more homes to this network.");
+                        live && sim.Report(lot).ManualHiring ? "Hire staff or switch to automatic hiring." : "Check local applicants and travel time.");
                 default: throw new System.ArgumentOutOfRangeException(nameof(issue));
             }
         }

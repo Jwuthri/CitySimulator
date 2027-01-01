@@ -15,7 +15,7 @@ namespace Haven
             float x=body.center.x,z=body.center.y,f=body.yMin,h=pitch*floors;
             int plan=Pick(6043,8);
             if(plan==0||plan==2||plan==3||plan==5){
-                GardenVilla(body,floors,pitch,apron,plan);
+                GardenVilla(t,body,floors,pitch,apron,plan);
                 return true;
             }
             int type=Pick(3201,5);
@@ -36,6 +36,7 @@ namespace Haven
             var feature=type==0||type==3?brick:type==1?boards:render;
             var rail=C(type==1?0x383c3b:0xe4dccb);
             var sash=C(type==3?0x37444a:0xe6dfcd);
+            if(StreetCharacter.Local(t))StreetCharacter.Finish(t,g.origin,ref baseWall,ref sash);
             var slate=FinishPaint(type==2?0x99553d:Pick(3205,4) switch{
                 0=>0x484c4e,1=>0x45484b,2=>0x554d46,_=>0x514e4c},(byte)(type==2?12:23));
             var zinc=C(0x424747);

@@ -75,6 +75,13 @@ namespace Haven
             list.Sort((a,b)=>a.day!=b.day?a.day.CompareTo(b.day):string.CompareOrdinal(a.title,b.title));
             return list;
         }
+        // Keep both endpoints of the monthly window. Older saves may have
+        // only a quarter nearby. Never label a shorter sample a full decade.
+        internal static int ComparisonStart(List<NeighborhoodPoint> h){
+            int first=h[^1].day-MonthlyFor;
+            for(int i=0;i<h.Count;i++)if(h[i].day>=first)return i;
+            return h.Count-1;
+        }
         // The close in force on a day, or false before the first one.
         internal static bool At(List<NeighborhoodPoint> h,int day,out NeighborhoodPoint point){
             point=default;bool any=false;
@@ -135,7 +142,7 @@ namespace Haven
             }
             var next=new List<NeighborhoodPoint>(State.Neighborhoods?.Length+64??64);
             foreach(var p in State.Neighborhoods??Array.Empty<NeighborhoodPoint>())
-                if(p.day<day&&(p.day>day-MonthlyFor||p.day%Quarter==0))next.Add(p);
+                if(p.day<day&&(p.day>=day-MonthlyFor||p.day%Quarter==0))next.Add(p);
             for(int z=0;z<now.Length;z++){
                 var p=now[z];
                 if(p.homes+p.buildings+p.households==0)continue;

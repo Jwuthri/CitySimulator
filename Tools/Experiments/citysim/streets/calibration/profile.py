@@ -36,7 +36,7 @@ def apply(path, model, w):
     area = path.with_name("areas.npy")
     cfg = json.loads(path.read_text())
     if (
-        cfg.get("version") != 1
+        cfg.get("version") not in (1, 2)
         or cfg["paths"] != model.meta
         or cfg["seed"] != SEED
         or cfg["areas_hash"] != digest(area)
@@ -59,6 +59,17 @@ def apply(path, model, w):
     ):
         raise ValueError("Invalid calibration parameters")
     d = model.d
+    if cfg["version"] == 2:
+        from .local import extend
+
+        file = path.with_name("balanced.npz" if cfg.get("balanced") else "journeys.npz")
+        if cfg.get("journeys_hash") != digest(file) or not all(
+            0 <= params.get(key, -1) <= 1 for key in ("diary", "service")
+        ):
+            raise ValueError("Invalid local journey profile")
+        extend(d, file, model.meta, len(model.roads.src))
+    elif "diary" in params or "service" in params:
+        raise ValueError("Local journeys require a version 2 profile")
     n = len(d.depart)
     bg, d.depart = background(d, params)
     d.row = np.r_[bg, d.row[n:]]

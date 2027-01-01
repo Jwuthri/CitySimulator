@@ -40,7 +40,9 @@ namespace Haven
             if(g.plants!=null){
                 int level=g.plants.Lod;
                 if(lod==Mid&&level==0)g.plants.Lod=1;
-                Plant(g,p,h,seed,street?PlantingSite.Avenue:PlantingSite.Garden);
+                var site=street?PlantingSite.Avenue:PlantingSite.Garden;
+                if(street&&GeometryRegion?.surveyedStreets!=null)site=PlantingSite.Pollard;
+                Plant(g,p,h,seed,site);
                 g.plants.Lod=level;
                 return;
             }

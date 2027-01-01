@@ -41,11 +41,65 @@ namespace Haven {
                     if(b.fees[k]==-1||(uint)id>=tiles.Length||tiles[id].kind!=b.Use(k))continue;
                     var t=tiles[id];if(t.build>0||t.people+t.jobs==0)continue;
                     if(t.kind==Kind.Homes)s.households+=sim.Property(id).Households;
-                    if(ParcelBook.For(tiles).sites.TryGetValue(id,out var site))s.occupiedMetres+=site.FrontMetres;
+                    s.occupiedMetres+=FrontageReading.At(tiles,b,k).metres;
                 }
                 if(HasStage(b))foreach(var d in b.deferred)s.optional+=Catalog.Price(d.plan);
             }
             return s;
+        }
+        int doorBlock,doorDay,doorOffset,doorLot=-1;
+        string doorEvent;
+        void ShowDoors(int number,int day){
+            doorBlock=number;doorDay=day;doorOffset=0;
+        }
+        void DoorChanges(float x,float y,BlockSale block){
+            int root=StreetRoot(block.number),count=0,delta=0,known=0,expected=0;
+            const int pageSize=6;
+            if(Button(R(x,y+72,98,30),"‹  Back")){doorDay=0;return;}
+            if(doorDay>30&&Button(R(x+114,y+72,43,30),"‹"))ShowDoors(block.number,doorDay-30);
+            Txt(R(x+160,y+72,166,30),"City day "+doorDay,15,White,true,1);
+            if(doorDay+30<=wallet.Day&&Button(R(x+334,y+72,43,30),"›"))ShowDoors(block.number,doorDay+30);
+            foreach(var row in wallet.rows){
+                if(StreetRoot(row.number)!=root||row.day>=doorDay)continue;
+                expected++;
+                if(!row.frontage.Known(doorDay))continue;
+                known++;
+                foreach(var e in row.frontage.events??Array.Empty<FrontageChange>()){
+                    if(e.day!=doorDay||(uint)e.title>=row.lots.Length)continue;
+                    delta+=e.Delta;
+                    int i=count++-doorOffset;
+                    if(i<0||i>=pageSize)continue;
+                    int id=row.lots[e.title];
+                    var a=e.before;var b=e.after;
+                    float top=y+139+i*41;
+                    bool visit=row.fees[e.title]!=-1&&(uint)id<tiles.Length&&tiles[id].kind==row.Use(e.title)
+                        &&(CardLot(id)||Catalog.ForSale(tiles[id]));
+                    string change=$"{a.people} → {b.people} residents   ·   {a.jobs} → {b.jobs} jobs";
+                    var rect=R(x,top,378,39);
+                    Fill(rect,visit?Soft:Recess,5);
+                    Txt(R(x+7,top,270,20),Location(id)+"  ·  "+e.Label,13,White,true);
+                    Txt(R(x+7,top+18,310,19),change,12,Pearl);
+                    Txt(R(x+276,top,94,38),$"{e.Delta:+0;-0;0} m"+(visit?"  ›":""),14,e.Delta<0?Rose:Mint,true,2);
+                    if(!visit||!Action(rect,"Inspect the current building"))continue;
+                    int day=doorDay,offset=doorOffset,number=block.number,title=blockTitle,detailDay=closeDetail;
+                    RememberCardCamera();var saved=cardCamera;
+                    closeOwner=wallet;
+                    returnFromClose=()=>{
+                        int at=Array.FindIndex(wallet.rows,v=>v.number==number);
+                        if(at<0)return;
+                        TitleHistory(at,title);accountTab=3;closeBlock=number;closeDetail=detailDay;
+                        ShowDoors(number,day);doorOffset=offset;cardCamera=saved;ResumeCardCamera();
+                    };
+                    doorLot=id;doorEvent=$"Day {day} · {e.Label}  {e.Delta:+0;-0;0} m"+(b.damage>0?$" · {b.damage}% damage":"");
+                    StreetCard(id);GoToLot(id);addressTab=3;
+                    if(Catalog.ForSale(tiles[id]))Notify(doorEvent+" · showing current listing");
+                    return;
+                }
+            }
+            Txt(R(x,y+106,378,29),known==0?"No saved observations for this month":
+                $"{count} changes   ·   {delta:+0;-0;0} m"+(known<expected?"   ·   partial history":""),15,Gold,true);
+            if(doorOffset>0&&Button(R(x,y+391,110,30),"‹ Previous"))doorOffset-=pageSize;
+            if(doorOffset+pageSize<count&&Button(R(x+265,y+391,110,30),"More ›"))doorOffset+=pageSize;
         }
         bool compareCloses;
         int closeDetail,closeBlock;
@@ -56,7 +110,7 @@ namespace Haven {
             }
             var (code,impact)=plan.orderRates.LargestChange(month.bill,month.service-plan.orderDebt);
             int title=-1;
-            string label=code==19?"Debt":code<10?BillNames[code]:TaxGroups[code-10];
+            string label=code==20?"City land levy":code==19?"Debt":code<10?BillNames[code]:TaxGroups[code-10];
             if(impact==0){title=plan.firstEmpty-1;label="Rates on plan";}
             else if(code>=10&&code<19)title=plan.firstContributor-1;
             var related=plan.firstSite;
@@ -68,18 +122,50 @@ namespace Haven {
                 Close();GoToLot(related.id);InspectLot(related.id);return;
             }
             Open(Panel.Budget);
-            if(code<10){showBill=true;billFocus=code;billRevision=-1;}
+            if(code<10||code==20){showBill=true;billFocus=code==20?-1:code;billRevision=-1;}
+        }
+        bool OpeningLink(float x,float y,float width,CityMonth month,bool stages){
+            var r=month.opening;
+            string cause=!r.known?"Service history unknown":r.cause switch{
+                1=>"Utility gap",2=>"Missed pickup",3=>"Growing pile",4=>"Emergency credit",
+                _=>r.recurring==0?"Break-even":r.recurring<0?"Recurring deficit":$"{r.streak} positive, served"
+            };
+            var rect=R(x,y,width,46);
+            Fill(rect,Selected,6);
+            string amount=r.known?" · "+Dollars(r.recurring)+" recurring":"";
+            Txt(R(x+6,y,width-9,22),"Day "+month.day+amount,13,White,true);
+            string when=r.cause>0?" · day "+r.firstDay:"";
+            Txt(R(x+6,y+22,width-9,22),cause+when+"  ›",13,r.streak>0?Mint:Gold,true);
+            if(!Action(rect,"Review the saved cause or open the budget"))return false;
+            var camera=(goal,goalAngle,goalTilt,goalDistance);
+            int number=closeBlock,title=blockTitle;
+            closeOwner=wallet;doorLot=-1;
+            returnFromClose=()=>{
+                int page=System.Array.FindIndex(wallet.rows??System.Array.Empty<BlockSale>(),s=>s.number==number);
+                if(stages&&page>=0){
+                    TitleHistory(page,title);accountTab=3;closeBlock=number;closeDetail=month.day;
+                }else{Open(Panel.Goals);reportTab=1;showJournal=false;}
+                (goal,goalAngle,goalTilt,goalDistance)=camera;
+            };
+            if(r.known&&r.cause is 1 or 2 or 3&&(uint)r.door<tiles.Length&&tiles[r.door].kind>=Kind.Homes){
+                InspectLot(r.door);GoToLot(r.door);Notify(cause+" on day "+r.firstDay+" · showing current service");
+            }else{
+                Open(Panel.Budget);
+                if(r.cause!=4){showBill=true;billFocus=-1;billRevision=-1;}
+            }
+            return true;
         }
         void CloseBreakdown(float x,float y,BlockSale row,CityMonth month){
             var end=month.settled;
             var prior=Array.Find(wallet.MonthlyAccounts,m=>m.day==month.day-30);
             var start=prior.settled;
             if(month.day==30&&!start.known)start=wallet.accountStart;
-            Txt(R(x,y+70,249,27),"City close · Day "+month.day,16,Gold,true);
-            if(Button(R(x+260,y+69,118,29),"‹  Stages")){closeDetail=0;return;}
+            if(OpeningLink(x,y+69,256,month,true))return;
+            if(Button(R(x+260,y+68,118,22),"‹  Stages")){closeDetail=0;return;}
+            if(Button(R(x+260,y+92,118,22),"Doors  ›")){ShowDoors(row.number,month.day);return;}
             int i=0;
             void Item(string title,long amount,bool key=false){
-                float top=y+94+i++*17;
+                float top=y+116+i++*15.5f;
                 Txt(R(x,top,244,20),title,13,key?White:Pearl,key);
                 Txt(R(x+245,top,133,20),Dollars(amount),14,amount<0?Rose:key?Mint:White,true,2);
             }
@@ -116,12 +202,13 @@ namespace Haven {
                     string key="operations";long delta=ops;
                     void Compare(string label,long amount){if(Math.Abs(amount)>Math.Abs(delta)){delta=amount;key=label;}}
                     Compare("housing",homes);Compare("land sales",sales);Compare("other flows",other);
-                    Txt(R(x,y+382,378,22),"Largest cash miss · "+key+"   "+Dollars(delta),13,Gold,true);
+                    Txt(R(x,y+383,378,22),"Largest cash miss · "+key+"   "+Dollars(delta),13,Gold,true);
                     FirstCloseLink(x,y+406,row,month);
                 }
             }else Txt(R(x,y+392,370,25),"No saved estimate for this close",14,Muted);
         }
         void StreetTotals(float x,float y,BlockSale r){
+            if(doorBlock==r.number&&doorDay>0){DoorChanges(x,y,r);return;}
             if(collectionPage==r.number&&r.collection.tracked){CollectionHistory(x,y,r);return;}
             if(closeDetail>0&&closeBlock==r.number&&wallet.MonthlyAccounts!=null){
                 var detail=Array.Find(wallet.MonthlyAccounts,m=>m.day==closeDetail);
@@ -136,7 +223,10 @@ namespace Haven {
                 Txt(R(x+187,y+76+i*18,191,21),value,15,Mint,true,2);
             }
             Pair(0,"Street age",$"{wallet.Day-s.first} days   ·   {s.count} stage{(s.count==1?"":"s")}");
-            Pair(1,"Occupied lots / frontage",$"{s.occupied} of {s.lots} · {s.occupiedMetres} m");
+            Pair(1,"Occupied frontage  ›",$"{s.occupied} of {s.lots} · {s.occupiedMetres} m");
+            if(wallet.Day>=30&&Action(R(x,y+94,378,18),"Monthly changes by address")){
+                ShowDoors(r.number,wallet.Day/30*30);return;
+            }
             Pair(2,"Families / people / staff",$"{s.households} / {s.residents} / {s.jobs}");
             Pair(3,"Paid frontage",s.front>0?Money(s.front):"Unlinked");
             Pair(4,"Lots and changes",Money(s.land));
@@ -145,8 +235,8 @@ namespace Haven {
             Pair(7,"Public sale receipts",Money(s.sales));
             Pair(8,"Net spending",Money(s.paid-s.sales));
             Pair(9,"Optional lots",Money(s.optional));
-            Pair(10,"Street tax / mo   ›",midnightPending?"…":Money(hereTax.Total));
-            if(!midnightPending&&Action(R(x,y+256,378,20),"See all nine tax groups")){revenuePage=r.number;return;}
+            Pair(10,"Street tax / mo   ›",midnightPending?"…":Money(hereTax.Total+hereLand));
+            if(!midnightPending&&Action(R(x,y+256,378,20),"Nine tax groups and the city land levy")){revenuePage=r.number;return;}
             var history=wallet.MonthlyAccounts;
             void CloseRow(int row,string day,string ops,string debt,string net,long? balance=null){
                 float top=y+300+row*21;

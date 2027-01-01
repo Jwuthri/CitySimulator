@@ -96,6 +96,7 @@ namespace Haven
             int lod=level==1?Close:level==2?Mid:level;
             map.atlas?.life?.DrawProps(g,chunk,lod);
             if(lod==Close)map.drainage?.Street(g,chunk);
+            if(lod==Close)map.surveyedStreets?.DrawBoundaries(g,chunk);
             var crowns=map.atlas?.crowns[chunk];
             if(crowns==null||lod>2)return;
             var site=planting??=new Planting();
@@ -103,9 +104,10 @@ namespace Haven
             foreach(var point in crowns){
                 Vector3 p=new(point.x,.08f,point.z);
                 if(map.unionSquare && InUnionSquare(p))continue;
-                if(map.atlas.life?.TreeClear(p)==false||map.atlas.life?.HasTree(p)==true||!site.Free(p)||site.InBuilding(p,map,chunk))continue;
+                if(map.atlas.life?.TreeClear(p)==false||map.atlas.life?.HasTree(p)==true||!site.Free(p))continue;
+                if(site.InBuilding(p,map,chunk,map.surveyedStreets!=null,out bool prune))continue;
                 uint seed=Geo.Hash((uint)((p.x+8)*8192+p.z+8));
-                Tree(g,p,point.y,seed,lod);
+                Tree(g,p,point.y,seed,lod,prune);
             }
         }
     }

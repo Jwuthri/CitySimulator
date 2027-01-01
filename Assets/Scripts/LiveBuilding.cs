@@ -14,9 +14,17 @@ namespace Haven
         Mesh temporaryMesh;
         GameObject temporaryObject;
         readonly Geo studyGeo=new Geo();
+        System.Collections.Generic.Dictionary<int,BuildingStyle> streetPaint;
+        internal void ShowFinishes(System.Collections.Generic.Dictionary<int,BuildingStyle> next){
+            if(streetPaint==next)return;
+            ClearDraft();
+            streetPaint=next;
+            foreach(int id in next.Keys)InvalidateBlock(BlockId(id));
+            lastMirror=-1;
+        }
         int paintedLot=-1;
         BuildingStyle previewStyle;
-        internal bool ShowingDraft=>temporaryLot>=0 || paintedLot>=0;
+        internal bool ShowingDraft=>temporaryLot>=0 || paintedLot>=0 || streetPaint!=null;
         // Discrete style changes reuse the district pass, including its glazing,
         // textured lawns and rooftop planting. No edited data enters the map.
         internal void ShowStyle(int id,BuildingStyle style){
@@ -34,6 +42,10 @@ namespace Haven
         GardenPlan draftGarden;
         internal void ClearDraft(){
             draftGarden=null;
+            if(streetPaint!=null){
+                foreach(int id in streetPaint.Keys)InvalidateBlock(BlockId(id));
+                streetPaint=null;lastMirror=-1;
+            }
             if(paintedLot>=0){
                 InvalidateBlock(BlockId(paintedLot));
                 paintedLot=-1;lastMirror=-1;

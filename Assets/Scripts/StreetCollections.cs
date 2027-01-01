@@ -8,7 +8,7 @@ namespace Haven {
     [Serializable] public struct StreetCollection {
         public bool tracked,yardRemoved;
         public long expectedOps;
-        public int promised,load,yard,hireCost,firstStaffDay,firstStaffCost,firstPayroll,priorStreet,priorMissed;
+        public int plannedHires,promised,load,yard,hireCost,firstStaffDay,firstStaffCost,firstPayroll,priorStreet,priorMissed;
         public CollectionReading opening,week,month;
     }
     public sealed partial class CitySim {
@@ -81,7 +81,7 @@ namespace Haven {
             Show(164,c.opening,"First demand");Show(193,c.week,"Day 7");Show(222,c.month,"Day 30");
             string cost=c.firstStaffDay>0?$"Day {c.firstStaffDay} · Pay {Money(c.firstPayroll)} · Upkeep {Money(c.firstStaffCost)}/mo":"First crew pending";
             Txt(R(x,y+255,378,24),c.yardRemoved?"Linked yard removed":c.yard>0?cost:"No linked yard",14,Pearl);
-            if(c.hireCost>0)Txt(R(x,y+278,378,21),$"Quoted with one hire   {Money(c.hireCost)}/mo",14,Muted);
+            if(c.hireCost>0)Txt(R(x,y+278,378,21),$"With {Math.Max(1,c.plannedHires)} added staff   {Money(c.hireCost)}/mo",14,Muted);
             if(c.priorStreet>0){
                 string Miss(CollectionReading v)=>v.day==0||v.priorMissed<0?"—":v.priorMissed.ToString();
                 Txt(R(x,y+298,378,21),$"Street {c.priorStreet} misses   {c.priorMissed} before  ›  {Miss(c.opening)}  ›  {Miss(c.week)}  ›  {Miss(c.month)}",13,Pearl);

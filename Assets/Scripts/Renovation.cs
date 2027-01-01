@@ -4,13 +4,40 @@ using static Haven.Grid;
 
 namespace Haven
 {
+    public sealed partial class CitySim {
+        internal bool HoldsHomes(int id,Tile plan){
+            if(plan.kind!=Kind.Homes)return true;
+            int slots=HousingJob.UnitSize(id,plan);
+            int units=(Catalog.Capacity(plan)+slots-1)/slots;
+            var q=Property(id);
+            for(int j=0;j<q.Households;j++){
+                var h=Account(q.Start+j);
+                if(!h.Homeless&&h.Unit+h.ExtraUnits>units)return false;
+            }
+            return true;
+        }
+    }
     public sealed partial class Mayor
     {
         Footprint draft;
         byte draftLayout,draftTurns;
-        bool improve,grow;
+        bool improve,grow,originalView;
+        Kind renovationUse;
+        static Tile RestorePlan(Tile live,Tile old){
+            live.wings=old.wings;live.turns=old.turns;live.layout=old.layout;
+            live.shellSetback=old.shellSetback;live.keepFront=old.keepFront;live.retainShell=old.retainShell;live.shellPlate=old.shellPlate;live.garageArea=old.garageArea;
+            live.level=old.level;live.quality=old.quality;
+            live.west=old.west;live.south=old.south;live.lotWidth=old.lotWidth;live.lotDepth=old.lotDepth;
+            return live;
+        }
+        string SpaceIssue(int id,Tile t){
+            if(t.kind==Kind.Homes&&t.people>Catalog.Capacity(t))return "Add space for "+t.people+" residents";
+            if(Catalog.FilledJobs(t)>Catalog.JobCapacity(t))return "Add space for "+Catalog.FilledJobs(t)+" workers";
+            if(!sim.HoldsHomes(id,t))return "Keep all occupied flats and extensions";
+            return null;
+        }
         bool Editing=>panel==Panel.Renovate && selected>=0;
-        bool CanEdit(int i)=>i>=0 && tiles[i].kind>=Kind.Homes && !Bay.Protected(i) && !view.fair.Has(i);
+        bool CanEdit(int i)=>i>=0 && tiles[i].kind>=Kind.Homes && !Bay.Protected(i) && view?.fair.Has(i)!=true;
 
         void OpenDesigner(bool paint){
             BeginRenovation();
@@ -43,10 +70,10 @@ namespace Haven
             if(tiles[selected].district.historic){Notify("Remove historic protection first");return;}
             if(tiles[selected].garden!=0){Notify("Use the park designer to edit this site");return;}
             if(!CanEdit(selected))return;
-            noticeEnd=0;
+            noticeEnd=0;parkingReturn=null;originalView=false;
             var t=tiles[selected];
             ExitDetail();panel=Panel.Renovate;
-            keepShell=t.retainShell;
+            renovationUse=t.kind;keepShell=t.retainShell;
             draft=Footprint.At(selected,t);
             draftLayout=t.layout;draftTurns=t.turns;draftWings=t.wings;
             designMode=false;dragPart=Grip.None;
@@ -84,6 +111,9 @@ namespace Haven
             var old=tiles[selected];
             var t=old;
             cost=0;
+            if(renovationUse!=Kind.Empty&&(old.kind!=renovationUse||old.district.historic||old.condition.daysLeft>0||!CanEdit(selected))){
+                error="Site changed · reopen the lot";return old;
+            }
             if(old.parcel.Active&&(site.Area!=1||site.Address!=selected||draftTurns!=0)){
                 error="Keep the lot boundary and street entrance";return old;
             }
@@ -93,6 +123,8 @@ namespace Haven
             t.layout=draftLayout;t.turns=draftTurns;t.wings=draftWings;
             t.mapped=false;
             if(!t.wings.Same(old.wings)&&old.parcel.Active){
+                t.shellSetback=keepShell?old.ExistingSetback:(byte)0;
+                t.keepFront=old.NaturalFront&&(keepShell||t.style.Key!=0);
                 t.retainShell=keepShell;
                 t=ParcelBook.For(tiles).sites[selected].Measure(t);
                 if(keepShell){
@@ -136,10 +168,12 @@ namespace Haven
                         t.SiteWidth(sideways?90:0),t.SiteDepth(sideways?90:0));
                 }
             }
-            if(t.kind==Kind.Homes && t.people>Catalog.Capacity(t))
-                error="Add space for "+old.people+" residents";
-            if(Catalog.FilledJobs(t)>Catalog.JobCapacity(t))
-                error="Add space for "+Catalog.FilledJobs(t)+" workers";
+            error??=SpaceIssue(selected,t);
+            if(error==null&&redesigned&&!PaintingSite&&(t.people>0||Catalog.FilledJobs(t)>0||ParkingRepair)){
+                int front=sim.Frontage(selected);
+                if(front<0||new ParkingLot(selected,t,front,view.LotFacing(selected,t),DraftParcel,entranceOnly:true).fromStreet==null)
+                    error="Keep a walk from street to entrance";
+            }
             if(old.mapped)cost+=basis;
             if(Catalog.Depot(t))error??=YardIssue(t,DraftParcel,true);
             if(redesigned&&t.district.Active&&error==null){
@@ -150,6 +184,7 @@ namespace Haven
             return t;
         }
         void ShowExpansion(){
+            if(Designing&&originalView&&!Placing){view.ClearDraft();return;}
             var site=Expansion();
             if(Placing){DisplayDesign();if(pendingParcel==null)Outline(site);return;}
             var plan=Proposal(site,out price,out problem);
@@ -166,8 +201,15 @@ namespace Haven
         void ApplyRenovation(){
             var plan=Proposal(draft,out int cost,out string error);
             if(error!=null || cost==0){Notify(error??"Choose a change first");return;}
+            bool parking=ParkingRepair;
+            var prior=traffic.Parking.AtDoor(selected);
             panel=Panel.Inspect;
-            ChargeSite(draft,selected,plan,cost);
+            ChargeSite(draft,selected,plan,cost,true);
+            if(parking){
+                parkingReturn=null;
+                parkingFollow=(wallet,selected,wallet.Day,prior.visits,prior.missed,plan.kind);
+                StreetCard(selected);addressTab=3;
+            }
             Notify("Building updated    ·    "+(plan.parcel.Active?plan.LandSize:draft.Dimensions+" tiles"));
         }
         void RenovationSheet(float x,float y){
@@ -180,7 +222,7 @@ namespace Haven
             Card(R(x,y,351,578));
             Icon(ToolIcon((int)t.kind),x+32,y+30,23,Palette((int)t.kind));
             Txt(R(x+54,y+11,241,36),old.mapped?"Redevelop lot":"Improve building",19,White,true);
-            if(Sym(R(x+299,y+10,38,38),24,"Cancel changes")){InspectLot(selected);return;}
+            if(Sym(R(x+299,y+10,38,38),24,"Cancel changes")){DiscardRenovation();return;}
             x+=20;y+=59;
             Fill(R(x,y,311,193),Soft,13);
             if(Event.current.type==EventType.Repaint){
@@ -229,7 +271,7 @@ namespace Haven
             y+=24;
             Txt(R(x,y,311,23),error??(old.mapped?"Replaces all mapped parts at this address.":cost>0?"Changes take effect immediately.":"Choose a layout, upgrade or expansion."),13,error!=null?Rose:old.mapped?Gold:Muted);
             y+=29;
-            if(Button(R(x,y,89,38),"Back")){InspectLot(selected);return;}
+            if(Button(R(x,y,89,38),"Back")){DiscardRenovation();return;}
             var apply=R(x+98,y,213,38);
             if(error==null && cost>0){
                 if(PrimaryButton(apply,(old.mapped?"Replace":"Apply")+"   ·   $"+cost.ToString("N0")))ApplyRenovation();

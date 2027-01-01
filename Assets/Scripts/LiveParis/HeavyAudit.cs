@@ -16,40 +16,86 @@ namespace Haven
         }
         int Crossings(Body body,List<int> under,string folder,StreamWriter log,out int failures){
             failures=0;
-            int crossed=0,noStart=0,noEnd=0,tooTight=0;
+            int crossed=0,access=0,seams=0,noStart=0,noEnd=0,tooTight=0;
             var route=new Course();
             var example=new Course();
             float best=float.MaxValue;
+            using var sites=new StreamWriter(Path.Combine(folder,body.bus?"bus-sites.csv":"truck-sites.csv"));
+            sites.WriteLine("vehicle,edge,x,z,dx,dz,half,base,level,status");
+            using var blocked=new StreamWriter(Path.Combine(folder,body.bus?"bus-reach.csv":"truck-reach.csv"));
+            blocked.WriteLine("edge,incoming,terminal,x,z,y,dx,dz,roads,possible,open");
+            var ends=new HashSet<(int edge,bool incoming)>();
             foreach(int e in under){
                 var q=Station(body,e);
+                var mid=map.Origin(e)+map.Dir(e)*(map.spans[e>>1].length*.5f);
+                string vehicle=body.bus?"coach":"truck";
+                void Site(string status)=>sites.WriteLine(FormattableString.Invariant($"{vehicle},{e},{mid.x:F2},{mid.z:F2},{map.Dir(e).x:F3},{map.Dir(e).z:F3},{map.spans[e>>1].half:F1},{map.spans[e>>1].y:F2},{q.p.y:F2},{status}"));
                 void Blocked(string reason){
+                    Site(reason);
                     var point=map.Origin(e)+map.Dir(e)*(map.spans[e>>1].length*.5f);
                     string kind=body.bus?"coach":"truck";
                     log.WriteLine(FormattableString.Invariant($"{kind},{e},-1,{point.x:F2},{point.z:F2},{reason}"));
                 }
-                if(q.f==default){tooTight++;Blocked("narrow");continue;}
-                var before=Daylight(body,e,true);var after=Daylight(body,e,false);
-                if(before==null){noStart++;Blocked("no approach");continue;}
-                if(after==null){noEnd++;Blocked("no exit");continue;}
-                before.RemoveAt(before.Count-1);before.AddRange(after);
-                Start(body,before[0],route);
-                for(int i=1;i<before.Count;i++)Link(body,before[i-1],before[i],route);
+
+                var nodes=new List<int>();
+                List<int> Approach(bool incoming){
+                    nodes.Clear();
+                    var chain=Daylight(body,e,incoming,nodes.Add);
+                    if(chain!=null)return chain;
+                    foreach(int u in nodes){
+                        var a=Station(body,u);
+                        int roads=0,possible=0,day=0;
+                        for(int k=map.first[incoming?u^1:u];k>=0;k=map.next[k]){
+                            int target=incoming?k^1:k;
+                            if(!BusEdge(target,-1)||(target>>1)==(u>>1))continue;
+                            roads++;
+                            var b=Station(body,target);
+                            if(b.f==default)continue;
+                            possible++;
+                            if(Open(body,b))day++;
+                        }
+                        if(!ends.Add((u,incoming)))continue;
+                        blocked.WriteLine(FormattableString.Invariant($"{e},{incoming},{u},{a.p.x:F2},{a.p.z:F2},{a.p.y:F2},{a.f.x:F2},{a.f.z:F2},{roads},{possible},{day}"));
+                    }
+                    return null;
+                }
+                var before=q.f==default?null:Approach(true);
+                var after=q.f==default?null:Approach(false);
+                if(before!=null&&after!=null){
+                    before.RemoveAt(before.Count-1);before.AddRange(after);
+                    if(!Follow(body,before,route)){failures++;Site("invalid");continue;}
+                }else if(CrossSection(body,e,route)){
+                    seams++;
+                }else if(!Access(body,before??after,before==null,route)&&!BayDrive(body,e,route)){
+                    if(q.f==default){
+                        tooTight++;Blocked("narrow");
+                        map.Sample(-1,e,-1,map.spans[e>>1].length*.5f,false,0,out var p,out var f);
+                        var test=new Pose(p-Right(f)*map.Offset(e,false,0),f);
+                        if(!Clear(body,test,test)&&obstacle!=null)
+                            Debug.Log($"Heavy obstacle {vehicle} {e} {test.p} type={obstacle.type} shell={obstacle.streetShell} y={obstacle.minHeight}-{obstacle.height} at={obstacle.pickBounds.center} size={obstacle.pickBounds.size}");
+                    }
+                    else if(before==null){noStart++;Blocked("no approach");}
+                    else{noEnd++;Blocked("no exit");}
+                    continue;
+                }
                 bool clear=true;
                 // Probe intermediate poses between the exact steering knots.
                 for(float m=0;m<=route.Length;m+=.65f){
                     var p=route.At(m);
                     if(!Clear(body,p,p)){clear=false;break;}
                 }
-                if(!clear){failures++;log.WriteLine($"crossing,{e},-1,0,0,replay");}
+                if(!Open(body,route.At(0))||!Open(body,route.At(route.Length)))clear=false;
+                if(!clear){Site("contact");failures++;log.WriteLine($"crossing,{e},-1,0,0,replay");}
                 else{
-                    crossed++;
+                    if(route.bay>0){access++;Site(route.reverseIn?"reverse in":"reverse out");continue;}
+                    crossed++;Site("through");
                     float score=Abs(route.Length-35)+(Covered(route.At(route.Length*.5f).p)?0:100)
                         +15*(1-Vector3.Dot(route.heading[0],route.heading[^1]));
                     if(score>=best)continue;
                     best=score;example=route;route=new Course();
                 }
             }
-            Debug.Log($"Heavy passages city={region.world} bus={body.bus} spans={under.Count} crossed={crossed} noEntry={noStart} noExit={noEnd} narrow={tooTight} contacts={failures}");
+            Debug.Log($"Heavy passages city={region.world} bus={body.bus} spans={under.Count} crossed={crossed} access={access} seams={seams} noEntry={noStart} noExit={noEnd} narrow={tooTight} contacts={failures}");
             Views(folder,body,example,true);
             return crossed;
         }
@@ -128,23 +174,37 @@ namespace Haven
             }
             if(timetable!=null){
                 int routes=0,segments=0,passages=0,breaks=0;
-                double coveredMetres=0,gapMetres=0;
+                double coveredMetres=0,gapMetres=0,totalRoad=0,drift=0;
+                int samples=0,remote=0;float worst=0;
+                using var trace=new StreamWriter(Path.Combine(folder,"coach-fit.csv"));
+                trace.WriteLine("line,from,to,road,furthest,average");
                 foreach(var p in timetable.busPaths){
                     bool entered=false;
                     if(p.bearing!=null){
                         gapMetres+=Max(0,p.length[0]-p.surveyStart)+Max(0,p.surveyEnd-p.length[^1]);
+                        float distance=0,off=0,largest=0;int count=0;
+                        for(int j=1;j<p.points.Length;j++)distance+=Distance(p.points[j-1],p.points[j]);
+                        for(float m=p.surveyStart;m<=p.surveyEnd;m+=45){
+                            int j=Array.BinarySearch(p.sourceLength,m);
+                            j=Clamp(j>=0?j:~j,1,p.sourceLength.Length-1);
+                            var at=Vector3.Lerp(p.sourcePoints[j-1],p.sourcePoints[j],InverseLerp(p.sourceLength[j-1],p.sourceLength[j],m));
+                            if(!InCity(at))continue;
+                            float error=Distance(at,p.Point(m));
+                            if(error>125)remote++;
+                            off+=error;count++;largest=Max(largest,error);
+                        }
+                        totalRoad+=distance;drift+=off;samples+=count;worst=Max(worst,largest);
+                        trace.WriteLine(FormattableString.Invariant($"{p.line.name},{p.surveyStart:F1},{p.surveyEnd:F1},{distance:F1},{largest:F1},{off/Max(1,count):F1}"));
                         bool ClosedEnd(int i)=>!Open(coach,new Pose(p.points[i],p.bearing[i]));
                         if(p.points.Length<2||ClosedEnd(0)||ClosedEnd(p.points.Length-1))errors++;
-                        if(p.breaksBefore!=null)foreach(int k in p.breaksBefore)
-                            if(ClosedEnd(k-1)||ClosedEnd(k))errors++;
+                        if(p.length[0]!=p.surveyStart||p.length[^1]!=p.surveyEnd)errors++;
                     }
                     for(int j=1;j<p.points.Length;j++){
                         var a=p.points[j-1];var b=p.points[j];
                         if(!InCity(a)&&!InCity(b))continue;
                         if(!entered){routes++;entered=true;}
-                        if(p.breaksBefore?.Contains(j)==true){
-                            breaks++;
-                            gapMetres+=p.length[j]-p.length[j-1];continue;
+                        if(!p.Outside(p.length[j-1])&&p.Outside((p.length[j-1]+p.length[j])*.5f)){
+                            errors++;breaks++;
                         }
                         coveredMetres+=p.length[j]-p.length[j-1];
                         segments++;
@@ -157,6 +217,7 @@ namespace Haven
                         }
                     }
                 }
+                Debug.Log($"Coach fit city={region.world} driven={totalRoad:F0} samples={samples} deviation={drift/Max(samples,1):F1} worst={worst:F0} remote={remote}");
                 Debug.Log($"Heavy timetable city={region.world} routes={routes} samples={segments} covered={passages} driven={coveredMetres:F0} breaks={breaks} missing={gapMetres:F0} hits={errors} ms={timer.ElapsedMilliseconds}");
             }
             if(timetable==null||misses>0||region.world is 5 or 6 or 7 or 8 or 11&&matchedPaths==0)errors++;
@@ -188,6 +249,28 @@ namespace Haven
                 errors+=bad;
                 Debug.Log($"Heavy drive city={region.world} vehicle={kind} links={links} turns={turns} covered={covered} rejected={rejected} noOnward={blocked} intervals={tests} hits={bad} ms={timer.ElapsedMilliseconds}");
                 Views(folder,body,corner,false);
+                string prior=Path.Combine(folder,"heavy_sites.csv");
+                if(File.Exists(prior))foreach(var line in File.ReadLines(prior)){
+                    var fields=line.Split(',');
+                    if(fields[0]!=region.world.ToString()||fields[1]!=kind)continue;
+                    // Grade adjustments can split a junction, renumbering
+                    // every subsequent edge. Match location AND travel axis.
+                    float Field(int k)=>float.Parse(fields[k],System.Globalization.CultureInfo.InvariantCulture);
+                    var where=new Vector3(Field(3),0,Field(4));
+                    var axis=new Vector3(Field(6),0,Field(7));
+                    int tile=TileAt(where),x=tile%Grid.N,z=tile/Grid.N,pick=-1;
+                    for(int v=Max(0,z-1);v<=Min(Grid.N-1,z+1);v++)
+                    for(int u=Max(0,x-1);u<=Min(Grid.N-1,x+1);u++)
+                    for(int k=map.streets[Grid.Index(u,v)];k>=0;k=map.spans[k].link){
+                        int e=k*2+(Vector3.Dot(axis,map.spans[k].dir)<0?1:0);
+                        if(!BusEdge(e,-1)||(axis-map.Dir(e)).sqrMagnitude>.00001f)continue;
+                        if(Distance(where,map.Origin(e)+map.Dir(e)*(.5f*map.spans[k].length))>=.05f)continue;
+                        if(pick>=0&&pick!=e)errors++;
+                        pick=e;
+                    }
+                    if(pick<0){errors++;Debug.LogError($"Lost passage {kind} {where} {axis}");}
+                    else if(!under.Contains(pick))under.Add(pick);
+                }
                 int drives=Crossings(body,under,folder,log,out int failures);
                 errors+=failures;
                 if(drives==0||turns==0)errors++;

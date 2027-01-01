@@ -111,6 +111,7 @@ namespace Haven
         }
         static void BeginDistrict(Geo g,int lod,PlantBatch batch){
             g.Clear();g.low=lod!=1;
+            g.streetFocus=lod==1?(MappedArt.workerRegion??Current)?.surveyedStreets?.focus:null;
             g.plants=lod==3?null:batch;
             if(g.plants==null)return;
             batch.Reset();batch.Lod=lod==1?0:2;
@@ -179,6 +180,7 @@ namespace Haven
             if(settled&&!initial&&high==lastHigh&&SceneDetail.value==settledDetail&&
                 distance==settledRange&&p.Equals(lastEye)&&focus.Equals(lastFocus))return;
             settled=false;
+            if(source.surveyedStreets!=null)MoveStreetSurvey(p);
             double budget=initial?double.PositiveInfinity:Time.realtimeSinceStartupAsDouble+.0017;
             float far=ViewRange(distance);
             bool moving=(p-lastEye).sqrMagnitude>.36f||(focus-lastFocus).sqrMagnitude>.36f;
@@ -220,7 +222,7 @@ namespace Haven
                     bool visible=SceneDetail.Level(1)>0||b2<Square(680);
                     if(greenery[i].gameObject.activeSelf!=visible)greenery[i].gameObject.SetActive(visible);
                 }
-                if(detail[i]==lod&&!dirty[i]){
+                if(detail[i]==lod&&!dirty[i]&&!streetRefresh[i]){
                     ConsiderPrediction(i,x,z,high,lod);
                     continue;
                 }
@@ -229,7 +231,7 @@ namespace Haven
                 if(job!=null&&(job.lod!=lod||initial||dirty[i]||syncOnly)){
                     CancelDistrict(i);job=null;
                 }
-                if(!dirty[i]&&previous[i]&&(previousDetail[i]==lod||detail[i]==0)){
+                if(!dirty[i]&&!streetRefresh[i]&&previous[i]&&(previousDetail[i]==lod||detail[i]==0)){
                     RestoreDistrict(i);
                     if(detail[i]==lod){CancelDistrict(i);continue;}
                 }
@@ -331,7 +333,7 @@ namespace Haven
                 if(detail[i]!=lod)districtRenderers[i].sharedMaterial=FinishFor(lod);
                 if(!shown[i])filters[i].gameObject.SetActive(true);
             }
-            if(dirty[i]){Release(ref meshes[i]);Release(ref leaves[i]);}
+            if(dirty[i]||streetRefresh[i]){Release(ref meshes[i]);Release(ref leaves[i]);streetRefresh[i]=false;}
             else Remember(i);
             Mesh plantsMesh=null;
             if(ready.plants!=null&&ready.plants.Triangles>0){

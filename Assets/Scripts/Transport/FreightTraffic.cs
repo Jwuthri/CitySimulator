@@ -191,7 +191,9 @@ namespace Haven
                 if(fresh!=null){
                     var position=fresh.trip.motion.pose.Position;
                     for(int b=0;b<bodyCount;b++)if((position-moving[b].driver.pose.Position).sqrMagnitude<36)fresh.shipment=-1;
-                    for(int b=0;b<Street.Count;b++)if(Street.Items[b].Kind==StreetKind.Bus &&
+                    if(!CityRendering.PriorClock){
+                        if(CoachNear(position,81))fresh.shipment=-1;
+                    }else for(int b=0;b<Street.Count;b++)if(Street.Items[b].Kind==StreetKind.Bus &&
                        (position-Street.Items[b].Position).sqrMagnitude<81)fresh.shipment=-1;
                 }
                 break;

@@ -24,6 +24,13 @@ namespace Haven
         internal static float TerraceOpening(float shutter,float rain,float snow)=>
             (1-SmoothStep(0,1,shutter))*(1-InverseLerp(.54f,.86f,rain))*(1-InverseLerp(.04f,.24f,snow));
 
+        // Called only for a verified generated envelope. Its computed wings
+        // are also marked Custom, so the ordinary grid check excludes it.
+        internal static bool LiveTerrace(in Tile t)=>t.parcel.Active&&!Viability.Protected(t)&&
+            Lot.StreetRenovation(t)&&(t.kind==Kind.Shops||Catalog.Mixed(t));
+        internal static bool Serving(in Tile t,in Operations firm,float time)=>
+            t.condition.closed==0&&firm.Crew.Hired>firm.Crew.Absent&&Shutter(t,firm,time)<.15f;
+
         void Furnish(int lot,in Tile t,BlockEnvelope shell,Quaternion rot){
             var centre=t.parcel.Center;
             float range=38+37*streetQuality;
@@ -33,10 +40,11 @@ namespace Haven
                 if((table-eye).sqrMagnitude<range*range&&
                    GeometryUtility.TestPlanesAABB(planes,new Bounds(table+Vector3.up*1.38f,Vector3.one*3))){
                     var firm=sim.Report(lot);
-                    float open=TerraceOpening(Shutter(t,firm,hour),Rain,Snow);
+                    float open=t.condition.closed!=0||firm.Crew.Hired<=firm.Crew.Absent?0:
+                        TerraceOpening(Shutter(t,firm,hour),Rain,Snow);
                     float minute=hour*60;
                     float since=minute-firm.firstShift*15,until=firm.lastShift*15-minute;
-                    if(firm.Home!=0&&since>=0&&until>0&&Min(since,until)<12&&Rain<.34f&&Snow<.04f){
+                    if(open>0&&firm.Home!=0&&since>=0&&until>0&&Min(since,until)<12&&Rain<.34f&&Snow<.04f){
                         // The first and last table runs use the same shift
                         // roster and walking clearance as normal service.
                         open=Min(open,SmoothStep(0,1,Clamp01(since/9)));
@@ -73,6 +81,19 @@ namespace Haven
                             var below=Vector3.up*.118f;
                             detail.Quad(edge,next,next-below,edge-below,fabric,fabric,hem,hem);
                             edge=next;
+                        }
+                    }
+                    if(open>.64f&&Serving(t,firm,hour)&&(table-eye).sqrMagnitude<42*42){
+                        // The menu and upholstered seats go out with service.
+                        // Keep the waiter aisle behind the table unobstructed.
+                        float x=shell.cafe.x<shell.doorX?-1.06f:1.06f;
+                        detail.Box(x,.55f,-.63f,.55f,.84f,.09f,C(0xac8051));
+                        detail.Box(x,.56f,-.685f,.48f,.72f,.025f,C(0x243934));
+                        for(int row=0;row<4;row++)
+                            detail.Box(x,.81f-row*.134f,-.701f,row==0?.32f:.21f,.026f,.015f,C(0xffebc4));
+                        for(int j=-1;j<=1;j+=2){
+                            detail.Box(x+.22f*j,.15f,-.63f,.06f,.21f,.15f,C(0x74543e));
+                            detail.Box(.89f*j,.534f,0,.43f,.044f,.46f,fabric);
                         }
                     }
                     if(open>.64f)for(int side=-1;side<=1;side+=2){

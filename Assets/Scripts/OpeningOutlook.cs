@@ -74,7 +74,7 @@ namespace Haven {
         int committedCount,afterCount,pAfter,wAfter;
         Permit[] afterPermit;
 
-        bool IncludesWorks=>works.active&&orderQuote.error==null&&orderQuote.price>0;
+        bool IncludesWorks=>works.active&&orderQuote.error==null&&(orderQuote.services.Count>0||orderQuote.road.Count>0);
         int QuoteStarts=>IncludesWorks?afterCount:likelyStarts;
         Permit QuotePermit(int i)=>IncludesWorks?afterPermit[i]:permitList[i];
         readonly Dictionary<int,CitySim.Round> drafts=new();

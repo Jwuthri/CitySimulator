@@ -68,6 +68,7 @@ namespace Haven
                 }
             }
             foreach(int key in links.Keys)rise[key]=5.15f*SmoothStep(0,1,rise[key]/114f);
+            Arcades(links);
         }
     }
 }

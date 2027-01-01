@@ -198,6 +198,10 @@ namespace Haven
         void News(float x,float y){
             if(Button(R(x+293,y-110,182,35),showJournal?"Back to headlines":$"Alert history   ·   {journal.Count}",showJournal))showJournal=!showJournal;
             if(showJournal){UpdateBulletin();Journal(x,y);return;}
+            if(responseNews==null&&wallet.MonthlyAccounts?.Length>0){
+                var m=wallet.MonthlyAccounts[^1];
+                if(OpeningLink(x+349,y+402,315,m,false))return;
+            }
             if(responseNews!=null&&newsAddress>=0&&Grid.Zoned(tiles[newsAddress].kind)){
                 var update=R(x+349,y+403,315,53);
                 Fill(update,Selected,7);

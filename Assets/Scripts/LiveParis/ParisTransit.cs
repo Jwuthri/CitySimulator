@@ -34,14 +34,7 @@ namespace Haven
             internal Vector3[] points,bearing,sourcePoints;
             internal float[] sourceLength;
             internal float surveyStart,surveyEnd;
-            internal HashSet<int> breaksBefore;
-            internal bool Outside(float m){
-                if(bearing==null)return false;
-                if(m<length[0]||m>length[^1])return true;
-                if(breaksBefore==null)return false;
-                int i=Array.BinarySearch(length,m);
-                return i<0&&breaksBefore.Contains(~i);
-            }
+            internal bool Outside(float m)=>bearing!=null&&(m<surveyStart||m>surveyEnd);
             internal Vector3 Heading(float m,float distance){
                 if(bearing==null)return Tangent(m,distance);
                 int j=Array.BinarySearch(length,m);
@@ -159,10 +152,11 @@ namespace Haven
         internal void FitBuses(HeavyRoads roads){
             if(roads==null||busPaths.Count==0)return;
             var time=System.Diagnostics.Stopwatch.StartNew();
+            var planner=roads.WithCoachGraph();
             int workers=Min(5,1+busPaths.Count/50);
             var groups=new HeavyRoads[workers];
             System.Threading.Tasks.Parallel.For(0,workers,i=>{
-                var search=groups[i]=roads.Fork();
+                var search=groups[i]=planner.Fork();
                 for(int j=i*busPaths.Count/workers;j<(i+1)*busPaths.Count/workers;j++){
                     var path=busPaths[j];
                     try{search.Match(path);}
@@ -177,9 +171,8 @@ namespace Haven
             foreach(var search in groups){
                 roads.busPaths+=search.busPaths;roads.matchedPaths+=search.matchedPaths;
                 roads.busLinks+=search.busLinks;roads.misses+=search.misses;
-                roads.detours+=search.detours;roads.worstMatch=Max(roads.worstMatch,search.worstMatch);
             }
-            Debug.Log($"Bus street fit paths={roads.busPaths} matched={roads.matchedPaths} links={roads.busLinks} misses={roads.misses} gaps={roads.detours} tail={roads.worstMatch:F0} ms={time.ElapsedMilliseconds}");
+            Debug.Log($"Bus street fit paths={roads.busPaths} matched={roads.matchedPaths} links={roads.busLinks} misses={roads.misses} ms={time.ElapsedMilliseconds}");
         }
         internal readonly Line[] lines;
         internal readonly List<Ride> active=new(6000);

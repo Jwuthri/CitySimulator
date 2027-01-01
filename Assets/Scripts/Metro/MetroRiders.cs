@@ -5,6 +5,15 @@ using static UnityEngine.Mathf;
 
 namespace Haven
 {
+    internal sealed partial class Passengers
+    {
+        internal MetroLanding CrowdPlatform(int network,int visit){
+            var t=lines[network];
+            int stop=PlatformIndex(t.stops.Length,visit);
+            return metro.Lines[network-M].track.Profile.landings[2*stop+(visit>=t.stops.Length-1?1:0)];
+        }
+    }
+
     public sealed partial class Transit
     {
         // Seated trips skip the expensive street route pool. For nearby
@@ -25,12 +34,44 @@ namespace Haven
                 var t=passengers.lines[n];
                 if(t==null)continue;
                 bool plan=Cutaway==n;
+                void Upright(Vector3 foot,Vector3 facing,int id){
+                    int style=id%8;
+                    if(riderCounts[style]>=512||facing.sqrMagnitude<.01f)return;
+                    var people=riders[style]??=new Matrix4x4[512];
+                    var motion=riderPose[style]??=new Vector4[512];
+                    motion[riderCounts[style]]=StreetModels.Resident(-1,id);
+                    people[riderCounts[style]++]=Matrix4x4.TRS(foot,Quaternion.LookRotation(facing),Vector3.one);
+                    VisibleRiders++;
+                }
+                if(t.platform!=null)for(int j=0;j<t.platform.Length;j++){
+                    if(t.platform[j]==0)continue;
+                    var p=passengers.CrowdPlatform(n,j);
+                    if((!plan&&!p.High)||(p.origin-eye).sqrMagnitude>125*125)continue;
+                    // Leave the tactile strip and stairwell clear. The panel
+                    // retains the full count when the visible platform fills.
+                    for(int q=0;q<Min(t.platform[j],88);q++){
+                        int id=Passengers.EntryLook(n,j,q);
+                        var foot=p.At(p.edge+.76f+q/44*.66f,MetroLanding.Floor,
+                            ((q*17)%44-21.5f)*.74f+(id%9-4)*.022f);
+                        Upright(foot,Vector3.Cross(p.forward,Vector3.up)+p.forward*((id%11-5)*.08f),id);
+                    }
+                }
                 for(int vehicle=0;vehicle<t.fleet;vehicle++){
                     if(t.load[vehicle]==0)continue;
                     var center=passengers.Pose(new Ticket{network=n,vehicle=vehicle,seat=t.seats/2},hour*60).center;
                     if((center-eye).sqrMagnitude>125*125||
                         !GeometryUtility.TestPlanesAABB(planes,new Bounds(center,Vector3.one*39)))continue;
                     passengers.VisitOnboard(n,vehicle,carTickets);
+                    if(t.standing!=null)for(int r=0;r<t.standing[vehicle];r++){
+                        int cars=t.seats/54,car=r%cars;
+                        var pose=passengers.Pose(new Ticket{network=n,vehicle=vehicle,seat=car*54+27},hour*60);
+                        if(!plan&&MetroProfile.Underground(n,pose.center.y))continue;
+                        var side=Vector3.Cross(Vector3.up,pose.forward);
+                        var middle=passengers.Pose(new Ticket{network=n,vehicle=vehicle,seat=car*54+26},hour*60);
+                        int slot=(r/cars*7+vehicle)%Passengers.Aisle;
+                        var foot=(pose.center+middle.center)*.5f+pose.forward*((slot-8.5f)*.52f);
+                        Upright(foot,(slot&2)==0?side:-side,Passengers.EntryLook(n,vehicle,162+r));
+                    }
                     passengers.EntrySeats(n,vehicle,carTickets,extraSeats);
                     foreach(int seat in extraSeats){
                         var pose=passengers.Pose(new Ticket{network=n,vehicle=vehicle,seat=seat},hour*60);

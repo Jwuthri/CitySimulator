@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Paris traffic accuracy · Tidehaven</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f2f6f6;
+      color: #132f42;
+      font:
+        14px/1.5 -apple-system,
+        BlinkMacSystemFont,
+        sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    main,
+    header div {
+      max-width: 1170px;
+      margin: auto;
+      padding: 20px 24px;
+    }
+    header {
+      background: #132f42;
+      color: white;
+      font-size: 16px;
+      font-weight: 600;
+    }
+    header b {
+      color: #86ead8;
+    }
+    h1 {
+      font-size: clamp(26px, 4vw, 36px);
+      letter-spacing: -1px;
+      margin: 4px 0;
+    }
+    h2 {
+      font-size: 18px;
+      margin: 0 0 12px;
+    }
+    p {
+      color: #486173;
+      margin: 5px 0 12px;
+    }
+    section,
+    article,
+    details,
+    dialog {
+      border: 1px solid #dbe5e7;
+      border-radius: 12px;
+      background: white;
+      padding: 18px;
+      color: inherit;
+    }
+    section,
+    details {
+      margin-top: 14px;
+    }
+    .cards,
+    .pair {
+      display: grid;
+      gap: 14px;
+      grid-template-columns: repeat(4, 1fr);
+    }
+    .pair {
+      grid-template-columns: 1fr 1fr;
+    }
+    article strong {
+      font-size: 30px;
+      display: block;
+      margin: 5px 0;
+    }
+    small {
+      color: #486173;
+      font-size: 13px;
+    }
+    .good,
+    a,
+    button {
+      color: #00725e;
+    }
+    .bad {
+      color: #ab421f;
+    }
+    button,
+    input,
+    select {
+      background: white;
+      color: inherit;
+      font: inherit;
+      border: 1px solid #c6d6d9;
+      border-radius: 7px;
+      padding: 7px 10px;
+    }
+    button,
+    summary,
+    select {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover {
+      background: #e6f8f5;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .scroll {
+      max-height: 480px;
+      overflow: auto;
+      margin-top: 10px;
+    }
+    table {
+      font-size: 13px;
+      text-align: right;
+      white-space: nowrap;
+      border-collapse: collapse;
+      width: 100%;
+    }
+    td,
+    th {
+      padding: 9px 10px;
+      border-bottom: 1px solid #e6edef;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      background: #edf3f4;
+    }
+    td:first-child,
+    th:first-child {
+      text-align: left;
+    }
+    td button {
+      color: #00725e;
+      padding: 1px 0;
+      border: 0;
+    }
+    tr:hover {
+      background: #f6f9fa;
+    }
+    dialog {
+      width: min(700px, 96vw);
+    }
+    dialog::backdrop {
+      background: #132f4290;
+    }
+    svg {
+      width: 100%;
+      display: block;
+    }
+    label {
+      font-size: 13px;
+    }
+    #controls {
+      justify-content: flex-start;
+    }
+    #controls input {
+      max-width: 100%;
+    }
+    @media (max-width: 820px) {
+      .cards {
+        grid-template-columns: 1fr 1fr;
+      }
+      .pair {
+        display: block;
+      }
+      main,
+      header div {
+        padding: 14px;
+      }
+      article,
+      section {
+        padding: 12px;
+      }
+      .cards {
+        gap: 8px;
+      }
+      #groups {
+        font-size: 12px;
+      }
+      #groups td,
+      #groups th {
+        padding: 8px 3px;
+      }
+      #groups td:first-child {
+        white-space: normal;
+      }
+      article {
+        display: flex;
+        flex-direction: column;
+        justify-content: end;
+      }
+      article strong {
+        margin-top: auto;
+      }
+      article strong {
+        font-size: 24px;
+      }
+    }
+  </style>
+  <header>
+    <div class="row">
+      <span><b>Tidehaven</b> &nbsp; / &nbsp; Transit lab</span
+      ><small style="color: #c8e2e4">Île-de-France &nbsp; · &nbsp; Morning replay</small>
+    </div>
+  </header>
+  <main>
+    <h1>Paris traffic accuracy</h1>
+    <p id="about"></p>
+    <div class="cards" id="cards"></div>
+    <div class="pair">
+      <section>
+        <h2>Paris traffic by hour</h2>
+        <p>Mean vehicles per Paris counter, local time</p>
+        <div id="chart"></div>
+        <p id="means"></p>
+      </section>
+      <section>
+        <h2>Where the errors changed</h2>
+        <p>Absolute count error divided by total observed traffic</p>
+        <div class="scroll"><table id="groups"></table></div>
+        <p id="gains"></p>
+        <p id="ranges"></p>
+      </section>
+    </div>
+    <section>
+      <div class="row">
+        <h2>Counter explorer</h2>
+        <button id="download">Export filtered readings ↓</button>
+      </div>
+      <div id="controls" class="row">
+        <input
+          type="search"
+          placeholder="Street or counter ID"
+          aria-label="Street or counter ID"
+          id="search"
+        />
+        <select id="filter" aria-label="Counter group">
+          <option value="city">Paris</option>
+          <option value="ring">Périphérique</option>
+          <option value="other">Other Paris streets</option>
+          <option value="outer">Suburbs</option>
+          <option value="silent">Zero in baseline · Paris</option>
+          <option value="remain">Zero in replay · Paris</option>
+          <option value="worse">Larger errors · Paris</option>
+        </select>
+        <select id="sort" aria-label="Sort by">
+          <option value="error">Largest remaining error</option>
+          <option value="gain">Most improved</option>
+          <option value="loss">Most worsened</option>
+          <option value="volume">Busiest</option>
+        </select>
+        <small id="found"></small>
+      </div>
+      <p>
+        Select a street to inspect the readings and road match. Paris shows hourly averages. Suburbs show
+        morning totals.
+      </p>
+      <div class="scroll"><table id="list"></table></div>
+    </section>
+    <details>
+      <summary>Demand assumptions and training results</summary>
+      <p id="method"></p>
+      <div class="scroll"><table id="trials"></table></div>
+      <p>
+        Ranges resample 2 km grid cells 10,000 times, keeping all observations in each cell together. These
+        ranges describe sensitivity to location, not uncertainty on new dates. Candidate shares are relative
+        to the commuter population. The score combines count errors, congestion probability error and
+        penalties for long trips and capacity changes. Lower scores are better. The rerouted trial changes
+        paths for half of the additional candidates. The selected row is marked ✓.
+      </p>
+      <p>
+        Paris Open Data permanent road detectors and DRIEAT directional counts · © OpenStreetMap
+        contributors, ODbL · INSEE census, grid and facilities · EMP travel survey. This replay uses the
+        regional research model. Street matches and service trips are estimates. A zero can result from
+        mapping, connectivity, demand or time of passage.
+      </p>
+    </details>
+  </main>
+  <dialog id="detail">
+    <div class="row">
+      <h2 id="title"></h2>
+      <button id="close">Close</button>
+    </div>
+    <p id="match"></p>
+    <a id="way" target="_blank" rel="noopener">Inspect OpenStreetMap way ↗</a>
+    <div class="scroll"><table id="history"></table></div>
+  </dialog>
+  <script type="application/json" id="data">
+    __PAYLOAD__
+  </script>
+  <script>
+    "use strict";
+    const $ = (id) => document.getElementById(id),
+      d = JSON.parse($("data").textContent),
+      num = (x) => Math.round(x).toLocaleString("en-US"),
+      pct = (x) => (x == null ? "—" : (x * 100).toFixed(1) + "%"),
+      signed = (x) => (x > 0 ? "+" : "") + num(x),
+      sum = (a, f) => a.reduce((n, x) => n + f(x), 0);
+    const esc = (x) => String(x).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    const table = (id, head, rows) =>
+      ($(id).innerHTML =
+        "<thead><tr>" +
+        head.map((h) => "<th>" + h + "</th>").join("") +
+        "</tr></thead><tbody>" +
+        rows.map((r) => "<tr>" + r.map((x) => "<td>" + x + "</td>").join("") + "</tr>").join("") +
+        "</tbody>");
+    const sites = d.sites.map((s, i) => {
+      const avg = (f) => sum(s.rows, f) / s.rows.length;
+      const error = (k) => avg((x) => Math.abs(x.observed - x[k]));
+      const city = s.department === "75",
+        ring = city && /^(PI|PE) /.test(s.label);
+      return {
+        ...s,
+        i,
+        city,
+        ring,
+        obs: avg((x) => x.observed),
+        base: avg((x) => x.baseline),
+        now: avg((x) => x.local),
+        error: error("local"),
+        gain: error("baseline") - error("local"),
+      };
+    });
+    const city = sites.filter((s) => s.city),
+      rows = city.flatMap((s) => s.rows);
+    $("about").textContent =
+      city.length +
+      " Paris counters · " +
+      num(rows.length) +
+      " sensor hours · " +
+      Array.from(new Set(rows.map((x) => x.day)))
+        .sort()
+        .join(" and ") +
+      ". The same reserved sites were reviewed previously. This is a retrospective comparison.";
+    function card(label, b, a, fmt) {
+      return (
+        "<article>" +
+        label +
+        "<strong class='" +
+        (a > b ? "bad" : a < b ? "good" : "") +
+        "'>" +
+        fmt(a) +
+        "</strong><small>Baseline " +
+        fmt(b) +
+        "</small></article>"
+      );
+    }
+    $("cards").innerHTML =
+      ["paris", "suburbs"]
+        .map((k) =>
+          card(
+            k === "paris" ? "Paris count error" : "Suburban count error",
+            d[k].baseline.wape,
+            d[k].local.wape,
+            pct,
+          ),
+        )
+        .join("") +
+      card("Zero-flow counters", d.baseline.silent, d.local.silent, num) +
+      card("Congestion Brier score", d.baseline.brier, d.local.brier, (x) => x.toFixed(5));
+    const hours = [6, 7, 8, 9, 10].map((h) => rows.filter((x) => x.start === h));
+    const lines = ["observed", "baseline", "local"].map((k) =>
+      hours.map((rs) => sum(rs, (x) => x[k]) / rs.length),
+    );
+    const max = Math.ceil(Math.max(...lines.flat()) / 200) * 200,
+      colors = ["#132f42", "#a65c33", "#008877"];
+    let svg =
+      '<svg viewBox="0 0 480 212" role="img" aria-label="Average Paris volumes for observed, baseline and local trips">';
+    for (let i = 0; i <= 4; i++) {
+      let y = 160 - 35 * i;
+      svg +=
+        '<path stroke="#dee9eb" d="M46 ' +
+        y +
+        'H460"/><text x="39" y="' +
+        (y + 4) +
+        '" text-anchor="end">' +
+        num((i * max) / 4) +
+        "</text>";
+    }
+    hours.forEach(
+      (rs, i) =>
+        (svg += '<text x="' + (60 + 95 * i) + '" y="181" text-anchor="middle">' + (6 + i) + ":00</text>"),
+    );
+    lines.forEach((a, j) => {
+      let pts = a.map((v, i) => [60 + i * 95, 160 - (140 * v) / max]);
+      svg +=
+        '<g fill="' +
+        colors[j] +
+        '"><polyline fill="none" stroke="' +
+        colors[j] +
+        '" stroke-width="3" points="' +
+        pts.join(" ") +
+        '"/>' +
+        pts
+          .map(
+            ([x, y], i) =>
+              '<circle cx="' + x + '" cy="' + y + '" r="4"><title>' + num(a[i]) + "</title></circle>",
+          )
+          .join("") +
+        '<text x="' +
+        (54 + j * 145) +
+        '" y="208">● ' +
+        ["Observed", "Baseline", "Replay"][j] +
+        "</text></g>";
+    });
+    $("chart").innerHTML = svg + "</svg>";
+    $("means").textContent =
+      "Average hourly count · " +
+      num(d.paris.local.observed) +
+      " observed, " +
+      num(d.paris.baseline.predicted) +
+      " baseline, " +
+      num(d.paris.local.predicted) +
+      " replay.";
+
+    const diff = (x) =>
+      '<span class="' +
+      (x > 0 ? "bad" : x < 0 ? "good" : "") +
+      '">' +
+      (x > 0 ? "+" : "") +
+      x.toFixed(1) +
+      "</span>";
+    table(
+      "groups",
+      ["Area", "Baseline", "Replay", "Δ points"],
+      [
+        ["Périphérique", (s) => s.ring],
+        ["Other Paris streets", (s) => s.city && !s.ring],
+        ["Suburbs", (s) => !s.city],
+      ].map(([label, f]) => {
+        let rs = sites.filter(f).flatMap((s) => s.rows),
+          error = (k) => sum(rs, (x) => Math.abs(x[k] - x.observed)) / sum(rs, (x) => x.observed),
+          b = error("baseline"),
+          a = error("local");
+        return [label, pct(b), pct(a), diff(100 * (a - b))];
+      }),
+    );
+    $("gains").textContent =
+      city.filter((s) => s.gain > 0).length +
+      " Paris counters improved, " +
+      city.filter((s) => s.gain < 0).length +
+      " worsened and " +
+      city.filter((s) => !s.gain).length +
+      " were unchanged. Lower is better for all four measures.";
+    $("ranges").textContent =
+      "Estimated reduction in error, in percentage points (95% range) · " +
+      Object.entries(d.intervals)
+        .filter(([, v]) => v)
+        .map(([k, v]) => k + " " + v.points.map((x) => x.toFixed(1)).join(" to "))
+        .join(" · ") +
+      ". Negative values indicate worsening.";
+    let filtered = [];
+    function render() {
+      const q = $("search").value.toLowerCase(),
+        key = $("sort").value;
+      filtered = sites.filter(
+        (s) =>
+          ({
+            city: s.city,
+            ring: s.ring,
+            other: s.city && !s.ring,
+            outer: !s.city,
+            silent: s.city && !s.base && s.obs,
+            remain: s.city && !s.now && s.obs,
+            worse: s.city && s.gain < 0,
+          })[$("filter").value] && (s.label + " " + s.street + " " + s.id).toLowerCase().includes(q),
+      );
+      const score = (s) => ({ error: s.error, gain: s.gain, loss: -s.gain, volume: s.obs })[key];
+      filtered.sort((a, b) => score(b) - score(a));
+      $("found").textContent = filtered.length + " counters";
+      table(
+        "list",
+        ["Street", "ID", "Observed", "Baseline", "Replay", "Mean abs. error", "Δ error"],
+        filtered.map((s) => [
+          '<button data-id="' + s.i + '">' + esc(s.label) + "</button>",
+          esc(s.id),
+          num(s.obs),
+          num(s.base),
+          num(s.now),
+          num(s.error),
+          diff(-s.gain),
+        ]),
+      );
+    }
+    $("controls").oninput = render;
+    render();
+    $("list").onclick = (e) => {
+      if (!e.target.dataset.id) return;
+      const s = sites[e.target.dataset.id];
+      $("title").textContent = s.label + " · " + s.id;
+      $("match").textContent =
+        (s.street || "Unnamed road") +
+        " · " +
+        s.gap +
+        " m match distance · " +
+        (s.connected ? "In" : "Outside") +
+        " main driving network · " +
+        num(s.routes) +
+        " original commuter groups cross this link over the full morning.";
+      $("way").href = "https://www.openstreetmap.org/way/" + s.way;
+      table(
+        "history",
+        ["Date / survey", "Time", "Observed", "Baseline", "Replay", "Bias"],
+        s.rows
+          .slice()
+          .sort((a, b) => String(a.day).localeCompare(String(b.day)) || a.start - b.start)
+          .map((x) => [
+            esc(x.day),
+            x.start + "–" + x.end,
+            num(x.observed),
+            num(x.baseline),
+            num(x.local),
+            signed(x.local - x.observed),
+          ]),
+      );
+      $("detail").showModal();
+    };
+    $("close").onclick = () => $("detail").close();
+    $("download").onclick = () => {
+      const csv = [
+        ["site", "edge", "day", "start", "end", "observed", "baseline", "replay"],
+        ...filtered.flatMap((s) =>
+          s.rows.map((x) => [s.id, s.edge, x.day, x.start, x.end, x.observed, x.baseline, x.local]),
+        ),
+      ]
+        .map((r) => r.join(","))
+        .join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+      a.download = "traffic-readings.csv";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    $("method").textContent =
+      "The baseline adds copies of commuter routes. The replay can also draw from " +
+      num(d.pool[1]) +
+      " simulated weekday routes and " +
+      num(d.pool[2]) +
+      " synthetic service routes between mapped facilities. Training uses separate roads and earlier dates in Paris. The same simulated morning is compared with both dates. Zero-flow counters recorded vehicles but the simulation predicted none in any tested hour. The Brier score measures the mean squared error of congestion probabilities.";
+    table(
+      "trials",
+      ["Trial", "Copies", "Diary", "Service", "Paris", "Suburbs", "95th percentile", "Score"],
+      d.trials.map((t, i) => [
+        i + (t.balanced ? " · rerouted" : "") + (d.best === i ? " ✓" : ""),
+        pct(t.params.extra),
+        pct(t.params.diary || 0),
+        pct(t.params.service || 0),
+        pct(t.city),
+        pct(t.suburbs),
+        t.p95.toFixed(1) + " min",
+        t.score.toFixed(4),
+      ]),
+    );
+  </script>
+</html>

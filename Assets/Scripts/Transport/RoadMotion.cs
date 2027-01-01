@@ -114,6 +114,14 @@ namespace Haven
             StartWithStops(a,d);
         }
 
+        // The checked haul was extended or diverted between junctions.
+        // Stop indices into the previous polyline no longer identify a signal.
+        internal void RefreshHaul(JunctionNetwork junctions,List<Vector3> path,List<float> meters){
+            junctions.Collect(path,meters,stops);
+            next=0;retreat=stoppedAt=committed=request=-1;
+            while(next<stops.Count&&stops[next].distance<progress+Nose(pose)-.04f)next++;
+        }
+
         internal void StartWithStops(StreetActor a,float d){
             springRate=default;
             checkedVersion=-1;entering=live=true;progress=d;speed=a.Speed;wait=response=0;pose=a;blocker=0;ResetLane();request=-1;

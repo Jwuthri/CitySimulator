@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paris street façades · Tidehaven</title>
+<style>
+:root{color-scheme:light;--ink:#172e2b;--muted:#52665f;--paper:#f4f2ec;--card:#fffefa;--line:#d1d9d1;--green:#155a4d;--measured:#187461;--inferred:#c49a5c;--empty:#dce1db}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.48 system-ui,-apple-system,sans-serif}
+button,select,a{font:inherit}button,select{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:8px 13px}button{cursor:pointer}button:hover,select:hover{border-color:var(--green)}button:disabled{opacity:.4;cursor:default}button[aria-pressed=true]{background:var(--green);color:white;border-color:var(--green)}:focus-visible{outline:3px solid #b77d36;outline-offset:3px}a{color:var(--green);text-underline-offset:3px}
+.wrap{max-width:1800px;margin:auto;padding:26px clamp(14px,3vw,50px) 30px}.top,.toolbar,.group,.meta,.legend,.maplayout{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.top,.toolbar{justify-content:space-between}.eyebrow{color:var(--green);font-weight:750;font-size:11px;letter-spacing:2px;text-transform:uppercase}h1{font:normal clamp(32px,4vw,57px)/1.08 Georgia,serif;letter-spacing:-1.7px;margin:4px 0 9px}h2{font:normal clamp(24px,2.5vw,36px)/1.15 Georgia,serif;margin:0}p{margin:7px 0;color:var(--muted)}.toolbar{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:12px 0;margin:16px 0}.group{gap:5px}.group label{font-size:13px;color:var(--muted);font-weight:650;margin-right:4px}
+#frames{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:start;margin:14px 0}.card{border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden;min-width:0}.card h3{display:flex;align-items:center;justify-content:space-between;gap:4px;background:#283d3b;color:white;margin:0;padding:8px 12px;min-height:36px;font-size:15px;font-weight:640}.card:nth-child(2) h3{background:#52605e}.card:nth-child(3) h3{background:var(--green)}.card h3 a{color:white;font-size:12px;font-weight:500;white-space:nowrap}
+.viewport{position:relative;aspect-ratio:3/2;overflow:hidden;background:#263330;touch-action:none;user-select:none;cursor:grab}.viewport.dragging{cursor:grabbing}.viewport img{display:block;width:100%;height:100%;object-fit:contain;transform-origin:center;pointer-events:none;will-change:transform}.caption{padding:9px 12px;font-size:13px;color:var(--muted)}.badge{display:inline-block;padding:3px 8px;border-radius:20px;background:#e1ebe3;color:#245746;font-size:12px;font-weight:650}.warning{background:#f8e5c7;color:#744512}.meta{justify-content:space-between;align-items:flex-start}.meta section{flex:1 1 260px}.details{font-size:13px;color:var(--muted);overflow-wrap:anywhere}details{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;font-weight:650;color:var(--green)}
+#coverage{margin-top:18px;border:1px solid var(--line);border-radius:14px;background:var(--card);padding:clamp(12px,2vw,25px)}.maplayout{align-items:flex-start;flex-wrap:nowrap;gap:20px}.mapbox{flex:1 1 65%;min-width:0}.mapbox svg{width:100%;height:auto;display:block;max-height:650px}.mapinfo{flex:1 1 280px;min-width:210px}.district{stroke:#fffefa;stroke-width:1.6;cursor:pointer;vector-effect:non-scaling-stroke}.district:hover,.district:focus{stroke:var(--ink);stroke-width:2.5}.district.selected{stroke:#112e29;stroke-width:3}.mapnum{font:600 12px system-ui;fill:#18332e;paint-order:stroke;stroke:#fffefa;stroke-width:3;stroke-linejoin:round;pointer-events:none}.legend{font-size:13px;color:var(--muted)}.swatch{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:middle;margin-right:4px}.stats{display:grid;grid-template-columns:1fr auto;gap:5px 12px;margin:12px 0}.stats dt{color:var(--muted)}.stats dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}.empty{padding:20px;border:1px dashed var(--line);border-radius:10px;color:var(--muted);background:var(--card)}footer{font-size:13px;color:var(--muted);border-top:1px solid var(--line);margin-top:20px;padding-top:14px}
+[hidden]{display:none!important}
+body.paper{background:white}.paper .wrap{padding:0;max-width:none}.paper .top,.paper .toolbar,.paper .meta,.paper #coverage,.paper footer,.paper .caption,.paper .card h3 a,.paper #empty{display:none}.paper #frames{margin:0;gap:4px;align-items:start}.paper .card{border:0;border-radius:0}.paper .card h3{height:32px;min-height:32px;padding:0 12px;font-size:17px}
+@media(max-width:760px){#frames{grid-template-columns:1fr}.maplayout{flex-wrap:wrap}.mapbox,.mapinfo{flex-basis:100%}.wrap{padding-top:15px}.toolbar{align-items:flex-start}.toolbar>.group{width:100%}.paper #frames{grid-template-columns:repeat(3,minmax(0,1fr))}.paper .card h3{font-size:12px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+<div><div class="eyebrow">Tidehaven · Paris street survey</div><h1>Paris façades</h1><p>Compare the same camera position across the photograph and game renders.</p></div>
+<div class="group"><button id="showGallery" aria-pressed="true">Comparisons</button><button id="showMap" aria-pressed="false">Coverage map</button><a id="growth" href="growth/compare.html" hidden>New coverage ↗</a><a id="more" hidden></a><a id="finder" href="finder.html" hidden>Find a building ↗</a></div>
+</header>
+<section id="gallery" aria-label="Façade comparisons">
+<nav class="toolbar" aria-label="Comparison controls">
+<div class="group"><label for="district">Arrondissement</label><button id="prev" aria-label="Previous arrondissement">←</button><select id="district"></select><button id="next" aria-label="Next arrondissement">→</button></div>
+<div class="group" id="angles"><label>View</label><button data-angle="front" aria-pressed="false">Façade</button><button data-angle="street" aria-pressed="true">Street</button></div>
+<div class="group" id="versions"><label for="baseline">Middle view</label><select id="baseline"><option value="before">Original game</option><option value="first">First survey</option></select></div>
+<div class="group"><label>Zoom</label><button id="minus" aria-label="Zoom out">−</button><button id="reset" title="Reset zoom and pan">100%</button><button id="plus" aria-label="Zoom in">+</button></div>
+</nav>
+<div class="meta"><section><h2 id="streetTitle">Street comparison</h2><p id="location"></p></section><span class="badge" id="status"></span></div>
+<main id="frames" aria-label="Synchronized image comparison"></main>
+<div id="empty" class="empty" hidden>No comparison images are available for this view. Choose another arrondissement or view.</div>
+<p id="hint">Drag to pan all three views. Camera checks cover the replay position and lens only. Photo alignment, building details and shop signs can differ.</p>
+<details id="sourceDetails"><summary>Photo attribution and camera</summary><div id="source" class="details"></div></details>
+</section>
+<section id="coverage" hidden aria-label="Paris coverage map">
+<div class="eyebrow">Geographic coverage</div><h2>Survey coverage by arrondissement</h2>
+<p>Counts refer to street-facing walls. Select a district to inspect its coverage and open an available comparison.</p>
+<div class="maplayout">
+<div class="mapbox"><svg id="map" viewBox="0 0 720 520" role="group" aria-label="Paris arrondissement coverage"></svg>
+<div class="legend"><span><i class="swatch" style="background:var(--measured)"></i>Photo-based</span><span><i class="swatch" style="background:#5484a6"></i>Lower floors</span><span><i class="swatch" style="background:var(--inferred)"></i>Inferred</span><span><i class="swatch" style="background:var(--empty)"></i>Existing</span></div>
+</div>
+<div class="mapinfo"><label for="mapDistrict">Arrondissement</label> <select id="mapDistrict"></select><h2 id="mapTitle" style="margin-top:14px"></h2><p id="mapName"></p><dl id="mapStats" class="stats"></dl><button id="openDistrict">Open comparison</button><p id="mapNote"></p></div>
+</div>
+</section>
+<footer>Map boundaries from Paris Data. Building and street geometry © OpenStreetMap contributors, via OpenFreeMap. Photo sources carry their individual attribution and licence in the comparison details. City models include procedural interpretation of photographic measurements.</footer>
+</div>
+<script id="parisData" type="application/json">__PARIS_DATA__</script>
+<script>
+"use strict";
+const data=JSON.parse(document.getElementById("parisData").textContent);
+const $=id=>document.getElementById(id);
+const ns="http://www.w3.org/2000/svg";
+$("finder").hidden=!data.finder;
+$("growth").hidden=!data.newViews;
+if(data.growth){
+ document.title="New Paris coverage · Tidehaven";
+ document.querySelector("h1").textContent="Newly photographed façades";
+ document.querySelector(".top p").textContent="Compare an earlier inferred façade with the updated game from the same camera. The sample favors clear views in each district.";
+}
+if(data.more){$("more").hidden=false;$("more").textContent=data.retail||data.growth?"Main views ↗":"Shop views ↗";}
+if(data.retail){
+ document.title="Paris storefronts · Tidehaven";
+ document.querySelector("h1").textContent="Paris storefronts";
+ document.querySelector(".top p").textContent="A second set of cameras, one per district. These examples were selected automatically from streets with a legible sign.";
+}
+const fmt=n=>Number.isFinite(Number(n))&&n!==null&&n!==undefined?Number(n).toLocaleString("en-US"):"—";
+const getStats=n=>data.stats[String(n)]||{};
+const label=n=>n===1?"1st arrondissement":n===2?"2nd arrondissement":n===3?"3rd arrondissement":n+"th arrondissement";
+const byDistrict=new Map(data.districts.map(d=>[d.arr,d]));
+const available=[...new Set(data.frames.map(f=>f.arr))].sort((a,b)=>a-b);
+let current=available[0]||1,angle=data.retail?"front":"street",zoom=1,panX=0,panY=0,drag=null;
+const query=new URLSearchParams(location.search);
+const paper=query.has("paper");
+$("baseline").value=query.has("first")?"first":"before";
+$("baseline").onchange=()=>showFrame();
+$("versions").hidden=!data.frames.some(f=>f.previous);
+if(paper)document.body.classList.add("paper");
+const requested=data.frames.find(f=>f.key===query.get("view"));
+if(requested){current=requested.arr;angle=requested.key.endsWith("-front")?"front":"street";}
+function elem(tag,txt,cls){const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e;}
+function safeLink(text,url){
+ const a=elem("a",text);
+ try{const u=new URL(url,location.href);if(["http:","https:","file:"].includes(u.protocol)){a.href=u.href;a.target="_blank";a.rel="noopener";}}catch(_){}
+ return a;
+}
+function options(el,nums){for(const n of nums){const o=elem("option",label(n));o.value=n;el.append(o);}}
+options($("district"),available);
+options($("mapDistrict"),data.districts.map(d=>d.arr));
+function frame(){return data.frames.find(f=>f.arr===current&&f.key.endsWith("-"+angle));}
+function setZoom(z=zoom){
+ zoom=Math.max(1,Math.min(5,z));
+ const limit=(zoom-1)/2;
+ panX=Math.max(-limit,Math.min(limit,panX));panY=Math.max(-limit,Math.min(limit,panY));
+ document.querySelectorAll(".viewport img").forEach(im=>im.style.transform="translate("+panX*100+"%,"+panY*100+"%) scale("+zoom+")");
+ $("reset").textContent=Math.round(zoom*100)+"%";
+ $("minus").disabled=zoom<=1;$("plus").disabled=zoom>=5;
+}
+function reset(){panX=panY=0;setZoom(1);}
+function bindViewport(v){
+ v.addEventListener("pointerdown",e=>{if(e.button!==0||zoom===1)return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,px:panX,py:panY};v.setPointerCapture(e.pointerId);v.classList.add("dragging");});
+ v.addEventListener("pointermove",e=>{if(!drag||drag.id!==e.pointerId)return;const b=v.getBoundingClientRect();panX=drag.px+(e.clientX-drag.x)/b.width;panY=drag.py+(e.clientY-drag.y)/b.height;setZoom();});
+ function stop(){drag=null;v.classList.remove("dragging");}
+ v.addEventListener("pointerup",stop);v.addEventListener("pointercancel",stop);v.addEventListener("lostpointercapture",stop);
+ v.addEventListener("wheel",e=>{e.preventDefault();const b=v.getBoundingClientRect(),x=(e.clientX-b.left)/b.width-.5,y=(e.clientY-b.top)/b.height-.5;
+ const next=Math.max(1,Math.min(5,zoom*(e.deltaY<0?1.2:1/1.2)));panX=x-(x-panX)*next/zoom;panY=y-(y-panY)*next/zoom;setZoom(next);
+ },{passive:false});
+}
+function card(type,url){
+ const names={photo:"Paris · photograph",before:data.growth?"Tidehaven · earlier survey":"Tidehaven · original",first:"Tidehaven · first survey",after:"Tidehaven · updated"};
+ const el=elem("article",undefined,"card"),h=elem("h3");
+ h.append(elem("span",names[type]),safeLink("Full size ↗",url));el.append(h);
+ const view=elem("div",undefined,"viewport"),im=elem("img");im.src=url;im.alt=names[type]+" · "+(frame()?.street||"Paris");im.draggable=false;view.append(im);bindViewport(view);el.append(view);
+ const desc={photo:"Perspective projected from source photography",before:data.growth?"Previously inferred from nearby architecture":"Original procedural architecture",first:"Earlier citywide pass",after:data.growth?"Updated from this street photograph":"Façades with materials and shop lettering"};el.append(elem("div",desc[type],"caption"));
+ return el;
+}
+function showFrame(){
+ let f=frame();
+ if(!f){const alt=data.frames.find(x=>x.arr===current);if(alt){angle=alt.key.endsWith("-front")?"front":"street";f=alt;}}
+ if(data.newViews)$("growth").href="growth/compare.html?view=arr"+String(current).padStart(2,"0")+"-"+angle;
+ if(data.more)$("more").href=data.more+"?view=arr"+String(current).padStart(2,"0")+"-front";
+ $("district").value=current;
+ const idx=available.indexOf(current);$("prev").disabled=idx<=0;$("next").disabled=idx<0||idx>=available.length-1;
+ document.querySelectorAll("[data-angle]").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.angle===angle));b.disabled=!data.frames.some(x=>x.arr===current&&x.key.endsWith("-"+b.dataset.angle));});
+ $("frames").replaceChildren();$("source").replaceChildren();
+ if(!f){$("empty").hidden=false;$("streetTitle").textContent=label(current);$("location").textContent="";$("status").textContent="No capture";$("status").className="badge warning";$("sourceDetails").hidden=true;reset();return;}
+ $("empty").hidden=Object.keys(f.images).length>0;
+ for(const type of ["photo","before","after"]){
+  if(type==="before"&&f.previous&&$("baseline").value==="first")$("frames").append(card("first",f.previous));
+  else if(f.images[type])$("frames").append(card(type,f.images[type]));
+ }
+ $("frames").style.gridTemplateColumns=Object.keys(f.images).length===3?"":"repeat("+Object.keys(f.images).length+", minmax(0,1fr))";
+ const road=f.address?.match(/^\d+\s+(?:(?:bis|ter|quater)\s+)?(.+?)\s+75\d{3}\s+Paris$/i);
+ $("streetTitle").textContent=f.street||road?.[1]||label(f.arr);
+ $("location").textContent=[label(f.arr),f.detail?.names?.[0]?.name||"",f.address||"",f.point?f.point.map(n=>Number(n).toFixed(5)).join(", "):""].filter(Boolean).join(" · ");
+ $("status").textContent=f.verified?"Camera replay matched":"Capture unverified";$("status").className="badge"+(f.verified?"":" warning");
+ if(f.retail)$("location").textContent+=" · Surveyed sign · "+f.retail;
+ if(f.detail?.unsure?.length){
+  $("location").textContent+=" · Check shop location for "+f.detail.unsure.join(", ");
+ }
+ $("sourceDetails").hidden=false;
+ const s=f.source||{},src=$("source");
+ if(data.finder)$("finder").href=(data.retail?"../":"")+"finder.html?key="+encodeURIComponent(f.site);
+ if(f.retail)src.append(elem("p","Selected sign · "+f.retail+" · random sample from "+f.pool+" eligible walls in this district"));
+ src.append(elem("p",["Photo",s.author||"Unknown contributor",s.date?String(s.date).slice(0,10):"",s.licence||""].filter(Boolean).join(" · ")));
+ for(const row of f.detail?.names||[])src.append(elem("p","Mapped building · "+row.name+" · "+row.source+" ("+row.match+")"));
+ if(f.detail?.basis)src.append(elem("p","Target façade · "+(f.detail.basis==="photo"?"photo-based layout":f.detail.basis==="partial"?"lower floors photographed":"inferred layout")+" · "+f.detail.skin));
+ if(f.detail?.signs?.length)src.append(elem("p","Target signs · "+f.detail.signs.map(s=>s.text+" ("+s.source+")").join(" · ")));
+ if(f.detail?.unsure?.length)src.append(elem("p","A nearby frontage also matches "+f.detail.unsure.join(", ")+". GPS error or a shop spanning multiple bays can shift the apparent address."));
+ const links=elem("p");
+ if(s.hd||s.url)links.append(safeLink("Source photograph ↗",s.hd||s.url),document.createTextNode(" · "));
+ if(s.id)links.append(safeLink("Panoramax record ↗","https://panoramax.xyz/#pic="+encodeURIComponent(s.id)),document.createTextNode(" · "));
+ if(f.point)links.append(safeLink("OpenStreetMap location ↗","https://www.openstreetmap.org/?mlon="+f.point[0]+"&mlat="+f.point[1]+"#map=19/"+f.point[1]+"/"+f.point[0]));
+ src.append(links,elem("p","Field of view "+Number(f.fov).toFixed(1)+"° · Camera height "+Number(s.height||f.eye?.[2]||0).toFixed(1)+" m · Survey "+f.site));
+ if(f.check?.deg!==undefined)src.append(elem("p","Replay angle error "+Number(f.check.deg).toFixed(3)+"° · Position error "+Number(f.check.metres).toFixed(3)+" m"));
+ reset();
+}
+function move(step){const i=available.indexOf(current);if(i+step>=0&&i+step<available.length){current=available[i+step];showFrame();}}
+$("prev").onclick=()=>move(-1);$("next").onclick=()=>move(1);$("district").onchange=e=>{current=Number(e.target.value);showFrame();};
+document.querySelectorAll("[data-angle]").forEach(b=>b.onclick=()=>{angle=b.dataset.angle;showFrame();});
+$("minus").onclick=()=>setZoom(zoom-.5);$("plus").onclick=()=>setZoom(zoom+.5);$("reset").onclick=reset;
+function svgEl(tag,attrs){const el=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);return el;}
+function drawMap(){
+ const map=$("map");map.replaceChildren();
+ for(const d of data.districts){
+  const s=getStats(d.arr),total=Math.max(1,Number(s.edges)||0),m=Math.min(total,Math.max(0,Number(s.compiled)||0)),i=Math.min(total-m,Math.max(0,Number(s.inferred)||0));
+  // Proportional bands keep photograph, inferred and remaining walls distinct.
+  const lower=Number(s.partial)||0,pct=m/total*100,lpct=(m+lower)/total*100,ipct=(m+lower+i)/total*100;
+  const defs=svgEl("defs",{}),grad=svgEl("linearGradient",{id:"g"+d.arr,x1:"0%",y1:"0%",x2:"100%",y2:"0%"});
+  for(const [v,c] of [[0,"#187461"],[pct,"#187461"],[pct,"#5484a6"],[lpct,"#5484a6"],[lpct,"#c49a5c"],[ipct,"#c49a5c"],[ipct,"#dce1db"],[100,"#dce1db"]])grad.append(svgEl("stop",{offset:v+"%","stop-color":c}));
+  defs.append(grad);map.append(defs);
+  const path=svgEl("path",{d:d.path,"fill-rule":"evenodd",class:"district"+(d.arr===current?" selected":""),fill:"url(#g"+d.arr+")",tabindex:"0",role:"button","aria-label":label(d.arr)+" "+d.name});
+  path.onclick=()=>selectMap(d.arr);path.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();selectMap(d.arr);$("mapDistrict").focus();}};
+  const title=svgEl("title",{});title.textContent=label(d.arr)+" · "+d.name;path.append(title);map.append(path);
+ }
+ for(const d of data.districts){const t=svgEl("text",{x:d.center[0],y:d.center[1],class:"mapnum","text-anchor":"middle","dominant-baseline":"central"});t.textContent=d.arr;map.append(t);}
+}
+function selectMap(n){
+ current=n;$("mapDistrict").value=n;drawMap();const d=byDistrict.get(n),s=getStats(n);
+ $("mapTitle").textContent=label(n);$("mapName").textContent=d?.name||"";
+ $("mapStats").replaceChildren();
+ for(const [title,key] of [["Street-facing walls","edges"],["Photo-based layouts","compiled"],["Lower floors photographed","partial"],["Inferred walls","inferred"],["Existing geometry","retained"],["Buildings and parts","parts"],["Storefronts","shops"],["Signs read from photos","sign_text_photo"],["Additional close-up readings","sign_text_detail"],["Signs from mapped businesses","sign_text_mapped"]]){
+  $("mapStats").append(elem("dt",title),elem("dd",fmt(s[key]||0)));
+ }
+ const ok=available.includes(n);$("openDistrict").disabled=!ok;$("mapNote").textContent=ok?"A matched comparison is available.":"No comparison capture is available for this district yet.";
+}
+function mode(map){
+ $("gallery").hidden=map;$("coverage").hidden=!map;
+ $("showGallery").setAttribute("aria-pressed",String(!map));$("showMap").setAttribute("aria-pressed",String(map));
+ if(map)selectMap(current);else showFrame();
+}
+$("showGallery").onclick=()=>mode(false);$("showMap").onclick=()=>mode(true);
+$("mapDistrict").onchange=e=>selectMap(Number(e.target.value));$("openDistrict").onclick=()=>mode(false);
+document.addEventListener("keydown",e=>{if(["SELECT","INPUT","BUTTON","A"].includes(e.target.tagName)||$("gallery").hidden)return;
+ if(e.key==="ArrowLeft"){e.preventDefault();move(-1);}if(e.key==="ArrowRight"){e.preventDefault();move(1);}
+ if(e.key==="+")setZoom(zoom+.5);if(e.key==="-")setZoom(zoom-.5);if(e.key==="0")reset();
+});
+if(!available.length){$("prev").disabled=$("next").disabled=true;}
+showFrame();drawMap();
+</script>
+</body>
+</html>

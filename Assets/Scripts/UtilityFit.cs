@@ -71,12 +71,23 @@ namespace Haven {
                 var (first,worst,end)=steps.Check(day,Catalog.Supply(t));
                 Txt(R(x,top,300,24),$"{kind}   ·   After {end:+#;-#;0}   ·   Lowest {worst:+#;-#;0}",14,first>=0?ErrorInk:TypeInk,true);
                 string when=first>=0?$"Gap from day {first}":"No opening gap";
-                Txt(R(x,top+23,300,22),when+(day>0?$"   ·   Online day {day}":""),13,SecondaryInk);
+                bool exists=t.kind==kind&&tiles[site.id].kind==kind;
+                if(exists){
+                    bool only=works.FundingOnly(kind);
+                    if(PlannerButton(R(x,top+22,136,23),only?"Budget only ⇄":"Expand ⇄",only)){
+                        if(only&&tiles[site.id].quality>=3){Notify("Already fully expanded");return;}
+                        RememberStreet();
+                        if(k==0)works.powerOnly=!only;else works.waterOnly=!only;
+                        ReviewQuote();return;
+                    }
+                    int delta=Catalog.Upkeep(t)-Catalog.Upkeep(tiles[site.id]);
+                    Txt(R(x+143,top+22,157,23),first>=0?when:$"Change {Signed(delta)}/mo",13,first>=0?ErrorInk:SecondaryInk);
+                }else Txt(R(x,top+23,300,22),when+(day>0?$"   ·   Online day {day}":""),13,SecondaryInk);
                 if(t.kind==kind){
-                    int now=100-t.serviceCut;
+                    int now=Catalog.Funding(t);
                     Txt(R(x,top+45,300,23),$"{now}% · {Catalog.Supply(t)} units · {Money(Catalog.Upkeep(t))}/mo",13,TypeInk,true);
                     int step=PlannerButton(R(x,top+70,53,30),"−10")?-10:PlannerButton(R(x+58,top+70,53,30),"+10")?10:0;
-                    int target=Clamp(now+step,10,100);
+                    int target=step==0?now:Clamp(now+step,10,100-t.departmentCut);
                     if(min>0&&PlannerButton(R(x+116,top+70,184,30),$"Fit at {min}%",now==min))target=min;
                     if(min==0)Txt(R(x+118,top+70,182,30),"Needs more supply",13,ErrorInk);
                     if(target<now&&(min==0||target<min)){
@@ -87,10 +98,10 @@ namespace Haven {
                         if(k==0)works.powerBudget=target;else works.waterBudget=target;
                         ReviewQuote();return;
                     }
-                    var reduced=t;reduced.serviceCut=(byte)Min(100,t.serviceCut+10);
+                    var reduced=t;reduced.serviceCut=(byte)Min(100,100-now+10);
                     int risk=steps.Check(day,Catalog.Supply(reduced)).first;
-                    Txt(R(x,top+101,300,22),now<=10?"Lowest open setting":risk<0?"Next cut still covers this order":$"Next cut leaves a gap on day {risk}",13,SecondaryInk);
-                }else if(PlannerButton(R(x,top+54,300,32),"Choose a site or an expansion")){
+                    Txt(R(x,top+101,300,22),now<=10?"Lowest open setting":risk<0?$"{now-10}% saves {Money(Catalog.Upkeep(t)-Catalog.Upkeep(reduced))}/mo · covered":$"{now-10}% leaves a gap on day {risk}",13,SecondaryInk);
+                }else if(PlannerButton(R(x,top+54,300,32),"Choose land or a plant")){
                     works.pick=k==0?3:4;blockTab=4;return;
                 }
             }

@@ -8,7 +8,7 @@ using UnityEngine;
 namespace Haven
 {
     // Small towns on one straight street, where the right answer is known.
-    public static class LaborChecks
+    public static partial class LaborChecks
     {
         const int Road=8;
         static void Check(bool ok,string detail){

@@ -201,6 +201,7 @@ namespace Haven
             // WalkField allocates one slot per shell, including splits.
             buildingCount=buildings.Count;
             NameBuildings(buildings,labels??Path.GetDirectoryName(path));
+            if(id==5)surveyedStreets=StreetVision.ParisIndex.Load(this,labels??Path.GetDirectoryName(path),buildings);
             if(hasSurvey)LoadTunnels(tunnels);
             if(id>=5&&id<=11){GradeBridges();IndexApproaches();IndexPaint();}
         }

@@ -113,7 +113,7 @@ namespace Haven
         static bool Plaster(int world,int surveyed,float height,uint seed) =>
             surveyed>0 ? surveyed==Barcelona : world==10 || world==5 && (seed>>9)%100<(height<15?85:25);
 
-        static void Patch(Geo g,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color32 color)
+        internal static void Patch(Geo g,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color32 color)
         {
             // A,B,C,D correspond to (0,0), (0,1), (1,1), (1,0).
             Color32 u=color,v=color,uv=color;
@@ -170,11 +170,18 @@ namespace Haven
                 if(photo.BaseWall()!=null){PhotoBuilding(g,f,photo,lod);return;}
                 ShopOnly(g,f,photo);
             }
-            if(world==5 && photo==null && StreetVision.Lookup(f) is StreetVision.Site streetSite){
-                StreetVision.Draw(g,f,streetSite,lod);return;
-            }
             if(world==5 && photo==null && Vendome.Lookup(f) is Vendome.Site site){
                 Vendome.Draw(g,f,site,lod);return;
+            }
+            var streets=world==5&&photo==null?GeometryRegion?.surveyedStreets:null;
+            var frontage=streets?.Find(f);
+            StreetVision.Site[] measured=null;
+            if(frontage!=null&&lod==Close&&(g.streetFocus==null||g.streetFocus.Near(f,frontage))){
+                measured=streets.Decode(frontage);
+                if(measured==null)frontage=null;
+            }
+            if(world==5 && photo==null && frontage==null && StreetVision.Lookup(f) is StreetVision.Site streetSite){
+                StreetVision.Draw(g,f,streetSite,lod);return;
             }
             if(f.streetShell==StreetShell.Original && world==6 && GeometryRegion?.unionSquare==true && (f.points[0]-UnionCenter).sqrMagnitude<320*320 && UnionBuilding(g,f,lod))return;
             Vector3[] p=f.points;
@@ -188,8 +195,8 @@ namespace Haven
             // Preserve landmarks and tall or multi-part silhouettes. Only refine
             // low-rise buildings with a compatible survey height.
             if(bottom==0 && top<40 && f.parts==null && !f.fitted){
-                float measured=survey.h>0?survey.h:survey.floors*3.13f;
-                if(measured>3 && Abs(measured-top)<Min(4,top*.32f))top=measured;
+                float surveyedHeight=survey.h>0?survey.h:survey.floors*3.13f;
+                if(surveyedHeight>3 && Abs(surveyedHeight-top)<Min(4,top*.32f))top=surveyedHeight;
             }
             if(top<=bottom+.04f) return;
             float h=top-bottom;
@@ -281,6 +288,23 @@ namespace Haven
             if(rise>0&&record!=null&&record.a>=8)
                 rise=Clamp(Tan((record.a>>3)*Deg2Rad)*Sqrt(size)*.32f,.46f,Min(6,h*.38f));
             float eave=top-rise;
+            if(frontage!=null){
+                // Every LOD uses the same eave. Off-camera elevations use the
+                // existing Paris wall shader without loading any floor records.
+                eave=frontage.eave;
+                mansard=frontage.roof==1;
+                rise=frontage.roof==4?0:mansard?3.66f:2.82f;
+                top=eave+rise;h=top-bottom;
+                shape=0;garden=false;pitched=convex&&frontage.roof!=4;
+                if(!convex&&rise>0)mansard=true;
+                wall=frontWall=Surface(frontage.wall,Paris);
+                lid=frontage.roof switch{
+                    2=>Surface(0x53565f,Zinc),
+                    3=>Surface(0xa5604b,Clay),
+                    4=>Surface(0x89847c,Gravel),
+                    _=>Surface(ParisZinc[(seed>>17)&3],Zinc)
+                };
+            }
             float inset=shape==5?.03f:shape==7?.55f:style==Paris ? .79f : .36f;
             var ridge=record!=null&&record.b>=0?new Vector3(Cos(record.b*Deg2Rad),0,-Sin(record.b*Deg2Rad))
                 :(p[(corner+1)%n]-p[corner]).normalized;
@@ -316,15 +340,17 @@ namespace Haven
                     var l=At(a,bottom);var r=At(b,bottom);
                     var u=At(a,eave);var v=At(b,eave);
                     var face=k==0?frontWall:wall;
-                    if(exact && wall.a!=0) Patch(g,l,u,v,r,face);
+                    bool detailed=k==0&&measured!=null&&StreetVision.HasEdge(measured,j);
+                    if(detailed)face.a=0;
+                    if(exact && face.a!=0) Patch(g,l,u,v,r,face);
                     else g.Quad(l,u,v,r,face);
-                    if(k==0 && h>18 && top>(lod==Far ? 66:34) && (u-v).sqrMagnitude>65)
+                    if(!detailed && k==0 && h>18 && top>(lod==Far ? 66:34) && (u-v).sqrMagnitude>65)
                         TowerFace(g,u,v,h,seed,lod,f.streetShell==StreetShell.Setback?Max(bottom,4.6f):bottom);
                     if(mansard)
                     {
                         var x1=At(pitched ? center+(a-center)*inset:a,top);
                         var y1=At(pitched ? center+(b-center)*inset:b,top);
-                        if(lod==Far || (v-u).sqrMagnitude<7)g.Quad(u,x1,y1,v,lid);
+                        if(detailed || lod==Far || (v-u).sqrMagnitude<7)g.Quad(u,x1,y1,v,lid);
                         else Mansard(g,u,v,x1,y1,lid,lod);
                         if(pitched)g.Tri(At(center,top),y1,x1,lid);
                         continue;
@@ -345,6 +371,10 @@ namespace Haven
                 }
             }
             if(!pitched) g.SurveyCap(f,top,lid,false);
+            if(measured!=null){
+                StreetVision.DressEdges(g,f,measured);
+                return;
+            }
             if(bottom>.3f && lod!=Far) g.SurveyCap(f,bottom,
                 f.streetShell is StreetShell.Overhead or StreetShell.Canopy?C(0x5e6060):Metal,true);
             if((lod==Far && top<66) || h<2.5f) return;

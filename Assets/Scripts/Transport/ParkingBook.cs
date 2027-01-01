@@ -406,6 +406,14 @@ namespace Haven
             if(day?.addressOnly==true)Queue(day,c);else if(day?.open==true)day.demand.Add(c);
             if(home?.addressOnly==true)Queue(home,c);else if(home?.open==true)home.demand.Add(c);
         }
+        // Each schedule represents one simulated day, including overflow searches
+        // at destinations that started without any private bays.
+        internal (int visits,int missed) AtDoor(int id){
+            int n=Lot(id)?.demand.Count??0;
+            if(n==0)foreach(var request in requests)if(request.lot.id==id)n++;
+            missedByAddress.TryGetValue(id,out int gaps);
+            return (n,gaps);
+        }
         internal void Finish(){
             foreach(var lot in lots.Values)if(lot.demand.Count>0)lot.Assign(this,sim);
             FindAlternatives();

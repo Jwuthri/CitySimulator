@@ -15,6 +15,11 @@ namespace Haven
             // on the same ordinary homes that the growth simulation upgrades.
             if(home&&p.floors>=9&&Bay.World!=1&&KitName(t,p.floors)?.Contains("HighRise")==true)return false;
             int variant=Pick(4336,6);
+            bool local=StreetCharacter.Local(t);
+            if(local&&variant!=5){
+                if(t.constructionEra==1&&variant==2)variant=1;
+                if(t.constructionEra==3&&variant==1)variant=2;
+            }
             if(variant==5)return false; // retain occasional period infill
             bool glass=office&&(variant==0||variant==2||variant==4);
             bool clinker=!glass&&(variant==1||variant==4);
@@ -24,6 +29,10 @@ namespace Haven
             var stone=FinishPaint(variant==1?0xc3ac8b:variant==2?0xbfc4c0:0xdacfb9,22);
             var wall=glass?C(variant==0?0x374950:variant==4?0x263e47:0x4a6164):
                 clinker?FinishPaint(variant==1?0x944f38:0x69413a,25):stone;
+            if(local){
+                if(glass)StreetCharacter.Finish(t,g.origin,ref stone,ref frame);
+                else StreetCharacter.Finish(t,g.origin,ref wall,ref frame);
+            }
             var soffit=C(0x706555);
             var slab=C(ribbon?0xe3dece:0xbcb6a9);
             float w=p.width,d=p.depth,z=p.z,h=p.pitch,top=h*p.floors,front=z-d*.5f;

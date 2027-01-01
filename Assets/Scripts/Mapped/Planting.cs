@@ -50,7 +50,9 @@ namespace Haven
             public void IndexDistrict(RealRegion map,int id){
                 if(world!=map.world||chunk!=id)Index(map,id);
             }
-            public bool InBuilding(Vector3 p,RealRegion map,int id){
+            public bool InBuilding(Vector3 p,RealRegion map,int id)=>InBuilding(p,map,id,false,out _);
+            public bool InBuilding(Vector3 p,RealRegion map,int id,bool streetTest,out bool nearStreet){
+                nearStreet=false;
                 int cx=id%RealRegion.Across,cz=id/RealRegion.Across;
                 for(int z=Max(0,cz-1);z<=Min(RealRegion.Across-1,cz+1);z++)
                 for(int x=Max(0,cx-1);x<=Min(RealRegion.Across-1,cx+1);x++){
@@ -59,7 +61,19 @@ namespace Haven
                     foreach(var f in district){
                         if(f.type!=1||f.minHeight>5||f.streetShell is StreetShell.Overhead or StreetShell.Canopy)continue;
                         var bounds=f.pickBounds;
-                        if(Abs(bounds.center.x-p.x)>bounds.extents.x||Abs(bounds.center.z-p.z)>bounds.extents.z)continue;
+                        float dx=Abs(bounds.center.x-p.x)-bounds.extents.x;
+                        float dz=Abs(bounds.center.z-p.z)-bounds.extents.z;
+                        if(streetTest&&!nearStreet&&dx<9&&dz<9){
+                            int end=f.rings.Length>1?f.rings[1]:f.points.Length;
+                            for(var wall=map.surveyedStreets.Find(f);wall!=null;wall=wall.otherEdge){
+                                var a=f.points[wall.edge];var b=f.points[(wall.edge+1)%end];
+                                float vx=b.x-a.x,vz=b.z-a.z;
+                                float u=Clamp01(((p.x-a.x)*vx+(p.z-a.z)*vz)/(vx*vx+vz*vz));
+                                float ex=p.x-a.x-vx*u,ez=p.z-a.z-vz*u;
+                                if(ex*ex+ez*ez<81f){nearStreet=true;break;}
+                            }
+                        }
+                        if(dx>0||dz>0)continue;
                         bool inside=false;
                         for(int k=0;k<f.rings.Length;k++){
                             int start=f.rings[k],end=k+1<f.rings.Length?f.rings[k+1]:f.points.Length;

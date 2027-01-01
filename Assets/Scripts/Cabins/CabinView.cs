@@ -14,6 +14,7 @@ namespace Haven
             var ride=new Ticket{network=Passengers.M+line,seat=56};
             var service=passengers.lines[ride.network];
             if(service==null||service.fleet==0)return false;
+            if(service.seats==54)ride.seat=2;
             float closest=float.MaxValue;
             for(int v=0;v<service.fleet;v++){
                 float d=(metro.Seat(line,v,81).center-point).sqrMagnitude;
@@ -63,6 +64,34 @@ namespace Haven
         readonly List<Ticket> manifest=new List<Ticket>(256);
         readonly List<int> entrySeats=new List<int>(162);
         readonly SeatActor[] actors=new SeatActor[61];
+        readonly SeatActor[] aisle=new SeatActor[Passengers.Aisle];
+        static float AisleZ(int k)=>(Passengers.Aisle-1-2*k)*.35f;
+        static int AisleFace(int k)=>(k&2)==0?1:-1;
+        void Stand(Passengers trips,Ticket ride){
+            var t=(uint)ride.network<trips.lines.Length?trips.lines[ride.network]:null;
+            int count=t?.standing==null?0:t.standing[ride.vehicle],cars=Max(1,(t?.seats??0)/54);
+            for(int n=0;n<aisle.Length;n++){
+                var a=aisle[n];
+                // Alternate cars first, then fill gaps along the aisle.
+                int k=(n*7+ride.vehicle)%Passengers.Aisle;
+                float z=AisleZ(k);
+                if(n*cars+car>=count||Abs(z-places[ride.seat%perCar].z)<1.25f){
+                    if(a!=null)a.body.enabled=false;
+                    continue;
+                }
+                if(a==null){
+                    a=aisle[n]=new SeatActor{body=Part("Standing passenger",null)};
+                    a.filter=a.body.GetComponent<MeshFilter>();
+                }
+                int id=Passengers.EntryLook(network,ride.vehicle,162+n*cars+car);
+                int face=AisleFace(k),hand=face*((k&1)==0?1:-1);
+                a.body.enabled=true;
+                a.body.transform.localPosition=new Vector3(0,0,z);
+                a.body.transform.localRotation=Quaternion.Euler(0,90*face,0);
+                ResidentModel(a.body,a.filter,id%8,id,new Vector4(.046f*Sin(clock*1.6f+id%31),hand,
+                    (k&1)==0?1.28f:1.45f,-12),Abs(z-places[ride.seat%perCar].z)<3);
+            }
+        }
         readonly int[] ids=new int[61];
         readonly int[] styles=new int[61];
         readonly Vector3[] places=new Vector3[61];
@@ -221,6 +250,7 @@ namespace Haven
             turn=Clamp(turn+delta,7,56);
             lining.transform.localPosition=Vector3.back*travel;
             Riders(sim,trips,ride,hero);
+            Stand(trips,ride);
             float sway=.008f*Sin(travel*PI/3);
             const float radius=1.15f;
             var at=places[n]+Vector3.up*(Throat(StreetActor.Look(hero))-.066f+sway);
@@ -231,7 +261,11 @@ namespace Haven
                     antiAliasing=quick?1:2,wrapMode=TextureWrapMode.Clamp};
             }
             if(!film.IsCreated())film.Create();
-            lens.aspect=(float)w/h;lens.fieldOfView=57;
+            // The line viewer surveys the whole aisle. Keep the resident
+            // camera trained on the selected rider when following a trip.
+            bool survey=hero.Id==0&&network>=Passengers.M+MetroNetwork.Editable&&network<Passengers.S;
+            if(survey)at.y+=.23f;
+            lens.aspect=(float)w/h;lens.fieldOfView=survey?63:57;
             float pan=Atan(.16f*lens.aspect*Tan(lens.fieldOfView*.5f*Deg2Rad))*Rad2Deg;
             Quaternion rotation=Quaternion.LookRotation(at-eye)*Quaternion.Euler(0,pan,roll+sway*48);
             var prior=RenderTexture.active;

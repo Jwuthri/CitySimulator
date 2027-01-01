@@ -14,7 +14,7 @@ namespace Haven
         {
             internal PastCity city;
             internal float day;
-            internal bool playing,sliding;
+            internal bool playing,sliding,compare;
             internal int speed,backlog,zone=-1,figure;
             internal float nextMove;
             internal Layer layer;
@@ -204,13 +204,45 @@ namespace Haven
         static readonly string[] StoryNames={"People","Rent","Income","Jobs"};
         static int StoryValue(in NeighborhoodPoint p,int figure)=>figure==0?p.people:figure==1?p.rent:figure==2?p.income:p.posts;
         static string StoryText(int value,int figure)=>figure==0||figure==3?value.ToString("N0"):Money(value);
+        void CompareStreet(float x,float y){
+            var r=rewind;
+            var a=r.story[CitySim.ComparisonStart(r.story)];
+            var b=r.story[^1];
+            int span=b.day-a.day;
+            Txt(R(x,y+45,348,24),span==0?"One recorded month so far":
+                span==CitySim.MonthlyFor?"Ten years of change":$"{span/30} months of recorded change",14,Mint,true);
+            void Jump(float left,int day){
+                var box=R(left,y+76,112,30);
+                if(day<r.city.First||day>r.city.Last)Txt(box,DateText(day),12,Muted,false,1);
+                else if(HudTab(box,DateText(day),(int)r.day==day,"View this month on the map")){
+                    r.playing=false;r.day=day;
+                }
+            }
+            Jump(x+120,a.day);Jump(x+238,b.day);
+            void Row(int i,string label,string start,string end){
+                float top=y+112+29*i;
+                if(i%2==0)Fill(R(x-4,top,358,28),Soft,5);
+                Txt(R(x+3,top,116,28),label,13,Pearl);
+                Txt(R(x+120,top,105,28),start,14,Muted,false,2);
+                Txt(R(x+238,top,105,28),end,14,White,true,2);
+            }
+            Row(0,"People",a.people.ToString("N0"),b.people.ToString("N0"));
+            Row(1,"Homes",a.homes.ToString("N0"),b.homes.ToString("N0"));
+            Row(2,"Buildings",a.buildings.ToString("N0"),b.buildings.ToString("N0"));
+            Row(3,"Jobs filled",$"{a.staff:N0} / {a.posts:N0}",$"{b.staff:N0} / {b.posts:N0}");
+            Row(4,"Closed firms",$"{a.closed:N0} / {a.firms:N0}",$"{b.closed:N0} / {b.firms:N0}");
+            Row(5,"Mean rent",a.homes>0?Money(a.rent):"—",b.homes>0?Money(b.rent):"—");
+            Row(6,"Mean income",a.households>0?Money(a.income):"—",b.households>0?Money(b.income):"—");
+        }
         void StoryCard(int day){
             var r=rewind;
             float x=W-408,y=100;
-            Card(R(x,y,386,246+48*Max(1,r.milestones.Count)+128));
+            Card(R(x,y,386,r.compare?330:246+48*Max(1,r.milestones.Count)+128));
             x+=18;
-            Txt(R(x,y+12,300,30),r.name,19,White,true);
+            Txt(R(x,y+12,208,30),r.name,17,White,true);
+            if(HudTab(R(x+212,y+10,98,32),r.compare?"Timeline":"Compare",r.compare,"Compare up to ten years"))r.compare=!r.compare;
             if(Sym(R(x+316,y+10,34,34),24,"Close   [Esc]")){CloseStory();return;}
+            if(r.compare){CompareStreet(x,y);return;}
             bool known=CitySim.At(r.story,day,out var then);
             var now=r.story[^1];
             Txt(R(x+112,y+46,110,22),Months[day/30%12]+" "+(2026+day/360),13,Mint,true,2);

@@ -10,8 +10,11 @@ namespace Haven
         int payDraft,shiftDraft,candidatePage,candidateId,candidateRevision=-1;
         readonly List<Citizen> applicants=new List<Citizen>();
 
+        bool followCandidate;
+        int? candidateFrom;
         bool HireCandidate(Citizen person){
             if(!sim.Recruit(selected,person.Id,person.Work))return false;
+            if(followCandidate)WatchHire(selected,person);
             choosing=hiring=false;employeeId=person.Id;workTab=staffFilter=0;
             StaffChanged();return true;
         }
@@ -77,52 +80,54 @@ namespace Haven
             }
         }
 
+        void OfferDetails(float x,float y,int lot,Citizen person){
+            var offer=sim.Offer(lot,person);
+            void Note(int i,string label,Color color)=>Txt(R(x,y+i*25,306,25),label,13,color,true);
+            Note(0,$"{offer.GradeName}  ·  {offer.Career.Practice} shifts  ·  "+
+                (offer.Employer==Kind.Clinic?ClockText(offer.Shift*480):"Auto shift"),Pearl);
+            Note(1,"Monthly pay   "+Money(person.Salary)+" → "+Money(offer.Salary),White);
+            void Door(int id,int delta,int row){
+                var t=tiles[id];var r=sim.Report(id);int n=r.Crew.Hired;
+                var after=t;after.jobs=Max(0,t.jobs+delta);
+                string detail="";
+                if(t.kind==Kind.School){
+                    int seats=after.jobs*Catalog.PupilsPerTeacher;
+                    detail=delta>0?$"+{Catalog.PupilsPerTeacher} seats · {Min(r.TurnedAway,Catalog.PupilsPerTeacher)} waiting":
+                        $"−{Catalog.PupilsPerTeacher} seats · {Max(0,r.Enrollment-seats)} at risk";
+                }else if(Catalog.Response(t.kind))detail=Signed(Catalog.ReadyCapacity(after)-Catalog.ReadyCapacity(t))+" units";
+                else if(t.kind==Kind.Clinic){
+                    int shift=delta>0?offer.Shift:person.Shift;
+                    int nShift=shift==0?r.Crew.Night:shift==1?r.Crew.Day:r.Crew.Evening;
+                    detail=$"{ClockText(shift*480)}  {nShift} → {Max(0,nShift+delta)}";
+                }
+                if(Catalog.StaffLimited(t.kind))detail+="  City "+Signed(Catalog.Upkeep(after)-Catalog.Upkeep(t))+" $/mo";
+                bool last=delta<0&&n==1;
+                Note(row,$"{r.Kind}  {Location(id)}   {n} → {n+delta}"+(last?"  ·  Empty":""),delta>0?Mint:Gold);
+                Note(row+1,detail.Length>0?detail:last?"Last worker leaves":"Before reassignment or rehiring",Pearl);
+            }
+            Door(lot,1,2);
+            if(person.Work>=0)Door(person.Work,-1,4);
+            Note(6,person.Work>=0?"Transfer · no net employment gain":"One new employed resident",White);
+        }
+
         void CandidatesPanel(float x,float y,Operations report){
+            if(candidateId==0)candidateFrom=null;
             if(candidateRevision!=sim.Revision){
                 sim.Candidates(selected,transfers,applicants);
                 candidateRevision=sim.Revision;
             }
             if(candidateId!=0){
                 int index=applicants.FindIndex(a=>a.Id==candidateId);
-                if(index<0){candidateId=0;return;}
+                if(index<0||candidateFrom.HasValue&&applicants[index].Work!=candidateFrom){candidateId=0;Notify("Staffing changed · review again");return;}
                 var person=applicants[index];
-                var offer=sim.Offer(selected,person);
                 Portrait(x,y,50,StreetActor.Look(person),person.Id);
                 Txt(R(x+62,y,242,27),person.Name,18,White,true);
                 Txt(R(x+62,y+27,242,23),transfers?"Transfer from "+Location(person.Work):"Available to hire",14,Mint);
-                void Pair(int dy,string label,string value){
-                    Txt(R(x,y+dy,150,28),label,14,Muted);
-                    Txt(R(x+144,y+dy,162,28),value,14,White,true,2);
-                }
-                Pair(94,"Qualification",offer.GradeName);
-                Pair(130,"Practice",offer.Career.Practice+" shifts");
-                Pair(166,"Monthly salary","$"+offer.Salary.ToString("N0"));
-                Pair(202,"Starting shift",report.Kind==Kind.Clinic?ClockText(offer.Shift*480):"Automatic");
-                Pair(238,"Open positions",sim.LocalVacancies(selected,report).ToString());
-                Fill(R(x,y+286,306,1),Line);
-                Txt(R(x,y+311,306,25),transfers?"This leaves their current position.":"This fills one open position.",14,transfers?Gold:Mint);
-                if(report.Kind==Kind.School){
-                    int seats=Catalog.PupilsPerTeacher;
-                    int gain=Min(report.TurnedAway,seats);
-                    bool teacher=transfers&&tiles[person.Work].kind==Kind.School;
-                    int risk=teacher?Max(0,sim.Report(person.Work).Enrollment-Max(0,tiles[person.Work].jobs-1)*seats):0;
-                    Txt(R(x,y+339,306,25),$"Here   ·   +{seats} seats, up to {gain} waiting pupils",13,Mint);
-                    if(teacher)Txt(R(x,y+367,306,25),$"Former school   ·   {risk} pupils at risk",14,risk>0?Gold:White,true);
-                    else if(transfers)Txt(R(x,y+367,306,25),person.Employer+"   ·   loses one worker",14,Gold);
-                    Txt(R(x,y+394,306,23),"Estimates before reassignment or rehiring",12,Muted);
-                }else if(report.Kind==Kind.Waste){
-                    var yard=tiles[selected];var next=yard;next.jobs++;
-                    int gain=Catalog.ReadyCapacity(next)-Catalog.ReadyCapacity(yard);
-                    int monthly=Catalog.Upkeep(next)-Catalog.Upkeep(yard);
-                    Txt(R(x,y+339,306,25),$"Yard  +{gain} units   ·   +{Money(monthly)}/mo upkeep",13,Mint);
-                    if(transfers){
-                        var donor=tiles[person.Work];var after=donor;after.jobs=Max(0,donor.jobs-1);
-                        string loss=Catalog.Response(donor.kind)?$"{Catalog.ReadyCapacity(donor)-Catalog.ReadyCapacity(after)} units":
-                            donor.kind==Kind.School?$"{Catalog.PupilsPerTeacher} seats":"one worker";
-                        Txt(R(x,y+367,306,25),$"{donor.kind} loses {loss} until rehired",13,Gold);
-                    }
-                    Txt(R(x,y+394,306,23),"Reach and existing rounds still limit pickups.",12,Muted);
-                }else Txt(R(x,y+340,306,25),"Adjust pay and hours after hiring.",13,Muted);
+                OfferDetails(x,y+88,selected,person);
+                var trip=sim.JobAccess(selected,person);
+                string estimate=trip.minutes==0?"Travel time unknown":$"~{trip.minutes} min one way";
+                Txt(R(x,y+282,306,25),estimate+(transfers?"":$"  ·  Auto limit {trip.limit} min"),14,Pearl);
+                FollowOption(x,y+330,selected,ref followCandidate);
                 if(Button(R(x,y+444,146,38),"‹  Candidates"))candidateId=0;
                 if(PrimaryButton(R(x+154,y+444,152,38),transfers?"Transfer":"Hire")){
                     if(!HireCandidate(person)){candidateRevision=-1;candidateId=0;Notify("Staffing changed · check available workers");}
@@ -139,7 +144,7 @@ namespace Haven
             Txt(R(x,y+48,306,24),applicants.Count+" eligible   ·   "+sim.LocalVacancies(selected,report)+" open positions",14,Muted);
             if(applicants.Count==0){
                 Txt(R(x,y+184,306,27),"No eligible candidates here.",15,White,true,1);
-                Txt(R(x,y+216,306,27),transfers?"Check the road connection and utilities.":"Try transfers from other workplaces.",13,Muted,false,1);
+                Txt(R(x,y+216,306,27),sim.VacancyBlock(selected)??(transfers?"No available local transfers.":"Try transfers from other workplaces."),13,Muted,false,1);
             }
             const int size=5;
             int pages=Max(1,(applicants.Count+size-1)/size);
@@ -151,7 +156,7 @@ namespace Haven
                 Portrait(x+7,r.y+7,40,StreetActor.Look(c),c.Id);
                 Txt(R(x+58,r.y+4,224,23),c.Name,15,White,true);
                 Txt(R(x+58,r.y+26,240,22),sim.Offer(selected,c).GradeName+"   ·   "+(transfers?c.Occupation:"Available"),13,Muted);
-                if(Action(r,"Review offer"))candidateId=c.Id;
+                if(Action(r,"Review offer")){candidateId=c.Id;candidateFrom=c.Work;followCandidate=NewWatch(selected);}
             }
             if(pages>1){
                 if(Button(R(x,y+393,47,31),"‹"))candidatePage=(candidatePage+pages-1)%pages;

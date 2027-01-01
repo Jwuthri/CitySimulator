@@ -1,5 +1,7 @@
 # Tidehaven experiment API
 
+[Paris traffic accuracy](ACCURACY.md) compares simulated traffic with recorded counts. [Explore individual streets](http://127.0.0.1:8765/accuracy) or open the [offline report](../../Build/Research/idfm/accuracy/report.html).
+
 See [how well the forecasts hold up](EVIDENCE.md) on unseen route changes ([dashboard](http://127.0.0.1:8765/evidence)).
 
 Explore [24-hour travel demand](http://127.0.0.1:8765/full-day), [verified openings and full-day replay](FULL_DAY.md).

@@ -55,3 +55,45 @@ Open `Build/StreetVision/Models/compare.html`. The 16 addresses and two angles c
 Run `Tools/Maps/StreetVision/capture-models.sh` to replay all three saved sets. This command uses no inference services. Use `--no-build` for an existing signed player with the trial loader. The verifier checks the raw model responses, photo and crop hashes, every field read back from the player, per-frame pose and original field of view. To regenerate the gallery from captures, use `trials.py gallery` in the environment above.
 
 For the original Muse run use `trials.py muse` with the locally installed `meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K` on Splash port 18637 and a 26G memory limit. It skips completed records. `luna.py` is a separate, explicitly paid step. It reserves each input before sending, keeps the public crop and width as the only site-specific inputs, and will skip previously sent requests. The approved requests for this trial have already been sent.
+
+## Façade depth and floor-specific trials
+
+The comparison in `Build/StreetVision/Relief/compare.html` uses the 16 Rue des Beaux-Arts wall strips and the same 32 camera views. Both controls are captured again in the same player as the new meshes. The gallery also links to the original game images from the previous experiment. It includes two distinct tests.
+
+- **Same predictions** replays both saved sets of building-level measurements. The old geometry uses one model-wide window pattern per façade. The new path searches the image for local window width, position and cornice gradients. It groups storefronts across upper bays, uses painted surfaces and stone piers to separate openings, and estimates the stone tint. The model's floor count stays fixed. The changes include the automatic local fitting stage.
+- **New floor survey** is available for models with a complete second survey. It keeps the original building material and roof prior, while predicting a separate set of window axes, shutters, crown type, rail type and balcony endpoints for each floor. Ground openings receive independent extents and types. No reference counts, address-specific geometry, edited model replies or photo textures are used.
+
+`StreetVisionRelief.cs` builds masonry and inset joinery at the highest two detail levels. The nearest mesh adds side returns, individual shutters, displays, projecting ironwork, shop signs and ornament. The distant mesh retains the building shell. The QA loader is opt-in and the normal map still uses its original baked survey.
+
+To replay offline, run `Tools/Maps/StreetVision/capture-relief.sh` from the project root. Use `--no-build` only with a signed player that already includes BuildRelief. The script reads the saved model files, reserves the shared player, and checks the assembly, loaded data, controls, photos and poses. It never sends requests. The gallery can be rebuilt independently with `relief.py gallery` in the Python environment described above.
+
+The local second survey is `elevations.py muse` using the same offline Splash model, port and environment as the previous Muse run. The optional Luna survey is a separate paid command and writes its own request markers under Relief. No paid inference is part of the build, viewer or game.
+
+## Matched floor surveys and material study
+
+Open `Build/StreetVision/FloorSurvey/compare.html`. Compare models shows the original panorama perspective, local Muse Glimmer 1.5 and GPT-6 Luna. Select a single model to compare the two finishes against the same street photo. Change address or view and zoom into the same area in all three panels. GPS, camera height, field of view and orientation use the original automatic fit. Small errors in building boundaries or the panorama pose can still move the entire façade.
+
+The 16 floor surveys use the same rectified input hashes, widths and structured fields. Each model retains its own earlier roof and material description. No hand edits or address-specific rules enter either reconstruction. The pre-existing visual review covers 12 readable façades. The report compares upper-floor count, the unique most frequent number of windows per floor and shutters on any upper floor. Ties in the window count are treated as misses. This check says little about door placement, colours, ornament or geometry hidden by vehicles.
+
+`finish.py` measures stone colour and local contrast, suppresses clipped highlights and synthesizes masonry, mortar, weathering and sill shading in metric wall coordinates. The glass map uses a static reflection from the nearest opposing survey plus curtain and shop colours. Window brightness drives blind coverage. A green patch near a sill can trigger an illustrative planter. Shutter hinge angles, wiring and plaque placement are procedural. Occlusions, reflections and misregistered windows can fool these heuristics. The maps only cover masonry and glass, with the joinery and ironwork built separately. They are diffuse colour maps with the game's glass shading and dynamic lighting. There is no measured roughness or view-correct reflection.
+
+### Replaying the comparison offline
+
+Run from the repository root with the original caches and both completed survey sets. Preserve an existing result by moving its `FloorSurvey` test directory aside before a full new capture. The benchmark refuses to replace existing player logs.
+
+```sh
+P="$PWD/Build/inputs/LiveAtlas/venv/bin/python"
+S="$PWD/Tools/Maps/StreetVision"
+export PYTHONPATH="$PWD/Build/inputs/StreetVision/lib:$S"
+"$P" "$S/floor_bench.py"
+"$P" "$S/floor_report.py"
+```
+
+The runner reserves the shared Mac player, reuses a current signed build or invokes `./Tools/mac.sh build`, and launches every variant with `./Tools/mac.sh play`. Each launch reads a separate local trial. The normal map retains its baked survey. The material test uses two 512 × 512 mipmapped RGBA layers per frontage in the existing texture array. The 16 pairs occupy roughly 43 MiB before temporary upload buffers. For a larger deployment, page nearby textures by district, use shared finishes at medium distance, and keep far shells. No model runs while the game draws a frame.
+
+### Interpreting the frame times
+
+- Compare `muse-before` with `muse` and `luna-before` with `luna` for the geometry change. Each pair uses the same saved building-wide answers. The renderer changes several things at once, so the difference includes shading, overdraw and mesh layout.
+- Compare `*-rows` with `*-finish` for materials and extra fittings with floor predictions held fixed. The texture maps replace many separate joint and curtain quads.
+- Each variant runs twice in separate processes with reversed ordering. The player pauses the simulation, disables pacing and VSync, then samples 120 end-of-frame intervals per street camera after warming up for 240 frames on the first view and 60 on subsequent views. Screenshots are captured after timing. The two launches give 3,840 frames per variant. FPS is 1,000 divided by mean frame time in milliseconds. The 95th percentile and external workload samples are included in `results.json`.
+- Mesh counts sum all 16 buildings at a single level of detail. A given frame sees only part of the street. These timings cover settled camera views in central Paris. They exclude startup, simulation under load, streaming between districts and a whole city with detailed façades.

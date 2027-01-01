@@ -174,8 +174,10 @@ namespace Haven
         // ---- The treasury ----------------------------------------------
         long owed;
         // Suburban authorities keep all but one percent, as with other taxes.
+        partial void TraceReceipt(long address,int source,long gross,long share);
         internal void Tax(long flat,long amount,int source=0){
             long share=flat<0?amount:amount/100;
+            TraceReceipt(flat,source,amount,share);
             if(source==1)State.pendingHousing.permits+=share;
             else if(source==2)State.pendingHousing.transfers+=share;
             else State.pendingHousing.property+=share;
@@ -184,6 +186,7 @@ namespace Haven
         internal void Grant(long address,int amount){
             if(amount<=0)return;
             int share=address<0?amount:(amount+99)/100;
+            TraceReceipt(address,3,amount,share);
             State.pendingHousing.aid+=share;owed-=share;external+=amount-share;
         }
         void PayTreasury(){

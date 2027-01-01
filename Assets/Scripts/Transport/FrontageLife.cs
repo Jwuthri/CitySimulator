@@ -412,7 +412,7 @@ namespace Haven
             int range=9,x0=RoundToInt(target.x/Size),z0=RoundToInt(target.z/Size);
             int left=Max(0,x0-range),right=Min(N-1,x0+range),near=Max(0,z0-range),far=Min(N-1,z0+range);
             CivicActivity(left,right,near,far,(int)minute);
-            int limit=frameCost>.032f?18:48;
+            const int limit=48;
             for(int z=near;z<=far&&added<limit;z++)
             for(int x=left;x<=right&&added<limit;x++){
                 int lot=Index(x,z);
@@ -480,6 +480,7 @@ namespace Haven
                     if(Rain<.35f&&shape.gardenRadius>2.7f&&(shift>=23||!shape.hasBalcony)){
                         float turn=minute*4+lot+seat*.49f;
                         float radius=shape.court&&shape.gardenRadius>4.4f&&t.kind==Kind.Homes?1.42f:Min(shape.gardenRadius*.77f,4.9f);
+                        if(shape.beds!=0)radius=Min(radius,Min(shape.gardenRadius,6)*.54f-.83f);
                         a.Position=World(shape.garden+new Vector2(Cos(turn),Sin(turn))*radius,.09f);
                         a.Forward=q*new Vector3(-Sin(turn),0,Cos(turn));
                         a.GardenStop=false;gait=Repeat(turn*radius,150)*5;
@@ -509,7 +510,7 @@ namespace Haven
                 var shape=plots.sites[lot].Envelope(t);
                 if(shape==null)continue;
                 var rot=Quaternion.Euler(0,t.parcel.yaw,0);
-                if((shape.hasBalcony||shape.hasCafe)&&Adaptable(t))
+                if(shape.hasCafe&&LiveTerrace(t)||shape.hasBalcony&&Adaptable(t))
                     Furnish(lot,t,shape,rot);
                 var door=t.parcel.Center+rot*new Vector3(shape.doorX,0,shape.doorZ);
                 if(!GeometryUtility.TestPlanesAABB(planes,new Bounds(door+Vector3.up*1.5f,Vector3.one*4)))continue;

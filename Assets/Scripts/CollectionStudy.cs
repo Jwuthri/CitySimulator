@@ -11,7 +11,8 @@ namespace Haven {
         internal readonly Dictionary<int,(int units,int street)> requests=new();
         readonly Dictionary<int,int> delivered=new();
         internal (int id,Tile yard,int street) candidate;
-        internal int transferFrom=-1;
+        internal int transferFrom=-1,secondTransfer=-1;
+        internal readonly HashSet<int> reachable=new();
         internal int Served {get;private set;}
         internal CollectionStudy(CitySim city,int side,bool extended){
             sim=city;size=side;outreach=extended;
@@ -27,11 +28,12 @@ namespace Haven {
         }
         internal int Supply(int id)=>delivered.GetValueOrDefault(id);
         internal void Collect(bool first=false,bool full=false,bool protect=false){
-            delivered.Clear();affected.Clear();Served=0;
+            delivered.Clear();affected.Clear();reachable.Clear();Served=0;
             void Round(int id,Tile yard,int front){
                 int district=District(front);
                 if(district==0)return;
                 if(id==transferFrom&&yard.jobs>0)yard.jobs--;
+                if(id==secondTransfer&&yard.jobs>0)yard.jobs--;
                 if(full)yard.jobs=Catalog.JobCapacity(yard);
                 int left=Catalog.ReadyCapacity(yard);
                 for(int pass=0;pass<(protect?2:1);pass++){
@@ -45,7 +47,9 @@ namespace Haven {
                             affected.Add(target);
                             q=(Catalog.ServiceDemand(t,Kind.Waste),sim.Frontage(target));
                         }
-                        if(left==0||q.units==0||District(q.street)!=district)continue;
+                        if(q.units==0||District(q.street)!=district)continue;
+                        if(planned)reachable.Add(target);
+                        if(left==0)continue;
                         int prior=Supply(target),take=System.Math.Min(left,q.units-prior);
                         if(take<=0)continue;
                         delivered[target]=prior+take;left-=take;
@@ -80,15 +84,16 @@ namespace Haven {
                 if(point.x<26||point.x>right-26||point.y<98||point.y>H-124)continue;
                 var r=R(point.x-21,point.y+13,42,21);
                 Fill(r,Ink,6);
-                Txt(r,item.Value==0?"✓":item.Value.ToString("+#;-#"),12,item.Value<0?Rose:Mint,true,1);
+                Txt(r,o.unreachable.Contains(id)?"Road":item.Value==0?"✓":item.Value.ToString("+#;-#"),12,item.Value<0?Rose:Mint,true,1);
             }
+            if(paintingStage||returnBlockSite!=null)return;
             float y=H-(CityBarVisible?134:198);
-            bool compare=o.reserved!=o.wasteFirst;
+            bool compare=o.reserved!=o.pickups;
             if(compare)y-=23;
             var card=R(16,y,340,compare?83:60);Fill(card,Ink,10);
-            string hire=o.firstHire?$"One hire +{Money(o.firstCost)}/mo":o.services.Exists(s=>s.model.kind==Kind.Waste)?"No local hire available":"Current crews";
-            Txt(R(26,y+3,321,25),$"Waste   {o.wasteFirst}/{o.wasteNeed}   ·   "+hire,13,White,true);
-            Txt(R(26,y+28,321,23),"✓ covered    − missing or lost    + newly served",13,Pearl);
+            string hire=o.crewCount>0?$"+{o.crewCount} staff · {Signed(o.crewCost)}/mo":"Current crews";
+            Txt(R(26,y+3,321,25),$"Waste   {o.pickups}/{o.wasteNeed}   ·   "+hire,13,White,true);
+            Txt(R(26,y+28,321,23),"✓ served   − short   + gained   Road = out of reach",13,Pearl);
             if(compare)Txt(R(26,y+51,321,23),$"Serving existing doors first   {o.reserved}/{o.wasteNeed}",13,Gold);
         }
     }

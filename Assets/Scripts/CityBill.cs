@@ -6,7 +6,8 @@ namespace Haven {
     // Same units as CityStats. A completed month keeps the closing rates
     // separately from the actual operating settlement.
     [Serializable] public struct CityBill {
-        public bool known;
+        public bool known,landKnown;
+        public int land;
         public int roads,power,water,waste,schools,health,safety,transit,other,policies;
         public TaxBands taxes;
         internal static int Group(Kind k)=>k switch{
@@ -29,17 +30,19 @@ namespace Haven {
         };
         internal int Total=>roads+power+water+waste+schools+health+safety+transit+other+policies;
         // Signed impact on the closing monthly rate. Codes 0–9 are costs,
-        // 10–18 are tax bands and 19 is the scheduled debt payment.
+        // 10–18 are tax bands, 19 is debt service and 20 is the city levy.
         internal (int code,int impact) LargestChange(CityBill actual,int debtChange){
             int code=19,impact=-debtChange;
             for(int i=0;i<19;i++){
                 int delta=i<10?Cost(i)-actual.Cost(i):actual.taxes[i-10]-taxes[i-10];
                 if(Math.Abs(delta)>Math.Abs(impact)){code=i;impact=delta;}
             }
+            if(landKnown&&actual.landKnown&&Math.Abs(actual.land-land)>Math.Abs(impact))return (20,actual.land-land);
             return (code,impact);
         }
         internal static CityBill Read(CityStats rates,int roadCost){
             var bill=rates.bills;
+            bill.landKnown=true;bill.land=rates.LandTax;
             bill.known=true;bill.roads=roadCost;
             bill.transit=rates.BusExpense+rates.MetroExpense+rates.RailExpense;
             bill.policies=rates.Policies;bill.taxes=rates.Taxes;
@@ -141,7 +144,11 @@ namespace Haven {
             Txt(R(x,y+411,356,26),"Current expenses   "+Money(live.Total)+"/mo",15,White,true);
             Txt(R(x,y+440,356,25),"Interest "+Money(wallet.Interest)+"   ·   Principal "+Money(wallet.Principal),14,Pearl);
             Txt(R(x,y+468,356,25),"After debt   "+Dollars(sim.Stats.Net)+"/mo",15,sim.Stats.Net<0?Rose:Mint,true);
-            Txt(R(x,y+509,740,26),"Rates change daily. Loans, permits and sales only affect cash. Gold marks the largest cost change.",13,Muted);
+            string levy=last.landKnown?Money(last.land):"—";
+            string average=m.opening.known?Money((int)(m.opening.landRates/30)):"—";
+            Txt(R(x,y+503,740,23),$"City levy / mo   ·   Now {Money(live.land)}   ·   Last close {levy}   ·   Month average {average}",13,Gold,true);
+            string settled=m.opening.known?$"Permits, transfers and sales {Dollars(m.opening.oneOff)} · Old waste cleared {m.opening.oldCleared:N0}":"Earlier service history unavailable";
+            Txt(R(x,y+527,740,22),settled,13,Muted);
             if(m.settled.known&&wallet.previousClose.known&&wallet.previousClose.day==m.day-30){
                 long tax=m.settled.sources.property-wallet.previousClose.sources.property;
                 long interest=m.settled.interest-wallet.previousClose.interest;

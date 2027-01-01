@@ -119,7 +119,7 @@ namespace Haven
              catch(UnauthorizedAccessException e){Debug.LogWarning("Camera CSV unavailable. "+e.Message);}
         }
 
-        void Detail(string id,int i){
+        internal void Detail(string id,int i){
             ref Sample s=ref samples[i];
             Debug.Log($"Peak {id} step {i%length+1} frame {s.frame} at {s.stamp:F3}s, wall {s.wall:F2} engine {s.engine:F2} ms, before cull {s.before:F2}, camera {s.render:F2}, post to update {s.gap:F2}, update {s.update:F2} ms, focused {s.focused}, focus events {s.focusEvents}, collections {s.collections}, cache hits {s.hits}, prefetches {s.prefetch}, mirrors {s.mirrors}, actors {s.actors}, distance {s.distance:F1}");
         }

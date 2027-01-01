@@ -94,11 +94,16 @@ namespace Haven
             var route=routes[parisPage];
             var stations=route.stations;
             bool live=route.runs.Length>0;
-            int inCity=0,aboard=0,waiting=0;
+            int inCity=0,aboard=0,waiting=0,standing=0,left=0,retry=0,road=0,walk=0,transfer=0;
+            float late=0;
             foreach(var s in stations)if(s.tile>=0)inCity++;
             foreach(var run in route.runs){
                 aboard+=metro.Lines[run.line].Onboard;
                 waiting+=metro.Lines[run.line].Waiting;
+                var t=passengers.lines[Passengers.M+run.line];
+                if(t?.standing==null)continue;
+                standing+=ShuttleClock.Sum(t.standing);left+=t.leftBehind;retry+=t.reboarded;
+                road+=t.byRoad;walk+=t.onFoot;transfer+=t.byTransit;late=Max(late,t.delay);
             }
             string summary=inCity==0?"Regional service":live?inCity+" in city":"Onward service";
             Txt(R(x,y,239,28),route.Code+"   ·   "+summary,16,White,true);
@@ -121,11 +126,12 @@ namespace Haven
             }
             y+=229;
             var status=R(x,y,314,23);
-            Txt(status,live?$"{aboard:N0} aboard   ·   {waiting:N0} waiting   ·   est.":$"{parisFirst+1}–{Min(parisFirst+8,stations.Length)} of {stations.Length} stops   ·   Regional connection",13,Pearl);
-            if(live&&status.Contains(mouseUI))tip="City trains · IDFM station entry estimates, residents and event riders";
+            Txt(status,live?$"{aboard:N0} aboard · {standing:N0} standing · {waiting:N0} waiting":$"{parisFirst+1}–{Min(parisFirst+8,stations.Length)} of {stations.Length} stops   ·   Regional connection",13,Pearl);
+            if(live&&status.Contains(mouseUI))tip=$"Last 10 min · {retry} boarded after waiting · {transfer} switched lines · {road} car / taxi · {walk} walking";
             if(live){
                 var l=metro.Lines[railIndex];
-                Txt(R(x,y+28,170,33),l.Broken?"Street missing":$"{l.Fleet} trains   ·   {l.Headway} min",14,l.Broken?Rose:Mint,true);
+                Txt(R(x,y+25,167,18),l.Broken?"Street missing":$"{l.Fleet} trains · {l.Headway} min",13,l.Broken?Rose:Mint,true);
+                Txt(R(x,y+43,167,18),$"{left} left behind · +{RoundToInt(late*60)}s max",12,left>0?Gold:Pearl);
                 if(l.Active&&PrimaryButton(R(x+169,y+28,145,33),"Watch boarding"))WatchLine(Passengers.M+railIndex);
             }else if(PrimaryButton(R(x,y+28,314,33),$"{sim.Region.lines[parisPage].boardings:N0} boardings   /   Open map"))ShowRegion(parisPage);
         }

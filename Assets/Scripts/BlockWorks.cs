@@ -10,7 +10,9 @@ namespace Haven {
         readonly Dictionary<Kind,(CurveParcel plot,Tile model)> heldServices=new();
         sealed class WorkPlan {
             internal HashSet<Kind> custom=new();
-            internal int powerBudget,waterBudget;
+            internal int powerBudget,waterBudget,levy=-1,crew;
+            internal bool powerOnly,waterOnly,yardOnly,repay;
+            internal bool FundingOnly(Kind k)=>k==Kind.Power?powerOnly:k==Kind.Water?waterOnly:k==Kind.Waste&&yardOnly;
             internal WorkPlan Copy(){
                 var next=(WorkPlan)MemberwiseClone();
                 next.custom=new HashSet<Kind>(custom);
@@ -25,10 +27,13 @@ namespace Haven {
             internal readonly Dictionary<int,CurveParcel> shapes=new();
             internal readonly List<int> road=new();
             internal readonly HashSet<int> groups=new();
-            internal int price,monthly,p,w,delay,wasteNeed,wasteNow,wasteFull,extraStaff;
+            internal int price,monthly,p,w,delay,wasteNeed,wasteFull,extraStaff;
             internal string error;
-            internal bool firstHire;
-            internal int firstCost,wasteFirst,reserved;
+            internal int reserved,crewCost,crewCount,pickups,yardId=-1;
+            internal int wasteNow=>rounds[0];
+            internal readonly int[] rounds=new int[3],payroll=new int[3];
+            internal readonly HashSet<int> unreachable=new();
+            internal List<Citizen> candidates=new();
             internal readonly Dictionary<int,int> marks=new();
             internal readonly List<int> alignment=new();
             internal readonly List<Tile> segments=new();
@@ -37,6 +42,10 @@ namespace Haven {
             internal static Tile Connector=>new Tile{kind=Kind.Road,level=1};
         }
         WorkPlan works=new();
+        void ClearWorks(){
+            works=new WorkPlan{levy=works.levy,repay=works.repay};
+            ReviewQuote();
+        }
         WorkOrder orderQuote=new();
         bool WorkConflict(int id){
             for(int j=0;j<reviewSites.Count;j++)
@@ -117,7 +126,9 @@ namespace Haven {
                 }
                 int id=Footprint.Owner(tiles,at);
                 var prior=tiles[id];bool expand=prior.kind==kind;
-                if(expand&&(prior.mapped||prior.build!=0||prior.quality>=3||Catalog.Funding(prior)==0||!CanEdit(id))){
+                bool funding=works.FundingOnly(kind);
+                if(funding&&!expand){o.error="Reselect the existing plant";return;}
+                if(expand&&(prior.mapped||prior.build!=0||(!funding&&prior.quality>=3)||Catalog.Funding(prior)==0||!CanEdit(id))){
                     o.error="Choose an active, expandable site";return;
                 }
                 var box=plot!=null?Footprint.At(at,design):expand?Footprint.At(id,prior):new Footprint(at%N,at/N,size,size);
@@ -132,7 +143,7 @@ namespace Haven {
                     }
                 }
                 var t=plot!=null?design:expand?prior:box.SizeTile(new Tile{kind=kind,design=1,level=1},id);
-                if(expand)t.quality++;
+                if(expand){if(!funding)t.quality++;}
                 else if(plot==null)t=DistrictPlan.Apply(t,tiles[id].district,id);
                 else if(!tiles[id].district.Equals(t.district)||PolicyIssue(id,plot,t,plot.street,plot.fit.yaw)!=null){
                     o.error="Check current district rules";return;
@@ -141,7 +152,7 @@ namespace Haven {
                 if(budget>0)t.serviceCut=(byte)(100-budget);
                 int group=expand?prior.group:ServiceGroup(t,box);
                 if(group==0||!o.groups.Contains(group)){o.error="Site needs a connected street";return;}
-                int cost=expand?UpgradeCost(t)+Mathf.Max(0,Catalog.Price(t)-Catalog.Price(prior)):Catalog.Price(t);
+                int cost=funding?0:expand?UpgradeCost(t)+Mathf.Max(0,Catalog.Price(t)-Catalog.Price(prior)):Catalog.Price(t);
                 int gain=Catalog.Supply(t)-(expand?Catalog.Supply(prior):0);
                 o.p+=(kind==Kind.Power?gain:0)-Catalog.PowerLoad(t)+(expand?Catalog.PowerLoad(prior):0);
                 o.w+=(kind==Kind.Water?gain:0)-Catalog.WaterLoad(t)+(expand?Catalog.WaterLoad(prior):0);
@@ -190,30 +201,9 @@ namespace Haven {
             if(yard.model.kind==Kind.Waste){
                 var t=yard.model;
                 t.connected=true;t.power=pAfter+powerDelta>=0;t.water=wAfter+waterDelta>=0;
-                int group=ServiceGroup(t,yard.box);
                 model.candidate=(yard.id,t,t.parcel.Active?t.parcel.street:sim.SiteFront(yard.box));
-                o.firstHire=t.jobs<Catalog.JobCapacity(t)&&t.power&&t.water&&sim.LocalApplicants(group)>0;
-                if(o.firstHire){
-                    var hired=t;hired.jobs++;
-                    o.firstCost=Catalog.Upkeep(hired)-Catalog.Upkeep(t);
-                }
             }
-            model.Collect();
-            o.wasteNow=model.Served;
-            if(o.firstHire)model.Collect(first:true);
-            o.wasteFirst=model.Served;
-            foreach(var pair in model.requests){
-                int id=pair.Key;
-                o.marks[id]=model.Supply(id)-pair.Value.units;
-            }
-            foreach(var id in model.affected){
-                int change=model.Supply(id)-tiles[id].coverage.x;
-                if(change!=0)o.marks[id]=change;
-            }
-            model.Collect(first:o.firstHire,protect:true);
-            o.reserved=model.Served;
-            model.Collect(full:true);
-            o.wasteFull=model.Served;
+            ForecastCrew(o,model);
         }
         void PurchaseWorks(WorkOrder o,int project){
             if(o.road.Count>0){
@@ -230,8 +220,16 @@ namespace Haven {
                 linkBlock=project;wallet.Money-=edit.price;Record(edit);ApplyEdit(edit);
             }
             foreach(var item in o.services){
-                linkBlock=project;var t=item.model;
+                var t=item.model;
+                if(works.FundingOnly(t.kind)&&tiles[item.id].serviceCut==t.serviceCut)continue;
+                linkBlock=project;
                 if(tiles[item.id].kind==Kind.Empty)t.build=Catalog.Duration(t);
+                if(works.FundingOnly(t.kind)){
+                    var change=new Edit();
+                    change.ids.Add(item.id);change.before.Add(tiles[item.id]);
+                    tiles[item.id].serviceCut=t.serviceCut;
+                    Record(change);ApplyEdit(change);continue;
+                }
                 if(!o.shapes.TryGetValue(item.id,out var plot)){ChargeSite(item.box,item.id,t,item.cost);continue;}
                 int id=item.id;
                 var edit=new Edit{price=item.cost,added=new[]{plot}};
@@ -246,8 +244,10 @@ namespace Haven {
         void PickWork(int id,bool held=false){
             if((uint)id>=Count)return;
             var kind=works.pick==3?Kind.Power:works.pick==4?Kind.Water:works.pick==6?Kind.Waste:Kind.Empty;
-            if(kind==Kind.Power)works.powerBudget=0;
-            if(kind==Kind.Water)works.waterBudget=0;
+            bool existing=!held&&tiles[Footprint.Owner(tiles,id)].kind==kind;
+            if(kind==Kind.Power){works.powerBudget=0;works.powerOnly=existing;}
+            if(kind==Kind.Water){works.waterBudget=0;works.waterOnly=existing;}
+            if(kind==Kind.Waste){works.yardOnly=existing;works.crew=0;}
             if(held)works.custom.Add(kind);else works.custom.Remove(kind);
             switch(works.pick){
                 case 5:works.handle=id;break;
@@ -286,7 +286,7 @@ namespace Haven {
         void WorksSheet(float x,float y){
             var o=orderQuote;
             if(PlannerButton(R(x,y,146,31),"‹  Estimates")){blockTab=3;works.pick=0;}
-            if(PlannerButton(R(x+153,y,147,31),"Clear works")){works=new WorkPlan();ReviewQuote();}
+            if(PlannerButton(R(x+153,y,147,31),"Clear works")){ClearWorks();return;}
             for(int i=1;i<=3;i++)if(PlannerButton(R(x+101*(i-1),y+39,98,30),i+" × "+i,works.size==i))works.size=i;
             void Pick(int dy,string label,int k,int id,int amount){
                 Kind kind=k==3?Kind.Power:k==4?Kind.Water:k==6?Kind.Waste:Kind.Empty;
@@ -302,16 +302,20 @@ namespace Haven {
             Pick(108,"Power",3,works.power,o.services.Find(t=>t.model.kind==Kind.Power).cost);
             Pick(142,"Water",4,works.water,o.services.Find(t=>t.model.kind==Kind.Water).cost);
             Pick(176,"Waste",6,works.waste,o.services.Find(t=>t.model.kind==Kind.Waste).cost);
-            string hint=works.pick==1?"Click first road":works.pick==2?"Click opposite road":works.pick>0?"Click land or a utility to expand":"Click land to build or a plant to expand";
+            string hint=works.pick==1?"Click first road":works.pick==2?"Click opposite road":works.pick>0?"Click land or an existing utility":"Select a plant to adjust its budget";
             if(works.pick==5)hint="Click a bend handle on the map";
-            if(works.end>=0&&works.pick==0){
+            if(works.waste>=0&&tiles[works.waste].kind==Kind.Waste&&works.pick==0&&works.end<0){
+                if(PlannerButton(R(x,y+210,300,28),works.yardOnly?"Existing yard · switch to expansion":"Expand yard · use current size")){
+                    works.yardOnly=!works.yardOnly;ReviewQuote();return;
+                }
+            }else if(works.end>=0&&works.pick==0){
                 if(PlannerButton(R(x,y+210,114,28),works.handle<0?"Add bend":"Straighten")){
                     if(works.handle<0)works.pick=5;else{works.handle=-1;ReviewQuote();}
                 }
                 Txt(R(x+119,y+210,181,24),$"{o.length*.01f:0} m  ·  Two-way  ·  2 joins",12,AccentInk,true);
             }else Txt(R(x,y+210,300,24),hint,13,AccentInk,true);
             Txt(R(x,y+239,300,23),$"Works {Money(o.price)}  ·  {Money(o.monthly)}/mo   ·  {o.delay} days",13,TypeInk,true);
-            Txt(R(x,y+262,300,23),$"Waste {o.wasteNow} now · {o.wasteFirst} +hire · {o.wasteFull} max / {o.wasteNeed}",13,AccentInk,true);
+            if(PlannerButton(R(x,y+262,300,23),$"Waste {o.pickups}/{o.wasteNeed}   ·   Compare crews  ›")){works.pick=0;blockTab=15;return;}
             if(o.error!=null||rowError!=null)Txt(R(x,y+290,300,40),o.error??rowError,13,ErrorInk);
             else WorksForecast(x,y+284);
             if(PlannerButton(R(x,y+353,143,32),"Fit utilities")){works.pick=0;blockTab=14;MeasureUtilities();return;}

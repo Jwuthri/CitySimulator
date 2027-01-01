@@ -27,6 +27,7 @@ namespace Haven
 
         void ResetProfile(){
             EndPhoto();
+            finishBrush=null;finishDrag=false;
             profile=ProfilePage.Facts;
             finishTurns=0;
             finishLot=-1;compareStyle=false;draftStyle=default;
@@ -34,6 +35,7 @@ namespace Haven
         void RefreshFinish(){
             if(photoPart!=null&&(panel!=Panel.Inspect||(profile!=ProfilePage.Architecture&&profile!=ProfilePage.Studio)||detail>=0||selected!=photoPart.tile))EndPhoto();
             if(Editing)return;
+            if(Styling&&finishBrush!=null&&!compareStyle){view.ShowFinishes(finishBrush);return;}
             if(!Styling||compareStyle||tiles[selected].style.Key==draftStyle.Key){view.ClearDraft();return;}
             view.ShowStyle(selected,draftStyle);
         }
@@ -42,7 +44,7 @@ namespace Haven
             byte before=tiles[selected].finish;
             if(tiles[selected].style.Key==draftStyle.Key)return;
             // Undo of paint must never restore old tenants, jobs or service levels.
-            Record(new Edit{paintLot=selected,paintBefore=before,bandsBefore=tiles[selected].facade});
+            Record(new Edit{paintLot=selected,paintFront=tiles[selected].keepFront,paintBefore=before,bandsBefore=tiles[selected].facade});
             sim.Restyle(selected,draftStyle);
             view.ClearDraft();view.Changed();ResetProfile();Preview();Notify("Building appearance updated");
         }
@@ -163,7 +165,7 @@ namespace Haven
         }
 
         void FinishPreview(float x,float y,Tile t){
-            if(!compareStyle)t.style=draftStyle;
+            if(!compareStyle)t=t.Finished(draftStyle);
             LotCard(R(x,y,351,148));
             Fill(R(x+12,y+11,133,126),Recess,8);
             if(Event.current.type==EventType.Repaint){
@@ -219,7 +221,7 @@ namespace Haven
             if(profile==ProfilePage.Facts)return false;
             if(profile==ProfilePage.Studio&&part!=null){PhotoSheet(x,y,part);return true;}
             bool summary=profile==ProfilePage.Summary;
-            LotCard(R(x,y,351,summary?548:Styling?477:230));
+            LotCard(R(x,y,351,summary?548:Styling?finishBrush==null?477:318:230));
             if(Styling){
                 Txt(R(x+21,y+10,117,41),"Style editor",17,White,true);
                 Fill(R(x+134,y+13,157,34),Recess,7);
@@ -244,13 +246,15 @@ namespace Haven
                 Txt(R(x,y+34,306,27),t.build>0?"Complete construction to edit the finish.":protectedArt?"Keeps its original shape and materials.":"This design uses its own materials.",13,Pearl);
                 if(Button(R(x,y+93,306,37),"Back to building"))ResetProfile();
             }else{
+                if(finishBrush!=null){BrushSheet(x,y);return true;}
                 int previous=draftStyle.Key;
                 Swatches(x,y,0,7,"Walls",WallNames,WallColors);
                 Swatches(x,y+86,3,7,"Trim",FrameNames,FrameColors);
                 FloorStyles(x,y+171,t);
                 if(CityBarVisible)FinishPreview(x-22,y+416,t);
-                if(Button(R(x,y+355,150,36),"Apply style",draftStyle.Key!=t.style.Key))ApplyFinish();
-                if(Button(R(x+157,y+355,68,36),"Reset"))draftStyle=default;
+                if(Button(R(x,y+355,79,36),"Apply",draftStyle.Key!=t.style.Key)){ApplyFinish();return true;}
+                if(Button(R(x+85,y+355,71,36),"Brush")){BeginFinishBrush();return true;}
+                if(Button(R(x+162,y+355,63,36),"Reset"))draftStyle=default;
                 if(Button(R(x+232,y+355,74,36),"Cancel")){ResetProfile();view.ClearDraft();Preview();return true;}
                 if(draftStyle.Key!=previous)compareStyle=false;
             }

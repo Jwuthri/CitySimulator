@@ -197,8 +197,11 @@ namespace Haven
                 preview[i]=Palette(10,188);
             }
         }
-        void ChargeSite(Footprint box,int id,Tile plan,int amount){
+        void ChargeSite(Footprint box,int id,Tile plan,int amount,bool renovation=false){
             var edit=new Edit{price=amount};
+            if(renovation&&Zoned(plan.kind)&&!tiles[id].mapped){
+                edit.renovated=id;edit.renovationLevel=plan.level;
+            }
             for(int n=0;n<box.Area;n++){
                 int i=box.Cell(n);
                 edit.ids.Add(i);edit.before.Add(tiles[i]);

@@ -76,13 +76,24 @@ namespace Haven
                     // Never carry residents, contracts or an active shop ledger across.
                     if(t.people>0||Catalog.FilledJobs(t)>0||sim.TryWorker(id,0,out _)||
                        t.kind==Kind.Homes&&sim.Property(id).Households>0)q.error="Requires zero tenants and workers";
-                    else if(t.kind==Kind.Industry||t.district.Active||t.parcel.Active||t.Area>1||
+                    else if(t.parcel.Active){
+                        var report=sim.Report(id);
+                        if(t.kind!=Kind.Shops&&t.kind!=Kind.Offices||Catalog.Mixed(t))q.error="Requires a shop or office";
+                        else if(report.Lease!=0)q.error="New tenant already signed";
+                        else if(report.Bankrupt||report.Capital<0)q.error="Resolve the closure or debt first";
+                        else if(t.condition.closed>0||t.condition.unsafeSpace>0)q.error="Reopen closed space first";
+                    }
+                    else if(t.kind==Kind.Industry||t.district.Active||t.Area>1||
                        t.wings.Custom||t.rules.Planned||Catalog.Mixed(t)||t.style.Key!=0)q.error="Use the site designer for this plan";
                     else if(sim.Report(id).Bankrupt)q.error="Resolve the closure first";
                     if(q.error!=null)return q;
                     after.kind=t.kind==Kind.Offices?Kind.Shops:Kind.Offices;
                     after.design=0;after.condition=new Viability{relief=90};
                     after.age=after.distress=after.declineCause=0;after.declineSince=0;
+                    if(t.parcel.Active){
+                        q.error=CheckReuse(id,t,ref after);
+                        if(q.error!=null)return q;
+                    }
                     q.plan=after;q.cost=Max(230,basis/2);break;
             }
             if(q.days>0){
@@ -97,10 +108,29 @@ namespace Haven
             if(wallet.Money<q.cost)q.error??="Insufficient funds";
             return q;
         }
+        string CheckReuse(int id,Tile old,ref Tile after){
+            if(!ParcelBook.For(tiles).sites.TryGetValue(id,out var p))return "Missing survey";
+            if(!p.FitsPlan(after.wings)||!after.rules.Allows(after.wings))return "Incompatible floor plan";
+            var original=p.Envelope(old);
+            after.shellSetback=old.ExistingSetback;
+            after=p.Measure(after);
+            var next=p.Envelope(after);
+            if((original==null)!=(next==null)||original!=null&&
+               (original.doorX!=next.doorX||original.doorZ!=next.doorZ||!System.Linq.Enumerable.SequenceEqual(original.roof,next.roof)))
+                return "Conversion would move the walls or door";
+            if(Catalog.JobCapacity(after)<1)return "No usable workplaces";
+            string rule=PolicyIssue(id,p,after,p.street,p.fit.yaw);
+            if(rule!=null)return rule;
+            var access=new ParkingLot(id,after,p.street,p.fit.yaw,p);
+            if(access.fromStreet==null)return "Keep the entrance accessible";
+            var permit=sim.SurveyPermit(after,Footprint.At(id,after),out _,out _);
+            return permit==Permit.Ready||permit==Permit.Review?null:PermitHint(permit);
+        }
         bool OrderWork(int id,Intervention action){
             var q=PriceWork(id,action);
             if(action==Intervention.Wait||q.error!=null)return false;
-            var edit=new Edit{price=q.cost,rescueDay=wallet.Day};
+            var edit=new Edit{price=q.cost,rescueDay=wallet.Day,
+                reuse=action==Intervention.Convert&&tiles[id].parcel.Active?id:-1};
             edit.ids.Add(id);edit.before.Add(tiles[id]);
             tiles[id]=q.plan;wallet.Money-=q.cost;
             Record(edit);ApplyEdit(edit);PlayBuild();

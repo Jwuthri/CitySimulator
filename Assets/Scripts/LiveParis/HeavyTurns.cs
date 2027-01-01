@@ -15,7 +15,13 @@ namespace Haven
             internal readonly List<Vector3> points=new(),heading=new();
             internal readonly List<float> metres=new();
             internal float Length=>metres.Count==0?0:metres[^1];
-            internal void Reset(){points.Clear();heading.Clear();metres.Clear();}
+            internal bool reverseIn;
+            internal float bay;
+            internal void Reset(){bay=0;reverseIn=false;points.Clear();heading.Clear();metres.Clear();}
+            internal void Trim(int count){
+                int n=points.Count-count;
+                points.RemoveRange(count,n);heading.RemoveRange(count,n);metres.RemoveRange(count,n);
+            }
             internal void Add(Pose q){
                 float d=points.Count==0?0:Vector3.Distance(points[^1],q.p);
                 if(d<.001f&&points.Count!=0)return;
@@ -107,6 +113,36 @@ namespace Haven
             }
             bends[key]=0;return false;
         }
+        readonly Dictionary<int,int> priorService=new();
+        readonly Queue<int> deliveries=new();
+        internal bool ServiceLoop(int start,Course course){
+            if(!BusEdge(start,-1)||!life.Permitted(start)||!Start(truck,start,course)||
+               !Open(truck,Station(truck,start)))return false;
+            priorService.Clear();deliveries.Clear();
+            priorService[start]=-1;deliveries.Enqueue(start);
+            while(deliveries.Count>0&&priorService.Count<800){
+                int e=deliveries.Dequeue();
+                for(int j=map.first[e];j>=0;j=map.next[j]){
+                    if(j!=start&&priorService.ContainsKey(j)||!BusEdge(j,e)||!life.Permitted(j,e)||!Link(truck,e,j))continue;
+                    if(j==start){
+                        reverse.Clear();
+                        for(int k=e;k!=start;k=priorService[k])reverse.Add(k);
+                        if(reverse.Count<3)continue;
+                        int last=start;
+                        Start(truck,start,course);
+                        for(int i=reverse.Count-1;i>=0;i--){
+                            Link(truck,last,reverse[i],course);last=reverse[i];
+                        }
+                        Link(truck,last,start,course);
+                        if(course.Length>35)return true;
+                    }else{
+                        priorService[j]=e;deliveries.Enqueue(j);
+                    }
+                }
+            }
+            return false;
+        }
+
         internal bool Start(Body body,int e,Course route){
             route.Reset();
             var q=Station(body,e);

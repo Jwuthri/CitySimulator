@@ -25,8 +25,9 @@ namespace Haven
             int cursor=start+hubs.Length;
             var reserved=new int[trains.Length];var openings=new int[hubs.Length];
             for(int i=0;i<hubs.Length;i++)openings[i]=areas[i].vacant/4;
-            for(int i=bookings.Length-1;i>=0;i--){
-                if(reservedTrips.Contains(i))continue;
+            for(int index=offerOrder.Length-1;index>=0;index--){
+                int i=offerOrder[index];
+                if(reservedTrips.Contains(i)||preference[i]<=0)continue;
                 var b=bookings[i];
                 if(!hubs[b.home].city||hubs[b.work].city||openings[b.work]==0)continue;
                 bool full=false;

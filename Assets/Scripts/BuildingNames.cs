@@ -43,12 +43,17 @@ namespace Haven
 
         // Signs share a Latin alphabet. Return null if the name needs another
         // one, so the caller can use a plain word instead of a broken sign.
-        internal static string Sign(string name,int limit=20){
+        internal static string Sign(string name,int limit=20,bool accents=false){
             if(name==null)return null;
             var b=new StringBuilder(name.Length);
             int letters=0,missing=0;
             foreach(char raw in name.Replace("œ","oe").Replace("Œ","OE").Replace("æ","ae").Replace("ß","ss").Normalize(NormalizationForm.FormD)){
-                if(CharUnicodeInfo.GetUnicodeCategory(raw)==UnicodeCategory.NonSpacingMark)continue;
+                if(CharUnicodeInfo.GetUnicodeCategory(raw)==UnicodeCategory.NonSpacingMark){
+                    // Only the vector shop alphabet supports combining marks.
+                    if(accents&&b.Length>0&&raw is '\u0300' or '\u0301' or '\u0302' or '\u0308' or '\u0327')
+                        b.Append(raw);
+                    continue;
+                }
                 char c=char.ToUpperInvariant(raw);
                 if(c=='’')c='\'';
                 if(c>='A'&&c<='Z'||c>='0'&&c<='9'){letters++;b.Append(c);}

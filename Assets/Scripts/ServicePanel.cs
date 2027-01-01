@@ -262,7 +262,17 @@ namespace Haven
             if(portion>0)Fill(R(x+7,y+173,portion,6),Muted,3);
             if(funding>0)Fill(R(x+7,y+173,funding*2.92f,6),Mint,3);
             Fill(R(x+portion,y+168,15,16),White,8);
-            Txt(R(x,y+190,170,24),t.jobs>limit?"Jobs cut   "+(t.jobs-limit):"Monthly cost",14,t.jobs>limit?Gold:Muted);
+            string impact=t.jobs>limit?"Jobs cut   "+(t.jobs-limit):"Monthly cost";
+            if(settingBudget&&school&&limit<t.jobs){
+                int lost=Max(0,report.Enrollment-limit*Catalog.PupilsPerTeacher);
+                impact=$"{lost} pupils at risk";
+            }
+            if(settingBudget&&(t.kind==Kind.Power||t.kind==Kind.Water)&&t.group!=0){
+                sim.CapacityAt(selected,t.kind,out int demand,out int supply);
+                int spare=supply-Catalog.Supply(t)+Catalog.Supply(plan)-demand;
+                impact=$"Spare now {spare:+#;-#;0}";
+            }
+            Txt(R(x,y+190,170,24),impact,14,t.jobs>limit||settingBudget?Gold:Muted);
             Txt(R(x+166,y+190,140,24),Money(Catalog.Upkeep(plan)),15,White,true,2);
             if(Catalog.StaffLimited(t)&&R(x,y+190,306,24).Contains(mouseUI)){
                 plan.jobs=limit;

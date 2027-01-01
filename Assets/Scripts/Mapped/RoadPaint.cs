@@ -7,6 +7,31 @@ namespace Haven
     public sealed partial class RealRegion
     {
         internal int paintCuts;
+        // A bridge is divided into pieces at most six metres long. Open
+        // only the inner barrier where another carriageway enters its deck.
+        readonly HashSet<(MapFeature road,int segment,int side)> merges=new();
+        internal bool Guarded(MapFeature road,int segment,int side)=>!merges.Contains((road,segment,side));
+        void MergeBarriers(Ribbon ramp,Ribbon lane){
+            if(ramp.f.height<=0||ramp.f==lane.f||lane.f.width<4)return;
+            var normal=MappedStreets.Right(ramp.axis);
+            for(int sign=-1;sign<=1;sign+=2){
+                if(!Guarded(ramp.f,ramp.index,sign))continue;
+                var start=ramp.origin+normal*(sign*ramp.half);
+                // Include the vehicle overhang before and after the merge.
+                for(int j=-5;j<=11;j++){
+                    float t=j/6f;
+                    var p=start+ramp.axis*(ramp.length*t);
+                    float along=Clamp(Vector3.Dot(p-lane.origin,lane.axis),0,lane.length);
+                    var delta=p-lane.origin-lane.axis*along;
+                    if(delta.sqrMagnitude>(lane.half+.45f)*(lane.half+.45f))continue;
+                    float h=ramp.f.height+Lerp(ramp.rise,ramp.fall,t);
+                    float y=lane.f.height+Lerp(lane.rise,lane.fall,along/lane.length);
+                    if(h-y>1.35f||y-h>1.2f)continue;
+                    merges.Add((ramp.f,ramp.index,sign));
+                    break;
+                }
+            }
+        }
         sealed class Ribbon {
             internal MapFeature f;
             internal Vector3 origin,axis;
@@ -37,6 +62,23 @@ namespace Haven
                 Edge(a,b);Edge(b,c);Edge(c,d);Edge(d,a);
                 range=new Vector2(Max(0,lo-.18f),Min(length,hi+.18f));
                 return hi-lo>.035f;
+            }
+            // StreetDetails puts a low guardrail just outside a flat
+            // service ramp. Suppress only the portion inside a neighbouring
+            // carriageway, including parallel merges at the foot of a deck.
+            internal void RailGap(Ribbon lane){
+                if(f.height<=0||f.width>5||f==lane.f||lane.f.width<4||
+                   f.height+.085f+f.width*.001f+Max(rise,fall)>.29f)return;
+                float width=half;
+                half+=.25f;
+                bool overlap=Conflict(lane,out var gap);
+                half=width;
+                if(!overlap||gap.y<=gap.x)return;
+                var point=origin+axis*((gap.x+gap.y)*.5f);
+                float along=Vector3.Dot(point-lane.origin,lane.axis);
+                float floor=lane.f.height+.085f+Lerp(lane.rise,lane.fall,along/lane.length);
+                if(floor>1.45f)return;
+                Clear(new Vector2(Max(0,gap.x-.6f),Min(length,gap.y+.6f)));
             }
             internal void Clear(Vector2 range){
                 f.clearPaint??=new List<Vector2>[f.points.Length];
@@ -84,6 +126,8 @@ namespace Haven
                         foreach(var t in list){
                             if(t.seen==serial||t.f==f&&Abs(t.index-i)==1)continue;
                             t.seen=serial;
+                            MergeBarriers(r,t);MergeBarriers(t,r);
+                            r.RailGap(t);t.RailGap(r);
                             if(!r.Conflict(t,out var u)||!t.Conflict(r,out var v))continue;
                             // Keep both sets under an overpass. Only clip
                             // raised ribbons at a common deck elevation.

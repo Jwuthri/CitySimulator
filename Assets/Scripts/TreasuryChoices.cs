@@ -98,7 +98,12 @@ namespace Haven {
                     result.unavailable|=order.error!=null;
                     result.capital+=order.price;result.monthly+=order.monthly;
                 }
-                if(!result.unavailable)result.revenue=ProjectStreet(order);
+                if(stroke){
+                    strokeOrder=order??new WorkOrder();
+                    if(order==null)strokeOrder.groups.Add(selectedGrid);
+                    QuoteWaste(strokeOrder);
+                }
+                if(!result.unavailable)result.revenue=ProjectStreet(order??(stroke?strokeOrder:orderQuote));
                 return result;
             }finally{
                 restore();selectedGrid=grid;
@@ -107,16 +112,55 @@ namespace Haven {
         }
         // The same opening cash, debt and service baseline for every option.
         // No speculative tax, sale or loan proceeds in the forecast.
+        int PlannedRate=>works.levy<0?wallet.LandRate:works.levy;
+        int PlannedPayment=>works.repay?Math.Min(CitySim.LoanSize,wallet.Debt):0;
+        int ExistingChange=>CityStats.Levy(sim.Stats.LandAssessment,PlannedRate)-sim.Stats.LandTax;
+        int NewLand(StreetYield q)=>CityStats.Levy(sim.Stats.LandAssessment+q.land,PlannedRate)
+            -CityStats.Levy(sim.Stats.LandAssessment,PlannedRate);
+        void Assumptions(float x,float y){
+            if(PlannerButton(R(x,y,123,28),"‹ Balance")){RefreshMix();blockTab=13;return;}
+            if(PlannerButton(R(x+130,y,170,28),"Keep city as is")){
+                works.levy=-1;works.repay=false;RefreshMix();blockTab=16;return;
+            }
+            Txt(R(x,y+32,300,26),$"City levy {wallet.LandRate*.1f:0.0}% → {PlannedRate*.1f:0.0}% yearly",15,TypeInk,true);
+            int step=PlannerButton(R(x,y+60,64,29),"−0.1")?-1:PlannerButton(R(x+68,y+60,64,29),"+0.1")?1:0;
+            if(step!=0){works.levy=Math.Clamp(PlannedRate+step,0,20);RefreshMix();blockTab=16;return;}
+            if(PlannerButton(R(x+137,y+60,163,29),"Set city rate now")&&!midnightPending){
+                wallet.LandRate=PlannedRate;works.levy=-1;sim.Refresh();RefreshMap();RefreshMix();blockTab=16;return;
+            }
+            Txt(R(x,y+93,300,23),$"Existing {Money(sim.Stats.LandTax)}/mo · change {Signed(ExistingChange)}",13,TypeInk);
+            Txt(R(x,y+116,300,23),$"New sites ~{Money(NewLand(SelectionYield))}/mo · {SelectionYield.unknown} unpriced",13,SecondaryInk);
+            if(PlannerButton(R(x,y+144,146,31),works.repay?"Preview repay":"Keep debt",works.repay)){
+                works.repay=!works.repay;RefreshMix();blockTab=16;return;
+            }
+            var e=EstimateStage(0);int left=wallet.Money-PlannedPayment-e.capital;
+            if(PlannerButton(R(x+151,y+144,149,31),"Pay "+Money(PlannedPayment)+" now")&&!midnightPending&&PlannedPayment>0){
+                if(wallet.Insolvent||left<0){Notify("Leave enough cash to build");return;}
+                sim.Repay();works.repay=false;sim.Refresh();RefreshMix();blockTab=16;return;
+            }
+            Txt(R(x,y+178,300,23),$"Debt {Money(wallet.Debt)} · due {Money(wallet.DebtService)}/mo",13,TypeInk);
+            Txt(R(x,y+201,300,23),"After purchase today   "+Dollars(left),14,left<0?ErrorInk:TypeInk,true);
+            if(PlannerButton(R(x,y+228,145,30),"Plant budgets")){blockTab=14;MeasureUtilities();return;}
+            if(PlannerButton(R(x+151,y+228,149,30),"Yard crew +"+orderQuote.crewCount)){blockTab=15;return;}
+            Txt(R(x,y+264,300,88),"City changes apply immediately and survive\nconstruction undo. New land uses local values\non eligible sites after completion. Forecast\ncash excludes these potential receipts.",12,SecondaryInk);
+        }
         void PlanBalance(float x,float y){
             if(mixRevision!=sim.Revision){RefreshMix();blockTab=13;}
             var e=EstimateStage(0);
-            int repay=Math.Min(CitySim.LoanSize,Math.Min(wallet.Debt,Math.Max(0,wallet.Money)));
-            int operating=sim.Stats.Net+wallet.DebtService;
+            int repay=PlannedPayment;
+            int netNow=sim.Stats.Net+ExistingChange;
+            int operating=netNow+wallet.DebtService;
+            int remaining=wallet.Debt-repay;
+            int due=(int)(((long)remaining+199)/200+((long)remaining*wallet.RepayPercent+99)/100);
             var other=comparedStage??=CompareSelection();
-            int hires=fundedBalance?staffGap:0;
+            int hires=fundedBalance?staffGap:orderQuote.crewCost;
             int included=hires+(fundedBalance&&works.active?orderQuote.extraStaff:0);
+            // Waiting can still change existing plant budgets and hire existing crews.
+            int wait=fundedBalance?staffGap:orderQuote.yardId>=0&&tiles[orderQuote.yardId].kind==Kind.Waste?orderQuote.crewCost:0;
+            if(works.active)foreach(var site in orderQuote.services)
+                if(works.FundingOnly(site.model.kind))wait+=Catalog.Upkeep(site.model)-Catalog.Upkeep(tiles[site.id]);
             Txt(R(x,y,300,26),"City outlook   ·   Plan "+(alternative?"B":"A"),17,TypeInk,true);
-            if(PlannerButton(R(x,y+26,300,24),fundedBalance?"All funded posts · switch to current":"Current crews · switch to funded"))fundedBalance=!fundedBalance;
+            if(PlannerButton(R(x,y+26,300,24),fundedBalance?"All funded posts · use draft crew":"Draft crew · use all funded posts"))fundedBalance=!fundedBalance;
             void Line(int n,string name,string cost,string net,string cash,bool bad=false){
                 float top=y+54+n*26;
                 var ink=n==0?SecondaryInk:n==2?AccentInk:TypeInk;
@@ -125,45 +169,50 @@ namespace Haven {
                 Txt(R(x+150,top,67,24),net,13,bad?ErrorInk:ink,true,2);
                 Txt(R(x+219,top,81,24),cash,13,ink,true,2);
             }
-            void Case(int i,string name,int price,int monthly,int payment=0){
+            void Case(int i,string name,int price,int monthly){
+                int payment=repay;
+                if((long)price+payment>wallet.Money){Line(i,name,"—","—","No cash",true);return;}
                 int debt=wallet.Debt-payment;
                 long net=operating-monthly-((long)debt+199)/200-((long)debt*wallet.RepayPercent+99)/100;
-                var path=ProjectCash(wallet,sim.Stats.Net,3,monthly,price,0,payment);
+                var path=ProjectCash(wallet,netNow,3,monthly,price,0,payment);
                 Line(i,name,Dollars(price+payment),Dollars(net),Dollars(path.third),net<0);
             }
             if(PlannerButton(R(x,y+320,143,32),"‹ Two plans")){blockTab=9;return;}
             if(PlannerButton(R(x+149,y+320,151,32),showYield?"Cash outlook":"Tax potential"))showYield=!showYield;
+            if(PlannerButton(R(x,y+286,300,30),$"City choices  ·  {PlannedRate*.1f:0.0}%  ·  Repay {Money(repay)}  ›")){blockTab=16;return;}
             string comparison=skipped.Count>0?"All lots":"Lot + pins";
             if(showYield){
                 void Range(int i,string name,StageEstimate option,StreetYield income){
-                    if(option.unavailable){Line(i,name,"—","—","Blocked",true);return;}
+                    if(option.unavailable||(long)option.capital+repay>wallet.Money){Line(i,name,"—","—","Blocked",true);return;}
                     if(fundedBalance)income.eligible=income.funded;
-                    int extra=option.monthly+included-hires;
-                    int upper=sim.Stats.Net-hires-extra+income.eligible;
+                    int extra=option.monthly+included;
+                    int upper=operating-due-extra+income.eligible+NewLand(income);
                     Line(i,name,Dollars(extra),"$0–"+income.eligible,Dollars(upper),upper<0);
-                    Txt(R(x,y+54+(i+1)*26,300,24),Money(option.capital)+" once · "+income.Gap(extra),12,SecondaryInk);
+                    Txt(R(x,y+54+(i+1)*26,300,24),Money(option.capital)+" once · land ~"+Money(NewLand(income))+"/mo",12,SecondaryInk);
                 }
                 Line(0,"Choice","Extra","Tax/mo","Best net");
-                Line(1,"Wait","$0","$0",Dollars(sim.Stats.Net-hires),sim.Stats.Net<hires);
+                Line(1,"Wait",Dollars(wait),"$0",Dollars(operating-due-wait),operating-due<wait);
                 Range(2,"Selection",e,SelectionYield);
                 Range(4,comparison,other,other.revenue);
                 Txt(R(x,y+216,300,24),"Selection at full occupancy   "+Money(SelectionYield.ceiling)+"/mo",13,TypeInk,true);
-                Txt(R(x,y+242,300,72),"Opening estimate uses local demand and jobs.\nBest city net includes debt. Moves may add\nno tax. Cash outlook assumes no gain.",13,SecondaryInk);
+                Txt(R(x,y+242,300,42),"Tax bands exclude land. Best net includes it.\nLocal moves may add no tax.",12,SecondaryInk);
                 return;
             }
             Line(0,"Choice","Once","Net/mo","3rd close");
-            Case(1,"Wait",0,hires);
+            Case(1,"Wait",0,wait);
             if(e.unavailable)Line(2,"Selection","—","—","Blocked",true);
             else Case(2,"Selection",e.capital,e.monthly+included);
             if(other.unavailable)Line(3,comparison,"—","—","Blocked",true);
             else Case(3,comparison,other.capital,other.monthly+included);
-            Case(4,"Repay",0,hires,repay);
-            var forecast=ProjectCash(wallet,sim.Stats.Net,12,e.monthly+included,e.capital);
+            Line(4,"Left now","", "", Dollars(wallet.Money-repay-e.capital),wallet.Money<repay+e.capital);
+            var forecast=ProjectCash(wallet,netNow,12,e.monthly+included,e.capital,0,repay);
             string When(int day)=>day==0?"—":((day+29)/30).ToString();
-            Txt(R(x,y+188,300,24),"Plan operations   "+Dollars(operating-e.monthly-included)+"/mo",14,TypeInk,true);
-            Txt(R(x,y+214,300,23),$"Interest {Money(wallet.Interest)}   ·   Principal {Money(wallet.Principal)}",13,SecondaryInk);
+            int roads=sim.MonthlyRoadCost;
+            if(works.active)foreach(var segment in orderQuote.segments)roads+=Catalog.FullUpkeep(segment);
+            Txt(R(x,y+188,300,24),$"Operations {Dollars(operating-e.monthly-included)} · Roads {Money(roads)}/mo",13,TypeInk,true);
+            Txt(R(x,y+214,300,23),$"Debt due {Money(due)} · City levy {Signed(ExistingChange)}/mo",13,SecondaryInk);
             Txt(R(x,y+240,300,24),$"First month of 12   ·   Reserve {When(forecast.draw)}   Credit {When(forecast.shortfall)}",13,SecondaryInk);
-            Txt(R(x,y+268,300,46),$"Closes   {Dollars(forecast.first)} · {Dollars(forecast.second)} · {Dollars(forecast.third)}\nProperty and transaction receipts excluded.",13,SecondaryInk);
+            Txt(R(x,y+263,300,22),$"Closes {Dollars(forecast.first)} · {Dollars(forecast.second)} · {Dollars(forecast.third)}",12,SecondaryInk);
         }
         int fundCase;
         void CompareCash(float x,float y,int extra){

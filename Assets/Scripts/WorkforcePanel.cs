@@ -204,7 +204,7 @@ namespace Haven
                     if(sim.SetHiring(selected,true))StaffChanged();
                     return;
                 }
-                Txt(R(x,y+126,306,22),report.ManualHiring?"Vacancies stay open until you hire.":"The city fills open positions.",13,Muted);
+                Txt(R(x,y+126,306,22),report.Kind==Kind.Waste?"Review lost capacity before a transfer.":report.ManualHiring?"Vacancies stay open until you hire.":"The city fills open positions.",13,Muted);
                 var labor=sim.Stats.Labor;
                 Txt(R(x,y+145,306,22),$"{sim.Stats.seekingToday:N0} looking for work"+(labor.OutOfReach>0?$", {labor.OutOfReach:N0} live too far away":""),13,Muted);
                 if(crew.Vacancies>0 && !report.Bankrupt){

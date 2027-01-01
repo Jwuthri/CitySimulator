@@ -209,7 +209,11 @@ validations and station data, Ministère de l’Éducation nationale calendars a
 calendrier.api.gouv.fr holiday dates. See https://data.iledefrance-mobilites.fr/
 and https://data.education.gouv.fr/
 ParisEntries.bin uses Q2 2026 daily rail validations and hourly profiles by
-day type, allocated to the bundled regional schedule. Derived database under
+day type and representative IDFM timetables. Benchmarks from OMNIL 2025
+(Île-de-France Mobilités, RATP and SNCF) and SNCF Open Data train boardings.
+https://omnil.fr/trafic-annuel-et-journalier
+https://ressources.data.sncf.com/explore/dataset/comptage-voyageurs-trains-transilien/
+Derived database under
 ODbL 1.0. Onboard estimates are game model outputs. Source tables and terms
 https://data.iledefrance-mobilites.fr/explore/dataset/validations-reseau-ferre-nombre-validations-par-jour-2eme-trimestre/
 https://data.iledefrance-mobilites.fr/explore/dataset/validations-reseau-ferre-profils-horaires-par-jour-type-2eme-trimestre/
@@ -406,3 +410,29 @@ https://adresse.data.gouv.fr/outils/telechargements
 Licence Ouverte / Open Licence 2.0
 https://ia.numerique.gouv.fr/licence-ouverte-open-licence/
 Business labels © OpenStreetMap contributors, ODbL.
+
+Paris · StreetVision across the 20 arrondissements
+ParisStreetVision.bin and ParisStreetVision.idx contain the adapted façade database, ODbL 1.0.
+Building matches, materials, storeys and façade layouts are estimates.
+ParisStreetBoundary.json includes OpenStreetMap walls, fences and trees,
+with inferred heights and BD TOPO campus context. Shop lettering from
+photographs and spatially matched businesses may be inaccurate or outdated.
+https://opendatacommons.org/licenses/odbl/1-0/
+Streets, buildings and shops © OpenStreetMap contributors via the map
+sources above. Overture Maps Foundation, Buildings 2026-12-16.0 (ODbL).
+https://www.openstreetmap.org/copyright
+https://docs.overturemaps.org/attribution/#buildings
+Apur, Emprise bâtie Paris, and Ville de Paris, Arrondissements (ODbL).
+https://carto2.apur.org/apur/rest/services/OPENDATA/EMPRISE_BATIE_PARIS/MapServer/0
+https://opendata.paris.fr/explore/dataset/arrondissements/
+
+Licence Ouverte / Open Licence 2.0 (etalab-2.0)
+https://alliance.numerique.gouv.fr/licence-ouverte-open-licence/
+IGN, BD TOPO 3.5, Paris, 15 September 2026. Base Adresse Nationale, Paris.
+https://geoservices.ign.fr/bdtopo
+https://adresse.data.gouv.fr/outils/telechargements
+Panoramax street photography, including Immergis pour la Ville de Paris.
+ParisStreetSources.tsv lists every photo-derived façade by key with its
+contributor, capture date, licence and source link. Street images were
+rectified and analysed for geometry and colours. No photos are embedded.
+https://panoramax.fr/

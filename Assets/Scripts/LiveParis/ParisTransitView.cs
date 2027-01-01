@@ -174,7 +174,7 @@ namespace Haven
                     bool last=p.length[j]>=p.at[^1];
                     var b=(last?p.Point(p.at[^1]):p.points[j])+Vector3.up*.24f;
                     var delta=b-a;
-                    if(p.breaksBefore?.Contains(j)!=true&&(a-center).sqrMagnitude<reach*reach&&delta.sqrMagnitude>.01f){
+                    if((a-center).sqrMagnitude<reach*reach&&delta.sqrMagnitude>.01f){
                         var right=MappedStreets.Right(delta.normalized)*width;
                         var tail=delta.normalized*Min(width*.34f,1);
                         geo.Quad(a-right-tail,a+right-tail,b+right+tail,b-right+tail,c);

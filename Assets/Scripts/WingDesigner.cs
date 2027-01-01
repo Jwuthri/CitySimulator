@@ -42,7 +42,7 @@ namespace Haven
 
         bool keepShell;
         void StartDesigner(bool? paint=null){
-            pinnedBay=-1;
+            originalView=false;pinnedBay=-1;
             if(!Editing || Architecture.Outdoor(DesignTile))return;
             keepShell=(!Placing||paintingRow)&&DraftParcel?.Envelope(DesignTile)!=null;
             var t=Proposal(draft,out _,out _);
@@ -76,6 +76,7 @@ namespace Haven
             wingHint=message;hintUntil=Time.unscaledTime+2;
         }
         void DisplayDesign(){
+            originalView=false;
             // Keep mesh changes independent of the large city overlay and of
             // billing. The full site validation is repeated when applying.
             var t=Proposal(draft,out price,out problem);

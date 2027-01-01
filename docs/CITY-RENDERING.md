@@ -93,9 +93,11 @@ ledger. The log must include both `Traffic gameplay verified` and
 
 The traffic camera enables local vehicle physics. Passengers arrive at
 stops on the city clock but board according to their bus's actual progress.
-Nearby traffic normally refreshes after at least 0.38 seconds of real
-time. Even with identical reservations and city time, two launches can
-therefore have different buses waiting at intersections.
+The old scanner waited 0.38 seconds of wall time between searches.
+Even with identical reservations and city time, two launches could
+therefore have different buses waiting at intersections. The game now
+checks for nearby trips after 23 simulation ticks. The interval override
+below is in ticks on this path.
 
 Run these checks separately from performance tests. The audit counts
 every valid ticket directly, bypassing the dispatch activity index and
@@ -129,9 +131,83 @@ done
 by stop and vehicle loads, door counts and occupied seat masks.
 `clocks.bin` records the city and bus clocks. Inspect `passengers.csv`
 and `delays.csv` for the corresponding totals and individual coach holds.
-Omit both `-replayRender` and `-auditScanFrames` to use live scheduling.
-The live audit still checks every ticket, but the checks themselves add
-frame time and can change when the next traffic scan runs.
+Omit both `-replayRender` and `-auditScanFrames` to use normal scheduling.
+
+## Checking traffic across frame rates
+
+Use the same player for all runs. For each city the following Bash test
+replays the same start, 24-minute day, camera changes and 1× speed. It
+visits the overview, the traffic map at 405 m and street level at 105 m.
+The frame inputs are synthetic. Zero alternates 1/120 s and 1/40 s.
+Each file includes the warmups and records one checkpoint every 1/30 s.
+
+```bash
+set -e
+out="$PWD/Build/TrafficClock/$(date +%Y%m%d-%H%M%S)"
+for city in east paris; do
+    mode=(-havenDense)
+    if [[ $city == paris ]]; then mode=(-liveParisQA -parisGameQA); fi
+    for hz in 60 30 120 0; do
+        dir="$out/$city-$hz"
+        mkdir -p "$dir"
+        ./Tools/mac.sh play --no-build --foreground -cityRenderQA \
+            -trafficClockQA -trafficMinuteQA -passengerAudit -clockHz "$hz" \
+            "${mode[@]}" -screen-fullscreen 0 -screen-width 1600 \
+            -screen-height 960 -logFile "$dir/qa.log"
+        grep 'Passenger audit passed frames=810 ' "$dir/qa.log"
+        grep 'City render finished' "$dir/qa.log"
+        for file in poses.bin clocks.bin counts.bin passengers.csv delays.csv; do
+            test -s "$dir/$file"
+            cmp "$out/$city-60/$file" "$dir/$file"
+        done
+    done
+done
+```
+
+`poses.bin` stores the city clock and local actor counts, IDs, kinds,
+positions and headings. Paris adds station traffic and event visitors
+after ticket dispatch. The audit checks ticket totals before those additions
+and compares the complete published totals across input rates. Add
+`-replayRender` to cross-check every congestion forecast against the
+original per-road calculation and see the `roadsChecked` count in the log.
+
+Drivers also include distance, speed, wait time,
+blocker, committed junction and next stop. Check that the reservations
+hash and simulation time in the three log samples match across launches.
+
+For FPS, remove `-passengerAudit`, add `-realTrafficClock` and alternate
+runs with and without `-priorTrafficClock`. The prior flag selects the old
+variable frame step, scan timer, route deadlines and crowd budgets. Each
+camera records six wall seconds after warmup. Check the simulated time
+in each log. Use total frame time for performance comparisons as the
+traffic timer only covers the final presentation pass. For equal simulated
+steps instead, omit `-realTrafficClock` and use `-clockHz 60`. Keep audit
+and replay timings separate from these measurements.
+
+### Eastbank frame pacing
+
+Use the dense city and the traffic clock flight above. Compare the default
+against `-priorEastFrame` to hold the 60 Hz simulation clock fixed on **both**
+paths. Leave `-priorTrafficClock` off. Alternate the real-time tests in
+ABBA order and pool each view separately. `ms` measures the wall interval
+between samples after Update. `interval_ms` records Unity's unscaled frame
+delta, which excludes the variation in where Update finishes within each
+frame. Neither timer measures physical display refresh. `update_ms` helps
+isolate the cost of the physics ticks.
+
+For a separate diagnostic launch, add `-clockTrace` to `-realTrafficClock`.
+The log splits the longest Unity frame interval in each view into main
+thread phases, including the gap between the camera and the next Update.
+The previous HUD time overlaps that gap. A collection count shows when
+the managed collector finished a cycle, not the cost of each GC slice.
+
+For accuracy, repeat each input cadence with and without `-priorEastFrame`.
+Compare the five files above and `visible.bin` within each pair. The latter
+records submitted street actors and traffic observations in order, including
+positions, headings and arrow endpoints. Pair `-passengerAudit` with
+`-replayRender` at 60 Hz to capture the three views at matched checkpoints
+and check congestion against the original calculation. Keep these readbacks
+out of timed runs.
 
 ## Interpreting a run
 

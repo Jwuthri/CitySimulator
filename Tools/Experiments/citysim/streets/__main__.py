@@ -1,4 +1,4 @@
-"""python -m citysim.streets build | calibrate | compare"""
+"""python -m citysim.streets build | calibrate | accuracy | compare"""
 
 import argparse
 from pathlib import Path
@@ -26,7 +26,15 @@ def main():
     run.add_argument("--cycle", type=int, default=80)
     run.add_argument("--output", type=Path)
     run.add_argument("--profile", type=Path, help="Apply an explicit calibration profile")
+    audit = commands.add_parser("accuracy", help="Replay Paris road counts and export the dashboard")
+    audit.add_argument("--workers", type=int, choices=range(1, 7), default=2)
+    audit.add_argument("--output", type=Path, default=HOME / "accuracy")
     args = parser.parse_args()
+    if args.command == "accuracy":
+        from .calibration.accuracy import export, run
+
+        export(args.output, *run(args.output, args.workers))
+        return
     with TransitNetwork() as n:
         p = Plans.load(n, HOME / "morning.npz")
         if args.command == "build":

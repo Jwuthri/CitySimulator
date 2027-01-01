@@ -8,7 +8,7 @@ namespace Haven
     {
         // The central entrance stays on the address line in every variation.
         // Projections stop short of the drive, public pavement and side lot.
-        void GardenVilla(Rect body,int floors,float pitch,float apron,int style){
+        void GardenVilla(Tile t,Rect body,int floors,float pitch,float apron,int style){
             float x=body.center.x,z=body.center.y,w=body.width,d=body.height,f=body.yMin;
             float h=pitch*floors;
             bool modern=style==0||style==3;
@@ -18,6 +18,7 @@ namespace Haven
             var brick=FinishPaint(Pick(6046,2)==0?0x8b4d3b:0x804c42,25);
             var trim=modern?iron:C(0xede3cc);
             var wall=modern?chalk:style==2?brick:FinishPaint(0xabb4ae,21);
+            if(StreetCharacter.Local(t))StreetCharacter.Finish(t,g.origin,ref wall,ref trim);
             var o=V(x,0,z);
             B(x,.246f,z,w+.15f,.47f,d+.15f,C(0x80776b));
             B(x,(h+.45f)*.5f,z,w,h-.45f,d,wall);

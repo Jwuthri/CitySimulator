@@ -54,6 +54,16 @@ namespace Haven
                 }
             }
         }
+        // Physics also runs between camera submissions. Test the live fleet
+        // directly, including coaches just outside the view.
+        internal bool CoachNear(Vector3 position,float radiusSquared){
+            foreach(var line in buses.Lines){
+                if(!line.scheduled)continue;
+                for(int i=0;i<line.Fleet;i++)
+                    if((line.poses[i].position-position).sqrMagnitude<radiusSquared)return true;
+            }
+            return false;
+        }
         internal JunctionNetwork RoadSignals=>buses.Signals;
         readonly BusNetwork.FlowBuffers busFlow=new BusNetwork.FlowBuffers();
         readonly MetroNetwork metro;
@@ -462,8 +472,9 @@ namespace Haven
             int expected=(sim.Stats.BusRiders+sim.Stats.MetroRiders+sim.Stats.TrainRiders)*2;
             PrepareReservations(sim.Stats.Population,expected);
             ReserveEvents();
-            sim.ReservePassengers(Reservations());
             PlanEntries();
+            sim.ReservePassengers(Reservations());
+            PlanDetours();
             IndexReservations().Run();
             PublishReservations();
         }
@@ -578,8 +589,9 @@ namespace Haven
                     line.load[j]=vehicle.load;line.occupied[j]=vehicle.occupied;
                     line.entered[j]=vehicle.entered;line.exited[j]=vehicle.exited;
                 }
-                EventManifest(i,minute);
-                if(i>=M+MetroNetwork.Editable&&i<S&&sim.mobility!=null)DispatchEntries(i,minute);
+                if(line.standing!=null)DispatchEntries(i,minute);
+                else EventManifest(i,minute);
+                if(sim.mobility!=null)DispatchDetours(i,minute);
                 if(i<M)buses.Dispatch(i,line);
                 else if(i<S)metro.Dispatch(i-M,line,minute);
                 else rail.Dispatch(i-S,line,minute);

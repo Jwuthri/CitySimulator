@@ -29,8 +29,8 @@ Shader "Haven/AtlasGeometry"
             sampler2D _LawnMap;
             UNITY_DECLARE_TEX2DARRAY(_Facades);
             #pragma multi_compile_local_fragment __ URBAN_SURFACES
-            #ifdef URBAN_SURFACES
             #include "../../../Resources/StreetReflection.cginc"
+            #ifdef URBAN_SURFACES
             #include "../../../Resources/UrbanSurfaces.cginc"
             #include "../../../Resources/Ground.cginc"
             UNITY_DECLARE_TEX2DARRAY(_Fabric);
@@ -88,6 +88,15 @@ Shader "Haven/AtlasGeometry"
                 if(payload==1)o.tag.z=28;
                 if(payload==2 || payload==3) o.tag.z=payload+24;
                 o.tint=half4(v.color.rgb,payload>=104 ? v.color.a:0);
+                // RGB signature prevents a legacy lamp intensity from being
+                // confused with a stone course or a piece of surveyed glass.
+                if((payload>=106 && payload<=111 && payload!=108) || payload==113 || payload==114){
+                    float3 bits=frac(floor(v.color.rgb*255+.5)*.25);
+                    if(all(bits==float3(.25,.75,.5))){
+                        o.tag.z=payload-77;
+                        o.tint.a=0;
+                    }
+                }
                 TRANSFER_SHADOW(o)
                 return o;
             }
@@ -526,6 +535,122 @@ Shader "Haven/AtlasGeometry"
                     paint=urbanPane(paint,half3(i.tag.xy,code-16),i.wp,n,glow);
                     #endif
                 }
+                else if(code>=29 && code<=32){
+                    // World-space coursing and runoff span adjacent piers.
+                    // Antialias mortar beyond the first few metres.
+                    float2 metres=i.wallMetres;
+                    half brick=code==30?1:0;
+                    half smoothWall=code==32?1:0;
+                    float2 scale=lerp(float2(.94,2.31),float2(3.91,9.8),brick);
+                    float2 block=metres*scale;
+                    block.x+=.5*frac(floor(block.y)*.5)*2;
+                    float2 margin=.5-abs(frac(block)-.5);
+                    float2 span=max(.0001,fwidth(metres)*scale);
+                    half2 joint=(1-smoothstep(.005,.012+span*.65,margin))*(1-smoothstep(.12,.5,span));
+                    half stone=(salt(floor(block))-.5h)*.10h;
+                    half age=salt(floor(metres*float2(12.5,.19)));
+                    half fleck=salt(floor(metres*27))-.5h;
+                    half close=1-smoothstep(.04,.22,max(span.x,span.y));
+                    paint*=1+close*(fleck*.062h-(age-.5h)*.039h)
+                          +(1-smoothWall)*(stone*(1-smoothstep(.18,.85,span.x))-.22h*max(joint.x,joint.y));
+                    #ifdef URBAN_SURFACES
+                    half3 rock=fabric(metres,smoothWall);
+                    paint*=lerp(half3(1,1,1),clamp(rock,.61h,1.32h),.51h*(1-brick));
+                    half runoff=tex2D(_Aggregate,metres*float2(.32,.043)).g;
+                    paint*=1-.096h*saturate((runoff-.46h)*4);
+                    // Fine bevels on the material joints already present in the colour.
+                    half2 lip=sign(frac(block)-.5)*(1-smoothstep(.01,.029+span*.46,margin))
+                             *(1-smoothstep(.07,.27,span));
+                    n=normalize(n+(half3(-n.z,0,n.x)*lip.x+half3(0,1,0)*lip.y)*(.26h*(1-smoothWall)));
+                    paint=facadePatina(paint,i.wp,n,i.lot);
+                    #endif
+                }
+                else if(code==37){
+                    // Subpixel blades blend towards the average shaded leaf.
+                    float course=i.wallMetres.y*11.49;
+                    float footprint=max(fwidth(course),.0001);
+                    half groove=rule(frac(course)-.17,.13,footprint);
+                    half rim=rule(frac(course)-.38,.078,footprint);
+                    half fade=1-smoothstep(.36,1.0,footprint);
+                    paint*=lerp(.899h,.95h-.31h*groove+.115h*rim,fade);
+                }
+                else if(code==36){
+                    half3 viewDir=normalize(_WorldSpaceCameraPos.xyz-i.wp);
+                    half3 ray=reflect(-viewDir,n);
+                    half rim=1-saturate(dot(viewDir,n));
+                    // Project an opposing street wall onto the reflected ray.
+                    // The low-frequency tint comes from the surveyed panel grid.
+                    float2 slope=float2(dot(ray.xz,float2(-n.z,n.x)),ray.y)/max(.21,dot(ray,n));
+                    float2 across=i.wallMetres+slope*18.5;
+                    // Wavy glass slightly displaces the edges of reflected bays.
+                    float2 ripple=sin(i.wallMetres.yx*3.84+i.wallMetres.xy*1.71);
+                    across+=ripple*(.048+.031*rim);
+                    float block=floor(across.x/14.4);
+                    half kind=salt(float2(block,19.1));
+                    float roof=10.8+kind*10.7;
+                    half skyline=smoothstep(roof-.21,roof+.23,across.y);
+                    float2 glass=across/float2(2.88,3.32);
+                    float2 foot=max(float2(.118,.095),fwidth(glass));
+                    half paneX=rule(frac(glass.x)-.5,.22,foot.x);
+                    half bay=paneX*rule(frac(glass.y)-.46,.32,foot.y);
+                    half ledge=rule(frac(glass.y)-.086,.021,foot.y);
+                    half3 facade=lerp(half3(.45,.416,.34),half3(.69,.65,.54),kind);
+                    half shade=salt(floor(glass));
+                    half light=lerp(.68h,1.19h,shade);
+                    half crossbar=rule(frac(glass.x)-.5,.022,foot.x)+rule(frac(glass.y)-.58,.023,foot.y);
+                    facade=lerp(facade,half3(.129,.177,.184)*light,bay*(.68h-.37h*crossbar))+ledge*.073;
+                    facade*=.93h+.07h*smoothstep(.14,.64,frac(glass.y));
+                    half3 surroundings=streetReflection(ray,i.wp.y,.018h);
+                    half3 opposite=lerp(facade,surroundings,skyline);
+                    opposite=lerp(half3(.21,.24,.23),opposite,smoothstep(-.45,.52,across.y));
+                    half3 film=lerp(half3(.26,.34,.33),half3(.67,.78,.74),smoothstep(.15,8.6,i.wp.y));
+                    paint=lerp(paint,film,.29h);
+                    paint=lerp(paint,opposite*half3(.87,.99,.95),.275h+.27h*rim+.156h*skyline);
+                    glazing=.96h;
+                    glow=.09h;
+                }
+                else if(code==33 || code==34){
+                    half3 eye=normalize(_WorldSpaceCameraPos.xyz-i.wp);
+                    half3 ray=reflect(-eye,n);
+                    half edge=1-saturate(dot(eye,n));
+                    half3 street=streetReflection(ray,i.wp.y,.033h);
+                    half shop=code==34?1:0;
+                    half variant=salt(floor(float2(i.wallMetres.x*.38,i.wp.y*.31)));
+                    half3 room=paint;
+                    if(code==34){
+                        // A shop behind the window. Two interior planes have
+                        // independent parallax. Only glass pixels pay this cost.
+                        float2 offset=float2(dot(eye.xz,float2(-n.z,n.x)),eye.y)/max(.27,dot(n,eye));
+                        float2 back=i.wallMetres-offset*2.32;
+                        float2 shelf=i.wallMetres-offset*.68;
+                        half column=salt(float2(floor(back.x*.51),112));
+                        half light=1-smoothstep(.04,.13,abs(back.y-2.37));
+                        half3 wood=lerp(paint*1.49h,half3(.87,.76,.62),column*.53h);
+                        half gap=smoothstep(.02,.058,abs(frac(back.x*.51)-.5));
+                        room=lerp(half3(.13,.12,.106),wood,gap*.69);
+                        float2 bay=shelf*float2(3.7,2.25);
+                        half stock=salt(floor(bay));
+                        half2 local=frac(bay);
+                        half item=step(.11,local.x)*step(local.x,.87)*step(local.y,.21+.54*stock)*step(.15,stock);
+                        half3 objectTint=lerp(half3(.23,.28,.27),half3(.78,.57,.36),stock);
+                        objectTint*=.76h+.26h*smoothstep(.1,.81,local.x);
+                        half rack=step(.48,shelf.y)*step(shelf.y,1.81)*step(.45,column);
+                        half detail=1-smoothstep(.08,.26,max(fwidth(shelf.x),fwidth(shelf.y)));
+                        room=lerp(room,lerp(objectTint,half3(.13,.11,.09),step(.91,local.y)),
+                                  saturate(item+step(.91,local.y))*rack*detail*.67);
+                        half spotlight=pow(saturate(cos(back.x*4.32)),12)*saturate(1-abs(back.y-2.35)*3.5);
+                        room+=light*gap*half3(.37,.31,.26)+spotlight*half3(1.15,.89,.55);
+                        // Warm individual pendant lights and reflected top rails
+                        // break up the continuous dark shop glass at eye height.
+                        float2 bulb=float2((frac(back.x*.76)-.5)*1.32,back.y-2.48);
+                        half pool=saturate(1.0-dot(bulb,bulb)*6.3);
+                        room+=half3(.84,.66,.41)*(pool*pool*pool*.56+(.16+.24*column)*light);
+                        room=lerp(room,paint,.24h);
+                    }
+                    paint=lerp(room,street*(.84h+.34h*variant),.28h+.26h*edge*edge);
+                    glazing=.72h;
+                    glow=(.06+.22*step(.68,variant)+shop*.29);
+                }
                 else if(code>=17) paint=pavement(i.tag.xy,paint,code,i.wp);
 
                 #ifdef URBAN_SURFACES
@@ -556,6 +681,8 @@ Shader "Haven/AtlasGeometry"
                 half rough=code>=1 && code<=22?surfaceRoughness(finish,paint):0;
                 color+=reflectedSun(i.wp,n,rough,sun)*(1-saturate(glazing));
                 #endif
+                if(code==36)color=lerp(color,paint,.66h*(1-_Night));
+                if(code==34)color=lerp(color,paint,.31h*(1-_Night));
                 if(glazing>.01)
                 {
                     half3 v=normalize(_WorldSpaceCameraPos.xyz-i.wp);

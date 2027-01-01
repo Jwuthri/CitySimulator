@@ -60,6 +60,14 @@ namespace Haven
             g.Box(0,-.042f,0,w*2,.08f,2*z,C(0x354550));
             g.Box(0,.004f,0,.505f,.007f,z*2,C(0x617481));
             g.Box(0,2.359f,0,w*2,.14f,2*z,Cloud);
+            if(network>=Passengers.M+MetroNetwork.Editable&&network<Passengers.S){
+                for(int k=0;k<Passengers.Aisle;k+=2){
+                    float at=AisleZ(k)-.35f,x=AisleFace(k)*.248f;
+                    g.Box(x,1.15f,at,.032f,2.3f,.032f,Steel);
+                    g.Box(x,1.41f,at,.039f,.59f,.039f,Gold);
+                    g.Box(x,.035f,at,.092f,.07f,.092f,Ink);
+                }
+            }
             for(int s=-1;s<=1;s+=2){
                 float x=s*w;
                 g.Box(x,.388f,0,.092f,.777f,z*2,Cloud);

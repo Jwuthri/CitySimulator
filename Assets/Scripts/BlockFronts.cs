@@ -388,6 +388,8 @@ namespace Haven {
             else if(blockTab==12)OfferSheet(x,y);
             else if(blockTab==13)PlanBalance(x,y);
             else if(blockTab==14)FitUtilities(x,y);
+            else if(blockTab==15)CrewSheet(x,y);
+            else if(blockTab==16)Assumptions(x,y);
             else if(blockTab==6)StageSheet(x,y);
             else if(blockTab==7)CompareUses(x,y,RowId(rowIndex),reviewTiles[rowIndex],reviewSites[rowIndex],true);
             else if(blockTab==4)WorksSheet(x,y);
@@ -398,7 +400,7 @@ namespace Haven {
                 return true;
             }
             if(PlannerButton(R(x,y+392,146,35),"Cancel"))PickTool(0);
-            if(PlannerButton(R(x+152,y+392,148,35),works.active?"Buy both":n==1?"Buy lot":"Buy row",rowError==null))ApplyRow();
+            if(PlannerButton(R(x+152,y+392,148,35),PlannedPayment>0||PlannedRate!=wallet.LandRate?"City choices":works.active?"Buy both":n==1?"Buy lot":"Buy row",rowError==null))ApplyRow();
             return true;
         }
         void FindProposal(){

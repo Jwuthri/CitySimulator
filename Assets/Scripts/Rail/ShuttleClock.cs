@@ -35,10 +35,14 @@ namespace Haven
             const float tolerance=.00012f;
             if(t.period-phase<tolerance)phase=0;
             int visit=0,last=t.stops.Length-1;
-            while(visit+1<t.arrival.Length && t.arrival[visit+1]<=phase+tolerance)visit++;
+            int run=0;
+            if(t.extraDwell!=null){
+                run=t.VehicleRun(vehicle,minute);
+                visit=t.Visit(run,minute);phase=minute;
+            }else while(visit+1<t.arrival.Length && t.arrival[visit+1]<=phase+tolerance)visit++;
             sign=visit<last?1:-1;
             int stop=visit<=last?visit:2*last-visit;
-            float elapsed=phase-t.arrival[visit],dwell=t.dwell[visit];
+            float elapsed=phase-t.Arrival(run,visit),dwell=t.Dwell(run,visit);
             if(elapsed<=dwell)
             {
                 station=stop;
@@ -47,8 +51,8 @@ namespace Haven
                 return distance[stop];
             }
             station=-1;doors=0;
-            float next=visit+1==t.arrival.Length?t.period:t.arrival[visit+1];
-            float u=Clamp01((elapsed-dwell)/Max(.0001f,next-t.arrival[visit]-dwell));
+            float next=visit+1==t.arrival.Length?t.Arrival(run+t.fleet,0):t.Arrival(run,visit+1);
+            float u=Clamp01((elapsed-dwell)/Max(.0001f,next-t.Arrival(run,visit)-dwell));
             const float ramp=.19f;
             float eased=u<ramp?u*u/(2*ramp):u>1-ramp?
                 1-ramp-(1-u)*(1-u)/(2*ramp):u-ramp*.5f;

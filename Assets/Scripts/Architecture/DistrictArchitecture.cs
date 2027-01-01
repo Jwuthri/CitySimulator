@@ -168,7 +168,7 @@ namespace Haven
                 Top(x,.065f,z,2.73f,1.82f,Paving);
                 g.Cylinder(V(x,.07f,z),.063f,2.36f,Lead,8);
                 g.Cylinder(V(x,.79f,z),.52f,.08f,OakTable,12);
-                bool staffed=Transit.Adaptable(t);
+                bool staffed=Transit.LiveTerrace(t);
                 if(!staffed)g.Cylinder(V(x,2.19f,z),.96f,.34f,Pick(74,2)==0?C(0xbd463a):C(0x31766e),10,.09f);
                 for(int k=-1;k<=1;k+=2){
                     B(x+k*.89f,.48f,z,.48f,.08f,.51f,OakTable);

@@ -7,6 +7,7 @@ namespace Haven
     public sealed partial class Mayor
     {
         const float AddressWidth=332,AddressHeight=323;
+        (CityState city,int lot,int day,int visits,int missed,Kind kind) parkingFollow;
         bool cardsOpen,returnToCards,showReports;
         bool SimpleCard=>ShowingCards&&addressTab==0&&openIssues==null&&!showReports&&serviceTab<0&&expandedLot<0&&!CanRetrace;
         int addressTab,dragCard=-1;
@@ -256,8 +257,18 @@ namespace Haven
             }
             bool home=t.kind==Kind.Homes,shop=report.Kind==Kind.Shops;
             if(addressTab==3){
-                Row(0,"Day "+wallet.Day+"  ·  Level "+t.level,t.rules.Planned?$"{t.rules.minFloors}–{t.rules.maxFloors} floors":"Standard zoning");
-                if(home){
+                if(lot==doorLot&&returnFromClose!=null){
+                    Txt(R(x,y+90,302,25),doorEvent+"   ·   Now ↓",13,Gold,true);
+                }else{
+                    string era=t.constructionEra switch{1=>"Founding",2=>"Expansion",3=>"Modern",_=>"Day "+wallet.Day};
+                    Row(0,era+"  ·  Level "+t.level,t.rules.Planned?$"{t.rules.minFloors}–{t.rules.maxFloors} floors":"Standard zoning");
+                }
+                if(home&&Catalog.Mixed(t)){
+                    if(LotTab(R(x,y+115,302,25),$"Shop staff   {report.Crew.Hired} / {report.Crew.Positions}   ·   Find staff ›")){
+                        BeginJobs(lot,false);return;
+                    }
+                    Row(2,"Residents   /   space",$"{t.people} / {Catalog.Capacity(t)}");
+                }else if(home){
                     Row(1,"Residents   /   space",$"{t.people} / {Catalog.Capacity(t)}");
                     var stress=sim.Property(lot).Stress;
                     Row(2,"Housing stress",stress.ToString(),stress>0);
@@ -266,7 +277,12 @@ namespace Haven
                     Row(2,shop?"Goods delivered":"Daily absences",shop?$"{report.Delivered} / {report.Requested}":report.Today.Absent.ToString(),shop&&report.Shortfall>0);
                 }
                 int gaps=StreetGaps(t);
-                Row(3,"Service gaps",gaps+"   ·   "+StageLabel(t),gaps>0||t.distress>0||t.condition.Warning);
+                var p=parkingFollow;
+                if(p.city==wallet&&p.lot==lot&&t.kind==p.kind){
+                    var now=traffic.Parking.AtDoor(lot);
+                    string after=wallet.Day<=p.day||midnightPending?"next day":now.visits==0?"no trips":$"{now.missed}/{now.visits}";
+                    Row(3,"Misses / trips per day",$"{p.missed}/{p.visits} → {after}",now.missed>0);
+                }else Row(3,"Service gaps",gaps+"   ·   "+StageLabel(t),gaps>0||t.distress>0||t.condition.Warning);
             }else if(addressTab==0){
                 if(RosterRow(!home,home?"Residents":"Staff"))return;
                 if(LatestTitle(lot,out int page,out int titleIndex,out var stamp)){
@@ -331,7 +347,13 @@ namespace Haven
                 if(Button(R(x,y+268,87,37),active?"Tracked":"Track",active)){
                     if(!active)TrackStreet(lot);else OpenWatch(lot);return;
                 }
-                if(Button(R(x+93,y+268,120,37),"Street map")){OpenWatch(lot);return;}
+                bool watchedJob=active&&streetReadings[at].job!=null;
+                bool employment=home||report.Crew.Positions>0||watchedJob;
+                string action=watchedJob?"Follow hire":home?"Find work":employment?"Find staff":"Street map";
+                if(Button(R(x+93,y+268,120,37),action)){
+                    if(employment)BeginJobs(lot,home);else OpenWatch(lot);
+                    return;
+                }
                 if(Zoned(t.kind)&&!t.mapped){
                     if(Button(R(x+219,y+268,83,37),"Rescue")){chosenWork=Intervention.Wait;streetPageLot=lot;}
                 }else if(Button(R(x+219,y+268,83,37),"Details")){

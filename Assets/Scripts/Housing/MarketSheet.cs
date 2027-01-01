@@ -792,7 +792,7 @@ namespace Haven
             }
             string Yearly(int v)=>(v/10f).ToString("0.0")+"% / yr";string Percent(int v)=>v+"%";
             Lever("Property tax",ref p.propertyTax,1,30,Yearly,"Every owner pays. Raises revenue and landlord costs");
-            Lever("Land value tax",ref p.landTax,1,30,Yearly,"Charged on land, about half of a home’s value");
+            Lever("Housing land charge",ref p.landTax,1,30,Yearly,"Owner bill uses half the rate on home value");
             Lever("Empty home tax",ref p.vacancyTax,5,100,Yearly,"Owners pay for each vacant home");
             Lever("Second home tax",ref p.secondHomeTax,5,50,Yearly,"Private landlords pay on homes they do not live in");
             Lever("Extra sales tax",ref p.transferTax,1,2,Percent,"Added to the 1% transfer tax. Slows new building");

@@ -24,6 +24,9 @@ namespace Haven
         internal static readonly bool TrafficMinute=Measure&&Array.IndexOf(Args,"-trafficMinuteQA")>=0;
         internal static readonly bool PriorTrafficMinute=TrafficMinute&&Array.IndexOf(Args,"-priorTrafficMinute")>=0;
         internal static readonly bool AuditPassengers=TrafficMinute&&Array.IndexOf(Args,"-passengerAudit")>=0;
+        internal static readonly bool TrafficClock=Measure&&Array.IndexOf(Args,"-trafficClockQA")>=0;
+        internal static readonly bool PriorClock=TrafficClock&&Array.IndexOf(Args,"-priorTrafficClock")>=0;
+        internal static readonly bool PriorEastFrame=PriorClock||TrafficClock&&Array.IndexOf(Args,"-priorEastFrame")>=0;
         internal static int ScanInterval(){
             int i=Array.IndexOf(Args,"-auditScanFrames");
             if(i<0)return 0;
@@ -82,6 +85,7 @@ namespace Haven
             return h;
         }
         IEnumerator CityRenderFlight(bool paris){
+            if(CityRendering.TrafficClock){yield return TrafficClockFlight(paris);yield break;}
             string folder=Path.GetDirectoryName(Application.consoleLogPath);
             paceFrames=false;Application.targetFrameRate=-1;QualitySettings.vSyncCount=0;
             if(CityRendering.Replay)Time.captureFramerate=60;

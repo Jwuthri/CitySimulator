@@ -21,19 +21,21 @@ namespace Haven
             var trim=industrial?Gold:style==3?C(0x35716b):style==1?Ivory:Frame(t);
             // Select a coherent treatment per address. The district still
             // supplies the underlying material and painted finishes take priority.
-            bool varied=title!=null&&t.style.Key==0&&t.style.fromPack==0&&!t.district.continuous&&
-                t.district.style==0&&!t.district.historic&&!t.mapped&&!t.retainShell&&t.blockForm!=4&&Bay.World==0;
+            bool varied=title!=null&&t.NaturalFront&&t.style.fromPack==0&&!t.district.continuous&&
+                t.district.style==0&&!t.district.historic&&!t.mapped&&t.blockForm!=4&&Bay.World==0;
             int frontage=varied?title.FrontSeed:0;
             int family=varied?frontage%5:Pick(7521,5);
             // Retain the city-specific and hand-painted palettes.
             int accentCourse=Bay.World==1||industrial||t.style.Key!=0||t.style.plain?0:Pick(8164,4);
-            bool automatic=!industrial&&!t.style.plain&&t.style.Automatic;
+            bool automatic=!industrial&&!t.style.plain&&(t.style.Automatic||t.keepFront&&(t.facade&63)==0);
             if(automatic){
                 var masonry=family==0?C(0x996047):family==1?C(0xeadbc2):
                     family==2?C(0x9ba8a2):family==3?C(0x94847a):C(0xddd0ae);
                 wall=Color32.Lerp(wall,masonry,t.district.style==0?.39f:.19f);
                 trim=Color32.Lerp(trim,family==1||family==4?C(0xebe2cd):C(0x394644),.64f);
             }
+            bool local=automatic&&!preview&&StreetCharacter.Local(t);
+            if(local)StreetCharacter.Finish(t,t.parcel.Center,ref wall,ref trim);
             t.style.Colours(ref wall,ref trim);
             float wear=Min(5,t.distress/15)*.078f;
             if(t.style.wall==0)wall=Color32.Lerp(wall,C(0x837867),wear);
@@ -41,7 +43,7 @@ namespace Haven
             // Reserve the actual wall finish for the masonry. Trim, lintels
             // and painted custom styles keep their own material channels.
             if(automatic&&g.urbanSurfaces&&!preview&&Bay.World!=1&&!t.mapped&&
-               t.style.wall==0&&t.finish==0&&!t.district.historic){
+               t.style.wall==0&&(t.finish==0||t.keepFront)&&!t.district.historic){
                 if(family==0||family==3){
                     wall=Color32.Lerp(wall,C(family==0?0x9d5641:0x69443a),.83f);
                     wall.a=25;
@@ -67,6 +69,8 @@ namespace Haven
             var roof=shape.roof;
             bool pitched=!preview&&!shape.court&&(t.style.roof==RoofStyle.Hip||
                 t.style.roof==RoofStyle.Auto&&t.kind==Kind.Homes&&(t.blockForm==4||t.parcel.Width<=11||varied&&floors<=3&&(frontage/5)%5<2)&&floors<=4);
+            float roofScale=varied&&t.style.roof==RoofStyle.Auto?
+                (t.constructionEra==1?1.1f:t.constructionEra==3?.84f:1f)*(.94f+.04f*Pick(7489,4)):1;
             bool terrace=t.kind==Kind.Homes&&(t.blockForm==4||t.parcel.Width<=11);
             bool flatBlock=lowRise&&!pitched;
             bool hip=false;
@@ -83,7 +87,7 @@ namespace Haven
                     for(int j=0;j<homes;j++){
                         int rhythm=terrace?(Pick(742,5)+j*2)%5:varied?(family+j)%5:0;
                         var tile=C(rhythm==1?0x645956:rhythm==2?0x8c4938:rhythm==3?0x66514a:0xab5c43);
-                        float rise=Min(3.4f,Min(w,span.y)*(.21f+.035f*rhythm));
+                        float rise=Min(3.4f,Min(w,span.y)*roofScale*(.21f+.035f*rhythm));
                         Hip(low.x+(j+.5f)*w,height+.18f,(low.y+high.y)*.5f,w-.72f,span.y-.72f,rise,tile);
                     }
                     if(terrace&&Fine&&!t.style.plain){
@@ -111,7 +115,7 @@ namespace Haven
             // eave distances, including across a return and on tapered lots.
             var meshRoof=g;
             var ridgeTile=varied?C(family==0?0x693c35:family==1?0x4f5963:family==2?0x925945:family==3?0x535e60:0xb56545):C(0xac593f);
-            Vector3 Ridge(Vector2 p)=>AtHeight(p,height+.18f+Min(3.1f,shape.Clearance(p)*(varied?.42f+family*.065f:.57f)));
+            Vector3 Ridge(Vector2 p)=>AtHeight(p,height+.18f+Min(3.1f,shape.Clearance(p)*roofScale*(varied?.42f+family*.065f:.57f)));
             void PitchFace(Vector2 a,Vector2 b,Vector2 c,int depth){
                 if(depth==0){meshRoof.Tri(Ridge(a),Ridge(b),Ridge(c),ridgeTile);return;}
                 var ab=(a+b)*.5f;var bc=(b+c)*.5f;var ca=(c+a)*.5f;
@@ -685,6 +689,20 @@ namespace Haven
                     }
                 }
                 else Planter(x,.09f,z,1.4f,1.2f);
+                // Fit low raised beds around the shared tree. Narrow returns
+                // can take one bed even if the opposite side is paved or painted.
+                if(Fine&&shape.beds!=0)
+                    for(int side=-1;side<=1;side+=2){
+                        if((shape.beds&(side<0?1:2))==0)continue;
+                        var bed=shape.Bed(side);
+                        float px=bed.x,pz=bed.y;
+                        B(px,.23f,pz,.91f,.29f,1.78f,Stone);
+                        B(px,.38f,pz,.76f,.04f,1.62f,C(0x624533));
+                        for(int j=-1;j<=1;j++){
+                            B(px,.52f,pz+j*.5f,.65f,.27f,.46f,Hedge);
+                            B(px+.1f*side,.69f,pz+j*.5f,.31f,.09f,.28f,(j+side)%2==0?Ivory:Gold);
+                        }
+                    }
                 if(Fine&&r>2.6f)Bench(V(x,.09f,z+r*.56f),0);
             }
         }

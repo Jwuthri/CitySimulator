@@ -64,7 +64,7 @@ namespace Haven
         }
         // Cache only nearby visible walkers. Work stays bounded even at
         // a packed station and never reads the population from a render job.
-        readonly (int id,Vector3 pos,Vector3 dir,float speed,Vector3 shift)[] neighbours=new (int,Vector3,Vector3,float,Vector3)[80];
+        readonly (int id,Vector3 pos,Vector3 dir,float speed)[] neighbours=new (int,Vector3,Vector3,float)[80];
         int neighbourCount;
         internal static float PassOffset(Vector3 delta,Vector3 forward,Vector3 dir,float speed,float otherSpeed){
             if(Abs(delta.y)>.84f||delta.sqrMagnitude>3.8f*3.8f)return 0;
@@ -95,7 +95,7 @@ namespace Haven
                 ref var a=ref Street.Items[j];
                 if(a.Kind==StreetKind.Walker&&!a.Bicycle&&!a.GardenSeat&&neighbourCount<neighbours.Length&&
                    (a.Position-eye).sqrMagnitude<48*48)
-                    neighbours[neighbourCount++]=(a.Id,a.Position-a.PassingShift,a.Forward,Max(0,a.Speed),a.PassingShift);
+                    neighbours[neighbourCount++]=(a.Id,a.Position-a.PassingShift,a.Forward,Max(0,a.Speed));
                 if(a.Kind!=StreetKind.Driver)continue;
                 float d=(a.Position-eye).sqrMagnitude;
                 if(d<64*64&&a.Speed>.75f&&carCount<passingCars.Length)
@@ -116,26 +116,27 @@ namespace Haven
         // arrival time, doorway and road crossing reservations intact.
         // Carry the last submitted lateral step through the pass. Ignore
         // stale samples after turns, teleports and changes of travel mode.
-        internal static float EasePass(float last,float desired,float dt){
-            float speed=Abs(desired)>Abs(last)?1.65f:1.08f;
-            return MoveTowards(last,desired,speed*Clamp(dt,0,.12f));
-        }
+        static float PassStep(bool outward,float dt)=>(outward?1.65f:1.08f)*Clamp(dt,0,.12f);
+        internal static float EasePass(float last,float desired,float dt)=>
+            MoveTowards(last,desired,PassStep(Abs(desired)>Abs(last),dt));
         void PassingSpace(ref StreetActor a){
-            if(avoidanceLeft<=0||a.GardenSeat||a.GardenStop||a.Bicycle||a.Stroller||a.Partner!=0||
-               (a.Phase!=RidePhase.None&&a.Phase!=RidePhase.LastWalk&&a.Phase!=RidePhase.ToStop)||a.Activity!=StreetActivity.None||a.Hold!=TrafficHold.None||
-               a.AtEntrance||a.Speed<.12f||a.Parking!=ParkingPhase.None||a.Position.y<0)return;
-            --avoidanceLeft;
+            if(a.GardenSeat||a.GardenStop||a.Bicycle||a.Stroller||a.Partner!=0||
+               (a.Phase!=RidePhase.None&&a.Phase!=RidePhase.LastWalk&&a.Phase!=RidePhase.ToStop)||a.Activity!=StreetActivity.None||
+               a.AtEntrance||a.Parking!=ParkingPhase.None||a.Position.y<0)return;
+            Vector3 last=default;
+            if(visibleLastFrame.TryGetValue(a.Id,out var prior)&&prior.kind==a.Kind&&
+               (a.Position-prior.position).sqrMagnitude<2.25f)last=prior.shift;
+            bool moving=a.Hold==TrafficHold.None&&a.Speed>=.12f;
+            bool anticipate=moving&&avoidanceLeft>0;
+            if(anticipate)--avoidanceLeft;
+            if(!anticipate&&last==Vector3.zero)return;
             var forward=a.Forward;
             var right=new Vector3(forward.z,0,-forward.x);
             Vector3 ahead=a.Position+forward*.68f;
-            float amount=0,previous=0;
-            for(int k=0;k<neighbourCount;k++){
+            float amount=0;
+            for(int k=0;anticipate&&k<neighbourCount;k++){
                 ref var b=ref neighbours[k];
-                if(a.Id==b.id){
-                    if(Vector3.Dot(forward,b.dir)>.72f&&(a.Position-b.pos).sqrMagnitude<2.25f)
-                        previous=Vector3.Dot(b.shift,right);
-                    continue;
-                }
+                if(a.Id==b.id)continue;
                 float passing=PassOffset(b.pos-a.Position,forward,b.dir,a.Speed,b.speed);
                 if(Abs(passing)>Abs(amount))amount=passing;
             }
@@ -158,10 +159,17 @@ namespace Haven
                 amount=Sign(x*right.x+z*right.z)*edge*.34f*Film;
             }
             if(Abs(amount)<.021f)amount=0;
-            amount=EasePass(previous,amount,Time.unscaledDeltaTime);
-            if(Abs(amount)<.001f)return;
-            var p=a.Position+right*amount;
-            if(!Blocked(p,false,true,false)&&sim.Geometry.Dry(p)&&sim.Geometry.Check(a.Position,p)&&
+            // Apply live clearance and visual avoidance as one bounded step.
+            // Keep the offset in world space through turns and ease it out at stops.
+            if(anticipate&&LocalTraffic&&Street.Traffic!=null)
+                amount+=nearby.WalkingClearance(a);
+            var desired=anticipate?right*Clamp(amount,-.76f,.76f):Vector3.zero;
+            if(desired!=Vector3.zero&&Blocked(a.Position+desired,false,true,false))desired=default;
+            float limit=PassStep(desired.sqrMagnitude>last.sqrMagnitude,Time.unscaledDeltaTime);
+            var shift=Vector3.MoveTowards(last,desired,limit);
+            if(shift.sqrMagnitude<.000001f)return;
+            var p=a.Position+shift;
+            if(sim.Geometry.Dry(p)&&sim.Geometry.Check(a.Position,p)&&
                sim.Geometry.Check(p,ahead)){
                 a.PassingShift=p-a.Position;
                 a.Position=p;

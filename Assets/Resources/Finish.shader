@@ -12,7 +12,7 @@ SubShader {
     UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
     float4 _MainTex_TexelSize;
     float4 _Lens,_FrustumScale,_CityVertical,_CityWeather,_Season,_LiveConditions;
-    float _PlumeCount,_StreetMirrorWeight;
+    float _PlumeCount,_StreetMirrorWeight,_FarOverview;
     float4 _Plumes[6],_StreetSun;
     float _FogBase, _FogScale;
     float _Cinema, _Dusk, _Night, _AO, _MovingHigh, _DataLayer, _TransitPlan, _HousingView, _StreetExposure;
@@ -87,7 +87,9 @@ SubShader {
         #if UNITY_UV_STARTS_AT_TOP
         if (_MainTex_TexelSize.y<0) duv.y=1-duv.y;
         #endif
-        float d=z(duv);
+        // Beyond the last filter the distance terms have all saturated.
+        float d=3000;
+        UNITY_BRANCH if(_FarOverview<.5)d=z(duv);
         float2 px=abs(_MainTex_TexelSize.xy);
         // At street distance keep contact shading local to the silhouette.
         float scale=min(clamp(1150/max(1,d),2.5,14.0),lerp(5,14,smoothstep(4,40,d)));

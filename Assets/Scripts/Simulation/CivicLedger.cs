@@ -8,6 +8,9 @@ namespace Haven
 {
     public partial struct CityStats
     {
+        internal static long Assessment(Tile t)=>Grid.Zoned(t.kind)&&!t.mapped&&t.level>0&&t.build==0
+            ? (long)math.max(0,t.value)*(t.parcel.Active?t.parcel.area:t.Area*Grid.Size*Grid.Size):0L;
+        internal static int Levy(long basis,int rate)=>(int)math.min(1000000000L,basis*math.clamp(rate,0,20)/12000L);
         internal int seekingToday,nearRetail,repairedAddress,damagedBuildings,damagedSpace,worstFire;
     }
 
@@ -173,8 +176,7 @@ namespace Haven
                 }
                 if (!Grid.Zoned(t.kind)) continue;
                 // A floor-independent site assessment. Irregular parcels carry surveyed square metres.
-                if (!t.mapped && t.level>0 && t.build==0)
-                    stats.LandAssessment+=(long)math.max(0,t.value)*(t.parcel.Active?t.parcel.area:t.Area*Grid.Size*Grid.Size);
+                stats.LandAssessment+=CityStats.Assessment(t);
                 int yieldPerPerson=Catalog.TaxYield(t);
                 if (t.kind != Kind.Homes){
                     basis.AddBusiness(t,t.people*yieldPerPerson);
@@ -232,7 +234,7 @@ namespace Haven
             // business accounts use dollars at 100 times the municipal scale.
             stats.Gdp=math.max(0L,monthlyOutput)*12/100;
             stats.Taxes=basis.Collect(Rates);
-            stats.LandTax=(int)math.min(1000000000L,stats.LandAssessment*math.clamp(LandRate,0,20)/12000L);
+            stats.LandTax=CityStats.Levy(stats.LandAssessment,LandRate);
             stats.Income = stats.Taxes.Total + stats.LandTax + stats.BusRevenue + stats.MetroRevenue + stats.RailRevenue;
             stats.Expenses += stats.BusExpense + stats.MetroExpense + stats.RailExpense;
             stats.Net = stats.Income - stats.Expenses;

@@ -84,6 +84,8 @@ namespace Haven
                     if (t.build <= 0 || t.kind == Kind.Homes && Sites[i].Group == 0) continue;
                     t.build--;
                     if (t.build == 0){
+                        if(Grid.Zoned(t.kind)&&!t.mapped&&!t.retainShell&&t.constructionEra==0)
+                            t.constructionEra=(byte)(Day<1080?1:Day<2520?2:3);
                         rebuild=true;
                         if(Catalog.Civic(t)||t.kind==Kind.Waste)Counters[10]=1;
                     }

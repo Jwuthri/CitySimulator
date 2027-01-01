@@ -74,6 +74,20 @@ namespace Haven
         // Square metres of generated shell and its ground-floor garage. Zero keeps legacy allocations.
         public int shellPlate,garageArea;
         public byte blockForm; // 0 automatic, 1 street bar, 2 L, 3 court, 4 shared terrace
+        // An existing automatic frontage keeps its seeded form through later
+        // surface and finish edits. Older explicit designs retain their old form.
+        public bool keepFront;
+        public byte constructionEra; // 0 unknown, 1 founding, 2 expansion, 3 contemporary
+        public byte shellSetback; // 0 generated, 1 fixed, 2 address variation
+        internal readonly byte ExistingSetback=>shellSetback!=0?shellSetback:
+            (byte)(!retainShell&&(kind==Kind.Shops||kind==Kind.Homes&&blockForm==0&&parcel.Width>=9.9f&&!district.continuous&&!Catalog.Mixed(this)&&design!=5&&wings.Tallest<=2)?2:1);
+        internal readonly bool NaturalFront=>keepFront||finish==0&&facade==0&&!retainShell;
+        internal Tile Finished(BuildingStyle next){
+            var t=this;
+            t.keepFront=NaturalFront&&(next.Key!=0||retainShell);
+            t.style=next;
+            return t;
+        }
         public bool retainShell; // surface-only changes on a surveyed building
         [System.NonSerialized] public byte facade;
         [System.NonSerialized] internal byte packStyle;

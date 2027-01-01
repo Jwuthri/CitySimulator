@@ -23,11 +23,14 @@ namespace Haven
             // closures use the original EventPressure exactly once per road.
             int wide=mobility?.wide??0;
             bool[] local=null;
-            if(approaches.Count!=0||mobility!=null&&(mobility.closed.Count!=0||mobility.pressure.Count!=0)){
+            if(approaches.Count!=0||mobility!=null&&(mobility.closed.Count!=0||mobility.pressure.Count!=0||
+                mobility.measuredRoads.Count!=0||mobility.pickupTraffic.Count!=0)){
                 local=report.LocalEvents();
                 foreach(int tile in approaches.Keys)local[tile]=true;
                 if(mobility!=null){
                     foreach(int tile in mobility.pressure.Keys)local[tile]=true;
+                    foreach(int tile in mobility.measuredRoads.Keys)local[tile]=true;
+                    foreach(int tile in mobility.pickupTraffic.Keys)local[tile]=true;
                     foreach(int tile in mobility.closed)if((uint)tile<Grid.Count)local[tile]=true;
                 }
             }

@@ -180,12 +180,15 @@ namespace Haven {
         }
         string MixStamp(){
             var value=new System.Text.StringBuilder(rowError);
+            value.Append('|').Append(PlannedRate).Append('|').Append(PlannedPayment).Append('|').Append(works.crew)
+                .Append('|').Append(orderQuote.crewCost).Append('|').Append(orderQuote.pickups);
+            foreach(var c in orderQuote.candidates)value.Append('|').Append(c.Id).Append('/').Append(c.Work);
             value.Append('|').Append(rowBill).Append('|').Append(reviewDoors).Append('|').Append(usableBays);
             for(int i=0;i<reviewTiles.Count;i++)value.Append('|').Append(RowId(i)).Append('=').Append((int)QuotePermit(i));
             if(works.active){
                 var o=orderQuote;
                 value.Append('|').Append(o.price).Append('|').Append(o.monthly).Append('|').Append(o.extraStaff)
-                    .Append('|').Append(o.wasteFirst).Append('|').Append(o.wasteNow).Append('|').Append(o.firstHire)
+                    .Append('|').Append(o.rounds[0]).Append('|').Append(o.rounds[1]).Append('|').Append(o.rounds[2])
                     .Append('|').Append(pAfter).Append('|').Append(wAfter);
                 foreach(var site in o.services)value.Append('|').Append(site.id).Append('/').Append(site.model.jobs)
                     .Append('/').Append(site.model.parcel.street).Append('/').Append(site.model.serviceCut)

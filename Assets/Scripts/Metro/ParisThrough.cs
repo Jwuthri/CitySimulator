@@ -59,7 +59,8 @@ namespace Haven
             bool initial=reset||sequence==0||(center-streamCenter).sqrMagnitude>115*115;
             if(initial)streamCenter=center;
             float hour=time%86400/3600;
-            int demand=ThroughTraffic.Demand(hour,1)+(sim.mobility?.Cars(center)??0);
+            int usual=ThroughTraffic.Demand(hour,1);
+            int demand=(sim.mobility?.PassingDemand(usual)??usual)+(sim.mobility?.Cars(center)??0);
             int attempts=initial?demand*3:advance?6:0;
             if(attempts>0&&passing.Count<demand){
                 region.signals.Nearby(center,270,approaches);
@@ -75,7 +76,7 @@ namespace Haven
                 if(b.path.Count<2||b.meters[^1]<90){pool.Push(b);continue;}
                 float start=Min(b.meters[^1]*.4f,10+Roll(initial?85:10));
                 int id=-10001-sequence++;
-                int model=StreetVehicles.PassingModel(id);
+                int model=sim.mobility?.PassingVehicle(id)??StreetVehicles.PassingModel(id);
                 float speed=4.35f*(.85f+Roll(33)*.01f)*(model>=6?.61f:1);
                 var actor=new StreetActor{Id=id,Key=id,Kind=StreetKind.Driver,Model=model,Speed=speed*.7f,RouteMeter=start};
                 RoadMotion.Sample(b.path,b.meters,start,out actor.Position,out actor.Forward);

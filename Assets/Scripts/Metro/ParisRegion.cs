@@ -136,6 +136,8 @@ namespace Haven
                 hubs[bookings[i].home].starts++;
                 hubs[bookings[i].work].ends++;
             }
+            demand=ParisDemand.Load(hubs.Length);
+            CommuteWeights();
             // Nearest station within walking distance. Each address contributes once.
             var dist=new float[district.Length];
             for(int i=0;i<hubs.Length;i++){
@@ -187,8 +189,9 @@ namespace Haven
             foreach(int trip in reservedTrips)bookings[trip].count=0;
             KeepJobs();
             RegionalEvents();
+            adjustedRiders=0;
             for(int pass=0;pass<2;pass++)for(int i=0;i<bookings.Length;i++){
-                if(reservedTrips.Contains(i))continue;
+                if(reservedTrips.Contains(i)||preference[i]<=0)continue;
                 ref Booking b=ref bookings[i];
                 var home=hubs[b.home];var work=hubs[b.work];
                 if(home.city!=(pass==0))continue;
@@ -198,6 +201,8 @@ namespace Haven
                 int target=Min(home.homes/home.starts,work.jobs/work.ends);
                 int depart=Start(b.legs[0]);
                 int group=Min(10+i%18,Max(1,target+1)*(depart>=21600&&depart<34200?2:1));
+                int original=group;
+                group=Max(1,(int)Round(group*preference[i]));
                 var residents=areas[b.home].adults;var jobs=areas[b.work].posts;
                 int supply=home.city?residents.Count:(residents.Count+1)/2;
                 int openings=work.city?jobs.Count:(jobs.Count+1)/2;
@@ -208,6 +213,7 @@ namespace Haven
                     for(int j=leg.from;j<leg.to;j++)n=Min(n,t.Capacity-t.calls[j].load-t.calls[j].unavailable);
                 }
                 if(n<=0)continue;
+                if(!home.city&&group!=original)adjustedRiders+=n;
                 b.first=riders.Count;b.count=n;
                 for(int k=0;k<n;k++)Hire(home.city?accepted[i]:residents[home.leaving+k],jobs[work.visiting+k],i);
                 home.leaving+=n;work.visiting+=n;

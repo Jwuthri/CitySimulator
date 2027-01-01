@@ -156,6 +156,7 @@ namespace Haven
             float front=body.yMin;
             bool crafted=Dwelling(t,body,level,pitch,front+8,Min(8-Abs(x)-w*.5f,8-body.yMax));
             if(!crafted){
+                if(StreetCharacter.Local(t))StreetCharacter.Finish(t,g.origin,ref wall,ref trim);
                 Wing(t,x,z,w,d,level,pitch,wall,trim,true,0,w,Min(4.3f,w*.7f));
                 if(KitName(t,level)==null||Min(w,d)<4.3f)FrontDoor(t,body,pitch,trim);
                 B(x,.14f,front-.65f,2.57f,.24f,1.25f,Stone);

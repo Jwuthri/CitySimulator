@@ -113,6 +113,11 @@ namespace Haven
             stamp=frame;lastGoal=goal.RouteMeter;
         }
 
+        // Only a new crossing can write to a shared signal program. The
+        // target never exceeds RouteMeter until the crossing has started.
+        internal bool IndependentStep(in StreetActor goal)=>!initial&&goal.Activity!=StreetActivity.FamilyWalk&&
+            (crossing||next>=marks.Count||goal.RouteMeter<marks[next].start);
+
         internal void Advance(in StreetActor goal,List<Vector3> path,List<float> meters,TrafficProximity index,float seconds,float dt,bool sameFrame=false,RainStreets rain=null){
             // A new local journey can first be sampled halfway into a
             // blocked crossing. Join the queue on the near side instead.

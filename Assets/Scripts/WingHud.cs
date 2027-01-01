@@ -16,6 +16,7 @@ namespace Haven
         }
         void DrawHandles(){
             if(Event.current.type!=EventType.Repaint)return;
+            if(originalView&&!Placing)return;
             if(paintSite){AccessMarkers();DrawSiteCursor();return;}
             if(cam.WorldToScreenPoint(draft.Center).z<=0)return;
             var size=DesignSize;
@@ -83,8 +84,23 @@ namespace Haven
             if(compact){
                 cx=W-258;y=H-160;
             }else{
-                var msg=R(cx-214,y-42,428,32);
-                Fill(msg,Ink,10);Txt(msg,note,13,White,true,1);
+                if(!Placing&&dragPart==Grip.None&&DraftAccess() is ParkingLot next){
+                    var prior=tiles[selected];var plan=Proposal(draft,out _,out _);
+                    int bays=traffic.Parking.Lot(selected)?.usable??0;
+                    var trees=initialScore.Rated?$"{initialScore.trees} → {DraftScore().trees}":"—";
+                    string path=next.front<0||next.fromStreet==null?"No path":"Path clear";
+                    var box=R(cx-238,y-61,476,56);
+                    BlockInput(box);Fill(box,Ink,10);
+                    if(LotTab(R(cx-230,y-53,108,40),originalView?"Show draft":"Show saved",originalView)){
+                        originalView=!originalView;
+                        if(originalView)view.ClearDraft();else DisplayDesign();
+                    }
+                    Txt(R(cx-110,y-57,340,23),$"Bays {bays} → {next.usable}    Trees {trees}    {path}",13,White,true);
+                    Txt(R(cx-110,y-35,340,23),$"Capacity {Catalog.Capacity(prior)} → {Catalog.Capacity(plan)}    Jobs {Catalog.JobCapacity(prior)} → {Catalog.JobCapacity(plan)}",13,Mint);
+                }else{
+                    var msg=R(cx-214,y-42,428,32);
+                    Fill(msg,Ink,10);Txt(msg,note,13,White,true,1);
+                }
                 Card(R(cx-238,y,476,59),14);
             }
             float x=cx-228;
@@ -132,7 +148,7 @@ namespace Haven
                     (goal,goalAngle,goalTilt,goalDistance)=prePaintView;
                     Notify("Plan held · choose Costs → Utility sites to include it");return;
                 }
-            }else Txt(R(x,y+307,440,24),error??hint,13,error!=null?Rose:Muted,false,1);
+            }else Txt(R(x,y+307,440,24),error??PlanStrip(model,hint),13,error!=null?Rose:Muted,false,1);
             Txt(R(x,y+337,199,39),Output(model),14,Mint,true);
             if(LotTab(R(x+200,y+337,80,39),"Cancel")){FinishPlan(false);return;}
             var apply=R(x+286,y+337,154,39);
@@ -186,7 +202,7 @@ namespace Haven
             if(LotTab(R(tabX,y+13,tabWidth,33),"Edit wings",!paintSite,"Resize buildings and change floors")&&paintSite){ToggleSite();return;}
             if(LotTab(R(tabX+tabWidth,y+13,tabWidth,33),"Paint site",paintSite,"Edit parking, surfaces and planting")&&!paintSite){ToggleSite();return;}
             if(Sym(R(x+299,y+10,38,38),24,"Discard changes")){
-                if(Placing)FinishPlan(false);else InspectLot(selected);
+                if(Placing)FinishPlan(false);else DiscardRenovation();
                 return;
             }
             x+=20;y+=58;
@@ -263,7 +279,7 @@ namespace Haven
                 paintSite && siteTool==SiteUse.Building?"Painted buildings share this floor count.":
                 paintSite && siteTool==SiteUse.Parking?"Keep an aisle clear to the street.":
                 cost>0?"Changes take effect when you apply.":paintSite?"Drag to paint open cells.":"Select a wing to make a change.");
-            Txt(R(x,y+56,311,24),message,13,error!=null?Rose:mapped?Gold:Muted);
+            Txt(R(x,y+56,311,24),error??PlanStrip(model,message),13,error!=null?Rose:mapped?Gold:Muted);
             var apply=R(x+110,y+88,201,39);
             if(Placing){
                 if(Button(R(x,y+88,100,39),"Cancel")){FinishPlan(false);return;}
@@ -274,6 +290,7 @@ namespace Haven
             }
             if(Button(R(x,y+88,100,39),"Lot options")){designMode=false;dragPart=Grip.None;Preview();return;}
             string title=(mapped?"Replace":"Apply")+(cost>0?"   ·   $"+cost.ToString("N0"):" changes");
+            if(originalView){if(Button(apply,"Show draft"))DisplayDesign();return;}
             if(cost>0 && error==null){
                 if(PrimaryButton(apply,title))ApplyRenovation();
             }else{Fill(apply,Soft,9);Txt(apply,title,14,Muted,true,1);}

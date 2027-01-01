@@ -251,7 +251,7 @@ namespace Haven
         internal readonly StreetIndex Street=new StreetIndex();
         // Reuse the submitted poses, not every simulated trip. An actor that was
         // off screen or changed travel mode still needs a clear space to enter.
-        readonly Dictionary<int,(StreetKind kind,Vector3 position)> visibleLastFrame=new(DrawCapacity+1);
+        readonly Dictionary<int,(StreetKind kind,Vector3 position,Vector3 shift)> visibleLastFrame=new(DrawCapacity+1);
         readonly Other[] arrivals=new Other[DrawCapacity+1];
         int arrivalCount;
         internal void BeginFrame(){
@@ -259,7 +259,7 @@ namespace Haven
             for(int i=0;i<Street.Count;i++){
                 ref var a=ref Street.Items[i];
                 if(a.Id!=0 && (a.Kind==StreetKind.Driver || a.Kind==StreetKind.Walker))
-                    visibleLastFrame[a.Id]=(a.Kind,a.Position);
+                    visibleLastFrame[a.Id]=(a.Kind,a.Position,a.PassingShift);
             }
             PreparePedestrians();
             Street.Count=0;Street.Traffic=null;
@@ -407,6 +407,10 @@ namespace Haven
             // scheduled exit. Never bypass physical queues, parking, a time
             // rewind, or an explicit request to track the resident.
             float sampled,resume;
+            // Bookings can query the live fleet and outings can update family
+            // clearance caches. A driver between lots reads only trip times.
+            internal bool IndependentTrip(float minute)=>!booked&&!outing.Valid&&member<CitySim.GuestBase&&
+                (origin==null||minute>=origin.Clear)&&(destination==null||minute<destination.Enter);
             public bool SampleCrowd(CitySim sim,float hour,out StreetActor actor,out float gait)
             {
                 float minute=hour*60;
@@ -632,10 +636,14 @@ namespace Haven
         // A passenger replay can supply the same nearby-traffic work schedule
         // to both forecasts without changing the city or vehicle clocks.
         internal int AuditScanFrames;
-        int scanFrame;
+        int scanFrame,scanTicks;
+        internal bool CoachNear(Vector3 p,float radiusSquared)=>passengers.CoachNear(p,radiusSquared);
         internal int AuditScanCount=>generation;
         internal int AuditMoving=>LocalTraffic?bodyCount:0;
-        bool ScanDue=>AuditScanFrames>0?Time.frameCount-scanFrame>=AuditScanFrames:Time.unscaledTime>=nextScan;
+        // 0.38 seconds at the reference 60 Hz, independent of presentations.
+        bool ScanDue=>CityRendering.PriorClock
+            ?(AuditScanFrames>0?Time.frameCount-scanFrame>=AuditScanFrames:Time.unscaledTime>=nextScan)
+            :scanTicks>=(AuditScanFrames>0?AuditScanFrames:23);
         Vector3 center,eye;
         Ray sight;
         float trackedDepth;
@@ -726,6 +734,7 @@ namespace Haven
         void Nearby(Vector3 target,bool everyone=false)
         {
             center=target;scannedHour=hour;nextScan=Time.unscaledTime+.38f;lastCutaway=Cutaway;
+            scanTicks=0;
             if(AuditScanFrames>0)scanFrame=Time.frameCount;
             foreach(var group in bands)group.Clear();
             int period=Clamp((int)(hour*2),0,StreetScheduleJob.Periods-1);
@@ -755,16 +764,32 @@ namespace Haven
                 bands[band].Add(index);
             }
             generation++;requested=cursor=free=0;
-            // The scan estimates location along a straight line. A real route
-            // may detour far from it. Retain nearby on-screen trips first.
-            foreach(var pair in visibleLastFrame){
-                if((pair.Value.position-target).sqrMagnitude>254*254 ||
-                   !active.TryGetValue(pair.Key,out var trip) ||
+            // Retain continuing trips from the previous physics snapshot.
+            // A catch-up tick has no submitted mesh list of its own.
+            void Retain(int id,Vector3 position){
+                if((position-target).sqrMagnitude>254*254 ||
+                   !active.TryGetValue(id,out var trip)||trip.stamp==generation||
                    !sim.TravelerAt(trip.home,trip.member,out var resident) || resident.Id!=trip.id ||
                    !StreetTrip(ref resident,hour,out _,out int destination,out _,out var visit) ||
-                   !trip.Matches(resident.Daytime,resident.BackTo(destination,visit),visit))continue;
+                   !trip.Matches(resident.Daytime,resident.BackTo(destination,visit),visit))return;
                 trip.stamp=generation;
                 requested++;
+            }
+            if(CityRendering.PriorClock){
+                foreach(var pair in visibleLastFrame)Retain(pair.Key,pair.Value.position);
+            }else if(lastSecond>=0){
+                for(int i=0;i<bodyCount;i++){
+                    ref var actor=ref moving[i].driver.pose;
+                    Retain(actor.Id,actor.Position);
+                }
+                for(int i=0;i<otherCount;i++){
+                    ref var actor=ref others[i].actor;
+                    if(actor.Kind==StreetKind.Walker||actor.Kind==StreetKind.Driver)Retain(actor.Id,actor.Position);
+                }
+            }else if(!everyone){
+                foreach(var trip in pool)
+                    if(trip.id!=0&&trip.Sample(sim,hour,out var actor,out _) &&
+                       (actor.Kind==StreetKind.Walker||actor.Kind==StreetKind.Driver))Retain(actor.Id,actor.Position);
             }
             foreach(var group in bands){
                 foreach(int index in group){
@@ -786,10 +811,10 @@ namespace Haven
 
         void Prepare()
         {
-            // Fill a larger street view faster when there is headroom, but
-            // never extend the route planning time slice to meet the quota.
-            int searches=budget>BaseCapacity&&frameCost<.021f?32:18;
-            double due=CityRendering.Replay?double.PositiveInfinity:Time.realtimeSinceStartupAsDouble+.0016;
+            // Search a bounded number of journeys per simulation step.
+            int searches=budget>BaseCapacity&&(!CityRendering.PriorClock||frameCost<.021f)?32:18;
+            bool timed=CityRendering.PriorClock&&!CityRendering.Replay;
+            double due=timed?Time.realtimeSinceStartupAsDouble+.0016:0;
             for(int k=0;k<searches&&cursor<requested;k++){
                 if(!sim.TravelPlan(want[cursor++],out var c,out var slot)||!StreetTrip(ref c,hour,out _,out var to,out _,out var visit))continue;
                 while(free<Capacity&&pool[free].id!=0)free++;
@@ -797,7 +822,7 @@ namespace Haven
                 Journey j=pool[free++];
                 j.Plan(this,c,slot,c.BackTo(to,visit),visit);j.stamp=generation;
                 active[c.Id]=j;
-                if(Time.realtimeSinceStartupAsDouble>due)break;
+                if(timed&&Time.realtimeSinceStartupAsDouble>due)break;
             }
         }
 
@@ -943,6 +968,11 @@ namespace Haven
 
         void Submit(StreetActor a,float gait,bool priority,bool entering)
         {
+            // Local walks and garden visits bypass Draw. Only test spacing on
+            // admission, otherwise passing another walker hides an existing body.
+            if(entering&&a.Kind==StreetKind.Walker&&a.Id>0&&
+               visibleLastFrame.TryGetValue(a.Id,out var prior)&&prior.kind==a.Kind&&
+               (prior.position-a.Position).sqrMagnitude<2.25f)entering=false;
             if(occupancy>=DrawCapacity||a.Kind==StreetKind.Passenger || (!priority && a.AtEntrance)||a.Bay>0&&a.Position.y< -1.8f)return;
             if(a.Activity==StreetActivity.Escort&&!a.Bicycle&&!a.Returning&&!a.GardenStop){
                 var offset=new Vector3(a.Forward.z,0,-a.Forward.x)*.88f;
@@ -989,7 +1019,7 @@ namespace Haven
                     if(shift.sqrMagnitude>.17f)Sheltered++;
                 }else a.ShelterOffset=default;
             }
-            if(walk&&!platform&&!priority&&sq<44*44&&(occupancy>0||neighbourCount>0)){
+            if(walk&&!platform&&!priority&&sq<48*48){
                 PassingSpace(ref a);pos=a.Position;
             }
             if(a.Kind!=StreetKind.Parked && Blocked(pos,!walk,entering))return;
@@ -1246,24 +1276,35 @@ namespace Haven
             if(LocalTraffic&&(a.Braking||a.Indicator!=0&&sq<104*104)&&a.Kind==StreetKind.Driver)lights.Brake(a);
         }
 
-        internal void Tick(float simSeconds,Camera camera,float time,int routes,int selected)
+        internal bool RefreshPaused(Camera camera,float time,int routes){
+            // Rebuild a new view or edited network even while time is stopped.
+            if((camera.transform.position-eye).sqrMagnitude>1)scanTicks=23;
+            return routes!=network||revision!=sim.Revision||time!=hour||scannedHour<0||cursor<requested||
+                Cutaway!=lastCutaway||(camera.transform.position-eye).sqrMagnitude>1;
+        }
+
+        internal void Tick(float simSeconds,Camera camera,float time,int routes,int selected,bool advance=true,bool render=true)
         {
             hour=time;
             Shader.SetGlobalFloat("_StreetSeconds",(float)(CitySecond%3600));
-            UpdateConditions(routes);
-            cabinBudget=frameCost>.03f?3:frameCost>.019f?7:14;
-            sidewalk.Clear();propBudget=frameCost>.032f?12:40;
-            EnsureDay(routes);
+            if(advance){
+                UpdateConditions(routes);
+                EnsureDay(routes);
+                scanTicks++;
+            }
             float dt=Clamp(simSeconds,0,.25f);
             eye=camera.transform.position;
             Vector3 look=camera.transform.forward;
             Vector3 target=eye+look*(eye.y/Max(.1f,-look.y));
-            // Expand only at street scale. Filter over many frames and adjust
-            // in steps so one slow upload cannot evict an entire crowd.
-            frameCost=Lerp(frameCost,Min(.05f,Time.unscaledDeltaTime),.045f);
-            LocalConditions(target);
+            if(render){
+                cabinBudget=frameCost>.03f?3:frameCost>.019f?7:14;
+                sidewalk.Clear();propBudget=frameCost>.032f?12:40;
+                frameCost=Lerp(frameCost,Min(.05f,Time.unscaledDeltaTime),.045f);
+                LocalConditions(target);
+            }
             bool close=LocalTraffic&&(target-eye).sqrMagnitude<305*305;
-            int desired=close?BaseCapacity+RoundToInt((Capacity-BaseCapacity)*InverseLerp(.032f,.018f,frameCost)):BaseCapacity;
+            int desired=!close?BaseCapacity:CityRendering.PriorClock?
+                BaseCapacity+RoundToInt((Capacity-BaseCapacity)*InverseLerp(.032f,.018f,frameCost)):Capacity;
             bool resize=Abs(desired-budget)>=48||desired==BaseCapacity&&budget!=BaseCapacity;
             float moved=(target-center).sqrMagnitude;
             // Only the nearby render pool uses these polylines. Submit
@@ -1273,27 +1314,36 @@ namespace Haven
             // paths, including when following a traveller or viewing a line.
             bool overview=!CityRendering.PriorOverview&&eye.y>5000&&
                 !LocalTraffic&&Cutaway<0&&selected==0&&RealRegion.Active&&RealRegion.Current.world==5;
-            if(overview)scannedHour=-1;
-            else if(scannedHour<0||Abs(scannedHour-hour)>.12f||Cutaway!=lastCutaway||
-               ScanDue&&(resize||Abs(scannedHour-hour)>.003f||moved>(close?576:1600))){
-                if(resize)budget=desired;
-                Nearby(target);
-            }
-            if(!overview)Prepare();
+            if(advance){
+                if(overview)scannedHour=-1;
+                else if(scannedHour<0||Abs(scannedHour-hour)>.12f||Cutaway!=lastCutaway||
+                   ScanDue&&(resize||Abs(scannedHour-hour)>.003f||moved>(close?576:1600))){
+                    if(resize)budget=desired;
+                    Nearby(target);
+                }
+                if(!overview)Prepare();
+                EngineOnSite(out curbEngine);
+                PrepareMedicalStops();
+                PrepareStops(target,routes,selected);
+                if(LocalTraffic)AdvanceTraffic(target,selected,routes);
+                else{lastSecond=-1;Street.Traffic=null;}
+            }else if(lastSecond>=0)Street.Traffic=nearby;
+            if(!render)return;
             GeometryUtility.CalculateFrustumPlanes(camera,planes);
             Sheltered=poolCount=contactCount=sprayCount=0;
             lampsOn=Rain>.35f || Shader.GetGlobalFloat("_Night")>.01f || Shader.GetGlobalFloat("_Dusk")>.01f;
             if(actorDispatch!=null)actorDispatch.count=0;
             Array.Clear(counts,0,counts.Length);Array.Clear(platformCounts,0,counts.Length);occupied.Clear();occupancy=0;trackedDepth=0;
             arrivalCount=0;
-            EngineOnSite(out curbEngine);
-            PrepareMedicalStops();
-            PrepareStops(target,routes,selected);
-            if(LocalTraffic)TrafficFrame(camera,target,selected,routes);
+            // Regular-city road and park poses are ground-level. Beyond
+            // this altitude even the 1100 m vehicle range cannot reach them.
+            // Keep planning, retention, dispatch and physics on the same ticks.
+            bool aboveStreets=!CityRendering.PriorEastFrame&&!RealRegion.Active&&
+                eye.y>2200&&!LocalTraffic&&Cutaway<0&&selected==0;
+            if(LocalTraffic&&lastSecond>=0)DrawTraffic(camera);
             else{
                 if(curbEngine.FireRun)Submit(curbEngine,0,true,false);
                 foreach(var unit in medicalStops)Submit(unit,0,true,false);
-                lastSecond=-1;
                 // The stop lines depend only on the planned path and road
                 // geometry. Spread their intersection tests over the approach
                 // to street scale. No actor, light or clock is advanced here.
@@ -1305,16 +1355,17 @@ namespace Haven
                 }
                 if(selected>0&&sim.Traveler(selected,out var c)&&SampleAt(c,hour,routes,out var actor,out float gait))
                     Draw(actor,gait,true);
-                if(!overview)foreach(var j in pool)
+                if(!overview&&!aboveStreets)foreach(var j in pool)
                     if(j.id!=0&&j.id!=selected&&j.Sample(sim,hour,out var a,out float step))Draw(a,step,false);
                 DrawScheduledRemovals(selected);
                 AdmitArrivals();
             }
             activeShops=0;
-            DrawGardens(selected);
+            if(!aboveStreets)DrawGardens(selected);
             if(Cutaway<0&&eye.y<180){
                 onScreen.Clear();ExtraPeople=0;
-                extraLimit=frameCost>.035f?46:frameCost>.023f?92:152;
+                // Frame time can change mesh detail, but must not change who is outside.
+                extraLimit=152;
                 for(int k=0;k<Street.Count;k++)if(Street.Items[k].Id>0)onScreen.Add(Street.Items[k].Id);
                 DrawEvacuations(target);
                 DrawAudience(target);

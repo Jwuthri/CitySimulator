@@ -351,7 +351,7 @@ namespace Haven
             var geometry=sim.Geometry;
             var plots=ParcelBook.For(sim.Tiles);
             int cx=RoundToInt(target.x/Size),cz=RoundToInt(target.z/Size);
-            int range=frameCost>.032f?6:10;
+            const int range=10;
             // Expanding rings keep the nearest blocks first when the budget fills.
             for(int r=0;r<=range&&SpaceForPerson;r++)
             for(int k=0;k<(r==0?1:8*r);k++){
@@ -505,7 +505,7 @@ namespace Haven
                     if(role==StreetActivity.School&&c.Companion<0&&(minute<v.start+3||c.RidingToSchool&&minute>=v.end-3))continue;
                     if(role==StreetActivity.Shopping&&v.collect>0&&minute<v.collect&&
                        (shell?.hasCafe==true||CityPlaces.DiningLot(lot,t))&&
-                       Rain<.51f&&Shutter(t,sim.Report(lot),hour)<.15f){
+                       Rain<.51f&&Serving(t,sim.Report(lot),hour)){
                         // At each service boundary everyone takes one step.
                         // No index depends on culling or the camera position.
                         float untilPickup=v.collect-minute;
@@ -523,8 +523,8 @@ namespace Haven
                         }
                         continue;
                     }
-                    if(role==StreetActivity.Shopping&&v.seat!=0&&Rain<.34f&&
-                       (shell?.hasCafe==true||CityPlaces.DiningLot(lot,t))&&Shutter(t,sim.Report(lot),hour)<.15f){
+                    if(role==StreetActivity.Shopping&&v.seat!=0&&Rain<.34f&&Snow<.04f&&
+                       (shell?.hasCafe==true||CityPlaces.DiningLot(lot,t))&&Serving(t,sim.Report(lot),hour)){
                         bool terrace=shell?.hasCafe==true;
                         var rot=Quaternion.Euler(0,t.parcel.yaw,0);
                         float sign=v.seat==1?-1:1;

@@ -5,7 +5,7 @@ namespace Haven
 {
     internal sealed partial class Passengers
     {
-        // Eastbank correctness runs only. A full ledger count is deliberately
+        // Traffic correctness runs only. A full ledger count is deliberately
         // independent of DispatchJob's time windows. Never use this run for FPS.
         internal sealed class Audit : IDisposable
         {

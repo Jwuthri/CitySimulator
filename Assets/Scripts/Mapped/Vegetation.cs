@@ -4,7 +4,7 @@ using static Haven.Geo;
 
 namespace Haven
 {
-    internal enum PlantingSite { Garden, Avenue, Woodland, Ridge, Waterfront }
+    internal enum PlantingSite { Garden, Avenue, Woodland, Ridge, Waterfront, Pollard }
 
     public static partial class MappedArt
     {
@@ -22,7 +22,7 @@ namespace Haven
                 g.plants.Tree(g.WorldPoint(p),h*g.scale.y,seed,site);
                 return;
             }
-            bool street=site==PlantingSite.Avenue, ridge=site==PlantingSite.Ridge;
+            bool street=site is PlantingSite.Avenue or PlantingSite.Pollard, ridge=site==PlantingSite.Ridge;
             bool wild=ridge||site==PlantingSite.Woodland||site==PlantingSite.Waterfront;
             int roll=(int)((seed>>8)%100);
             bool fir=roll<(ridge?75:street?0:wild?19:9);

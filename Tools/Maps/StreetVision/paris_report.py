@@ -1,0 +1,145 @@
+"""Offline release readout. All counts refer to the supplied citywide run."""
+from collections import Counter
+import argparse
+import datetime
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+
+from paris_qa import APP, B, F, check_package, digest
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def usage():
+    tokens=Counter()
+    jobs=0
+    events=[]
+    for sub in ('luna','signs','lettering'):
+        report=read((F if sub=='luna' else F/sub)/'usage.json')
+        assert not report['incomplete_jobs'] and not report['unattempted']
+        assert report['models']=={'gpt-6-luna': report['complete_jobs']}
+        jobs+=report['complete_jobs']
+        tokens.update(report['usage'])
+        for result in (B/sub/'jobs').glob('*/*/complete.json'):
+            request=read(result.with_name('inputs.json'))
+            assert request['via']=='codex-chatgpt' and request['model']=='gpt-6-luna'
+            t=request['start']
+            events.extend([(t,1),(t+read(result)['seconds'],-1)])
+    assert len(events)==2*jobs
+    peak=active=0
+    for time,step in sorted(events):
+        active+=step
+        peak=max(peak,active)
+    return dict(jobs=jobs,peak=peak,tokens=dict(tokens),
+                first=datetime.datetime.fromtimestamp(min(events)[0]).astimezone().isoformat(),
+                last=datetime.datetime.fromtimestamp(max(events)[0]).astimezone().isoformat())
+
+
+def report(folder):
+    validation=read(folder/'validation.json')
+    assert validation['ok'] and not validation['errors']
+    c=read(folder/'coverage.json')['totals']
+    assert c['edges']==c['compiled']+c['inferred']+c['retained']
+    assert len(validation['arrondissements'])==20
+    for name in ('stage','capture'):
+        subprocess.run(['shasum','-a','256','-c',name+'.sha256'],cwd=folder,check=True,stdout=subprocess.DEVNULL)
+    subprocess.run(['codesign','--verify','--strict',APP],check=True)
+    check_package(folder,APP/'Contents/Resources/Data/StreamingAssets/Regions')
+    check_package(folder,Path('Assets/StreamingAssets/Regions'))
+    checks=[]
+    names=set()
+    frames=[]
+    for path in (folder,folder/'shops'):
+        pose=read(path/'poses.json')
+        assert len(pose)==40 and len({r['arr'] for r in pose})==20
+        names.update(r['site'] for r in pose)
+        if path==folder:
+            assert pose==read(F/'ground/poses.json')
+        for tag in ('before','after'):
+            verified=read(path/tag/'checks.json')
+            assert len(verified)==40
+            for cam,check in zip(pose,verified,strict=True):
+                k=check['key']
+                assert k==cam['key'] and check['ready']
+                assert check['photo']==digest(path/f'photo-{k}.jpg')
+                assert check['capture']==digest(path/tag/f'game-{k}.png')
+                checks.append(check)
+        frames.append(read(path/'frames.json'))
+    assert len(names)==40 and frames[0]['sha256']==frames[1]['sha256']
+    assert frames[0]['sha256']==digest(APP/'Contents/Resources/Data/Managed/Assembly-CSharp.dll')
+    with sqlite3.connect((folder/'ParisBuildings.sqlite').as_uri()+'?mode=ro',uri=True) as db:
+        assert db.execute('PRAGMA quick_check').fetchone()[0]=='ok'
+        buildings,observed,updated=db.execute("""SELECT COUNT(*),SUM(photo),SUM(changed) FROM
+             (SELECT map,building,MAX(basis='photo') AS photo, MAX(basis!='retained') AS changed
+              FROM walls GROUP BY map,building)""").fetchone()
+        assert buildings==c['buildings']
+        def labelled(clause):
+            return db.execute("SELECT COUNT(*) FROM (SELECT w.map,w.building FROM labels l JOIN walls w ON w.id=l.wall_id WHERE "+clause+" GROUP BY w.map,w.building)").fetchone()[0]
+        named=labelled("l.kind='building'")
+        addressed=labelled("l.kind='address' AND l.status='inside'")
+    signs=read(folder/'sign-conflicts.json')['totals']
+    photos=read(B/'photo-report.json')
+    hd=read(B/'letters-audit.json')
+    work=usage()
+    out=folder/'report.md'
+    lines=[]
+    def write(t=''):
+        lines.append(t)
+    write('# Paris street survey')
+    write()
+    write('[Original cameras](compare.html) · [Storefront cameras](shops/compare.html) · [Search the city](finder.html) · [Database](ParisBuildings.sqlite)')
+    write()
+    write('## Coverage')
+    write()
+    write(f"The inventory contains {buildings:,} game building records and {c['edges']:,} eligible street-facing walls across all 20 arrondissements. It covers fitted and mapped frontages at least four metres wide. Monuments, courtyards and narrow edges can fall outside this scope. {updated:,} building records have at least one updated wall, including {observed:,} with photo-based geometry.")
+    write()
+    write('| Wall treatment | Count | Share |')
+    write('|---|---:|---:|')
+    for title,key in [('Photo-based geometry','compiled'),('Inferred geometry','inferred'),('Existing rendering retained','retained')]:
+        write(f"| {title} | {c[key]:,} | {c[key]/c['edges']:.1%} |")
+    write()
+    write(f"Photo-based walls use fitted observations. {c['floor_count_adapted']:,} had their storey count reconciled to the building envelope. Inferred walls use nearby architectural patterns, map data and local building attributes. The separate material and storefront pass contributed observations to {c['additional_survey']:,} walls and can overlap either treatment.")
+    write()
+    write(f"{addressed:,} building records have an address point inside the footprint. {named:,} have a mapped building name. Multiple names and addresses may refer to a single parcel. Coordinates mark the wall midpoint.")
+    write()
+    write('## Storefronts')
+    write()
+    write(f"{c['sign_text_photo']+c['sign_text_detail']+c['sign_text_mapped']:,} labelled openings across {c['fronts_with_labels']:,} walls. The wall survey supplied {c['sign_text_photo']:,} labels and close-ups supplied {c['sign_text_detail']:,}. Another {c['sign_text_mapped']:,} came from geolocated businesses. Generic and partial readings are included. A sign is not proof of current tenancy.")
+    write()
+    write(f"{signs['ambiguous_signs']:,} transcriptions have potential neighboring matches. {c.get('suppressed_map_echoes',0):,} extra mapped labels were withheld to reduce duplication. Neighbor flags are a heuristic. Occlusion and camera or map offsets can place a visible sign on the wrong entrance.")
+    write()
+    write('## Capture and performance')
+    write()
+    write(f"All {len(checks)//2} camera pairs passed the game replay checks across {len(names)} targets. The largest pose differences were {max(q['deg'] for q in checks):.4f}° and {max(q['metres'] for q in checks):.4f} m between requested and logged game transforms. GPS alignment, transcription and visual accuracy are separate questions.")
+    write()
+    write('The original route preserves the initial camera positions. The second route samples one additional shop per district from eligible photo-based walls that already had a legible sign. It cannot establish the percentage of shops found. The middle image in the viewer can switch to the earlier survey on the original route. Performance uses the original procedural baseline.')
+    write()
+    write('Uncapped stationary street views on the same signed build, with simulation paused. 120 frames per oblique view, 20 views per route. Background load can vary. These figures do not predict interactive driving performance.')
+    write()
+    write(frames[0]['settings'])
+    write()
+    write('| Route | Original FPS | Updated FPS | Change | Original p95 ms | Updated p95 ms |')
+    write('|---|---:|---:|---:|---:|---:|')
+    for label,f in zip(['Original cameras','Storefront cameras'],frames):
+        t=f['total']
+        write(f"| {label} | {t['before']['fps']:.1f} | {t['after']['fps']:.1f} | {t['fps_pct']:+.1f}% | {t['before']['p95_ms']:.2f} | {t['after']['p95_ms']:.2f} |")
+    write()
+    write('## Processing')
+    write()
+    write(f"Of {photos['planned']:,} candidates, {photos['counts']['ready']:,} passed projection and image screening. The geometry pass also included the 16 pilot walls. The HD pass produced {hd['ready']:,} close-ups. The collection cap left {hd['coverage']['unattempted']:,} eligible close-ups unattempted. {hd['errors']} request timed out.")
+    write()
+    write(f"GPT-6 Luna through ChatGPT-authenticated Codex ran {work['jobs']:,} completed jobs, with a peak of {work['peak']} concurrent jobs. The logs show {work['tokens']['input_tokens']:,} input tokens, including {work['tokens']['cached_input_tokens']:,} cached tokens, and {work['tokens']['output_tokens']:,} output tokens. No metered OpenAI API requests for the citywide pass. No hand-edited façade or shop values.")
+    write()
+    write('[Source credits](package/ParisStreetSources.tsv) · [Validation](validation.json) · [Ambiguity report](sign-conflicts.json) · [Main timings](frames.json) · [Storefront timings](shops/frames.json)')
+    out.write_text('\n'.join(lines)+'\n')
+    (folder/'codex-usage.json').write_text(json.dumps(work,indent=2))
+    print(out,work)
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('folder',type=Path)
+    report(p.parse_args().folder.resolve())

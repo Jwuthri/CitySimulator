@@ -76,11 +76,14 @@ namespace Haven
             Four(ref f,ref t.raised.end,ref tunnel,ref none,ref none);t.raised.tunnel=tunnel!=0;
             if(t.lotParent!=0)return; // The owner of the site has the rest.
             int flags=(t.build>0?1:0)|(t.mapped?2:0)|(t.retainShell?4:0)|(t.privateSchool?8:0)|(t.metroStop?16:0)|(t.roundabout?32:0)|
-                (t.adaptiveSignal?64:0)|(t.district.continuous?128:0)|(t.district.basement?256:0)|(t.district.historic?512:0)|(t.parcel.Active?1024:0);
+                (t.adaptiveSignal?64:0)|(t.district.continuous?128:0)|(t.district.basement?256:0)|(t.district.historic?512:0)|(t.parcel.Active?1024:0)|
+                (t.keepFront?2048:0)|(t.shellSetback<<12)|(t.constructionEra<<14);
             f.Int(ref flags);
             t.build=flags&1;t.mapped=(flags&2)!=0;t.retainShell=(flags&4)!=0;t.privateSchool=(flags&8)!=0;t.metroStop=(flags&16)!=0;
             t.roundabout=(flags&32)!=0;t.adaptiveSignal=(flags&64)!=0;t.district.continuous=(flags&128)!=0;
             t.district.basement=(flags&256)!=0;t.district.historic=(flags&512)!=0;
+            t.keepFront=(flags&2048)!=0;t.shellSetback=(byte)((flags>>12)&3);
+            t.constructionEra=(byte)((flags>>14)&3);
             f.Int(ref t.level);f.Int(ref t.design);f.Int(ref t.income);f.Int(ref t.shellPlate);f.Int(ref t.garageArea);
             Four(ref f,ref t.lotWidth,ref t.lotDepth,ref t.west,ref t.south);
             Four(ref f,ref t.layout,ref t.turns,ref t.quality,ref t.decks);

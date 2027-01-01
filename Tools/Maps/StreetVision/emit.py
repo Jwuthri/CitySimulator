@@ -21,7 +21,7 @@ def vector(values):
     return "new Vector3(" + ",".join(map(f, values)) + ")"
 
 
-def parameters(site, m):
+def parameters(site, m, wall=None):
     floors = m["upper_floors"]
     bays = m["bays"]
     ground = 3.35 if m["ground"] == "residential" else 3.8
@@ -34,7 +34,8 @@ def parameters(site, m):
         else np.clip(0.6 * typical + 0.4 * (site["h"] - ground - 1) / floors, 2.77, 3.55)
     )
     eave = ground + pitch * floors + 0.25
-    wall = cv2.imread(str(C / (site["key"] + "-wall.jpg")), cv2.IMREAD_GRAYSCALE)
+    if wall is None:
+        wall = cv2.imread(str(C / (site["key"] + "-wall.jpg")), cv2.IMREAD_GRAYSCALE)
     bottom = int(len(wall) * (1 - (ground + 0.38) / 25))
     top = max(0, int(len(wall) * (1 - (eave - 0.6) / 25)))
     step = wall.shape[1] / bays

@@ -28,7 +28,8 @@ namespace Haven
         void ReleaseStreet()
         {
             view.lastSurfaceHit=pressedSurface;
-            if(pressed.Kind!=StreetKind.None)Meet(pressed);
+            if(ComparingJobs){if(pressedLot>=0)SelectJobEnd(pressedLot);}
+            else if(pressed.Kind!=StreetKind.None)Meet(pressed);
             else if(pressedLot>=0)StreetCard(pressedLot);
             pressed=default;pressedLot=-1;
         }

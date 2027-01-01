@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Paris building finder · Tidehaven</title>
+<style>
+:root{color-scheme:light;--ink:#172e2b;--muted:#52665f;--paper:#f4f2ec;--card:#fffefa;--line:#d1d9d1;--deep:#155a4d;--mint:#e4f1e9;--rust:#84500f;--sand:#f8ebd3}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.48 system-ui,-apple-system,sans-serif}
+main{max-width:1440px;margin:auto;padding:28px clamp(14px,3.4vw,50px)}
+button,input,select{font:inherit;color:inherit}
+button,select{cursor:pointer}
+button,select,.outline{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 13px;text-decoration:none}
+button:disabled{cursor:default;opacity:.45}
+a{color:var(--deep);text-underline-offset:3px}
+button:enabled:hover,select:hover,.outline:hover{border-color:var(--deep)}
+:focus-visible{outline:3px solid #b77d36;outline-offset:3px}
+h1,h2,h3,p{margin:0}
+h1,h2{font:normal clamp(33px,4vw,53px)/1.12 Georgia,serif;letter-spacing:-.033em}
+h1{margin:5px 0 6px}
+h2{font-size:clamp(28px,2.6vw,39px);overflow-wrap:anywhere}
+h3{font-size:16px;line-height:1.25}
+p,small,.subtle{color:var(--muted)}
+small{font-size:13px}
+[hidden]{display:none!important}
+.flex,header,.filters,.paging,.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.paging,.line{justify-content:space-between}
+.kicker{color:var(--deep);font-weight:750;font-size:11px;letter-spacing:1.8px;text-transform:uppercase}
+header>a{font-weight:600;font-size:14px}
+.filters{margin:21px 0 16px;padding:16px 0;border-block:1px solid var(--line);gap:12px}
+label{display:grid;gap:5px;font-size:12px;font-weight:650;color:var(--muted)}
+label select,.input{min-height:44px;font-size:15px;color:var(--ink);font-weight:450}
+label select{padding-right:6px}
+label:first-child{flex:1 0 280px}
+.input{border:1px solid #9cb2ab;border-radius:9px;background:var(--card);padding:0 13px;display:flex;align-items:center;gap:9px}
+.input:focus-within{box-shadow:0 0 0 2px var(--deep)}
+input{padding:8px 0;width:100%;min-width:0;background:transparent;border:none;outline:none!important;font-size:16px}
+#clear{font-size:14px;min-height:44px;align-self:flex-end}
+#layout{display:grid;grid-template-columns:minmax(350px,39%) minmax(0,1fr);gap:18px;align-items:start}
+.box{background:var(--card);border:1px solid var(--line);border-radius:13px;min-width:0;overflow:hidden}
+#summary,.paging{font-size:13px;background:#ecefe8;padding:13px 16px}
+#summary{font-weight:650;color:#39524a;border-bottom:1px solid var(--line)}
+.hit{width:100%;display:grid;gap:5px;padding:13px 16px;text-align:left;border:0;border-radius:0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.hit:enabled:hover{background:#eef4ec;border-color:var(--line)}
+.hit[aria-current=true],.hit[aria-current=true]:hover{background:var(--deep);color:#fff}
+.hit[aria-current=true] small{color:#dbebe3}
+.hit:focus-visible{outline-offset:-4px}
+.hit b{font-size:15px;font-weight:650}
+.hit .line{gap:5px;font-size:12px}
+.hit small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.chip{display:inline-block;border-radius:20px;padding:3px 10px;font-size:12px;font-weight:700;background:#e6e9e6;color:#435750;white-space:nowrap}
+.photo{background:#d9eee3;color:#155a4d}
+.partial{background:#dfe9f6;color:#294e75}
+.inferred{background:var(--sand);color:var(--rust)}
+.hit[aria-current=true] .chip{background:#ffffff24;color:#fff}
+.paging button{padding:6px 10px}
+#detail{padding:clamp(16px,2vw,29px);overflow-wrap:anywhere}
+#detail:focus{outline:none}
+#detail h2{margin-top:10px}
+#detail h2+p{margin:5px 0 12px;font-size:14px}
+#detail .line{gap:6px}
+#detail section{padding-top:17px;border-top:1px solid var(--line);margin-top:17px}
+#detail section>p{margin-top:5px;font-size:13px}
+#detail .basis{margin-top:10px;font-size:14px}
+#detail .basis button{padding:0;border:0;background:none;color:var(--deep);text-decoration:underline;text-underline-offset:3px;font-size:inherit}
+.site{display:grid;grid-template-columns:minmax(0,1fr) 188px;gap:16px;margin-top:16px;align-items:start}
+.site dl{display:grid;grid-template-columns:auto 1fr;font-size:14px;gap:8px 15px;margin:0}
+dt{color:var(--muted)}
+dd{margin:0;min-width:0;font-variant-numeric:tabular-nums}
+figure{margin:0}
+canvas{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:8px;background:#eff2eb}
+figcaption{font-size:11px;line-height:1.3;color:var(--muted);margin-top:5px}
+#detail .actions{margin-top:13px;font-size:13px;gap:8px}
+.actions a,.actions button{font-size:13px;font-weight:600;padding:7px 10px}
+.primary{background:var(--deep);color:white;border-color:var(--deep)}
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:13px 19px}
+.fact{font-size:14px}
+.fact h3{margin-bottom:5px}
+.fact p{font-size:13px;line-height:1.4}
+.fact strong{font-weight:600}
+.fact span{font-size:12px;color:var(--muted);margin-left:6px;display:inline-block}
+.fact div+div{margin-top:5px}
+#detail .caution{font-size:13px;background:var(--sand);color:#6d4818;border-radius:6px;padding:8px 10px;margin-top:6px}
+.sign{display:grid;grid-template-columns:82px minmax(0,1fr) auto;gap:12px;align-items:center;margin-top:10px;font-size:14px}
+.track{height:10px;border-radius:2px;position:relative;background:#dee5dc}
+.track i{display:block;position:absolute;height:100%;background:var(--deep);border-radius:2px;min-width:2px}
+.sign b{font-weight:650}
+.sign small{font-size:12px;text-align:right}
+.credit{margin-top:15px;font-size:13px}
+#back{display:none}
+.blank{padding:25px 15px}
+details{margin-top:18px;border-top:1px solid var(--line);padding:15px 0;color:var(--muted);font-size:13px}
+summary{cursor:pointer;color:var(--deep);font-weight:650;font-size:14px}
+details p{max-width:90ch;line-height:1.6;margin-top:8px}
+noscript,#error{display:block;color:#883528;font-weight:600;padding-block:10px}
+@media(max-width:990px){
+ .site{grid-template-columns:1fr}.site figure{display:none}
+ .facts{grid-template-columns:1fr}.filters label:first-child{flex-basis:100%}
+ .filters label:not(:first-child){flex:1}
+ #layout{grid-template-columns:minmax(270px,40%) 1fr;gap:12px}
+}
+@media(max-width:730px){
+ main{padding-top:16px}
+ header>a{padding:6px 10px}
+ .filters{margin:14px 0 12px;gap:9px;padding:12px 0}
+ .filters label:not(:first-child){flex:1 1 40%;min-width:0}
+ .filters select{width:100%;font-size:14px}
+ #layout{display:block}
+ #detail{display:none}
+ body.open #detail{display:block}
+ body.open #list,body.open .filters,body.open header{display:none}
+ body.open #back{display:inline-block;margin-bottom:12px}
+ .sign{grid-template-columns:50px 1fr;gap:3px 10px}
+ .sign small{grid-column:2;text-align:left}
+ .site dl{gap:8px}
+ .site{grid-template-columns:1fr}
+ #detail .site figure{display:block;max-width:200px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <div class="kicker">Tidehaven · Paris street survey</div>
+    <h1>Paris building finder</h1>
+    <p id="intro">Opening the local index…</p>
+    <small id="signCount"></small>
+  </div>
+  <a id="compare" href="compare.html" class="outline" hidden>← Comparisons</a>
+</header>
+<noscript>Open this file in a browser with JavaScript enabled to search the survey.</noscript>
+<div id="error" hidden></div>
+<div class="filters" hidden id="filters">
+  <label>Address, name, sign, wall key or coordinates
+    <span class="input">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#44665d" stroke-width="1.7" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M12 12L18 18"/></svg>
+      <input type="search" autocomplete="off" spellcheck="false" id="q" placeholder="Try a street or a shop name">
+    </span>
+  </label>
+  <label>Arrondissement<select id="district"><option value="">All districts</option></select></label>
+  <label>Façade<select id="basis">
+    <option value="">All types</option><option value="0">Photo-based</option><option value="3">Lower floors photographed</option><option value="1">Inferred</option><option value="2">Existing</option>
+  </select></label>
+  <label>Match<select id="kind">
+    <option value="">All records</option><option value="addresses">Inside addresses</option>
+    <option value="names">Building names</option><option value="places">Mapped places</option>
+    <option value="read">Transcribed signs</option><option value="mapped">Map-based signs</option><option value="uncertain">Ambiguous signs</option>
+  </select></label>
+  <button type="button" id="clear">Reset</button>
+</div>
+<button id="back" type="button">← Results</button>
+<div id="layout" hidden>
+  <section id="list" aria-label="Matching façades" class="box">
+    <div id="summary" role="status"></div>
+    <div id="results"></div>
+    <div class="paging">
+      <button id="prev" type="button">← Previous</button>
+      <span id="page"></span><button id="next" type="button">Next →</button>
+    </div>
+  </section>
+  <article id="detail" class="box" tabindex="-1" aria-label="Selected façade"></article>
+</div>
+<details>
+  <summary>Search tips, sources and limitations</summary>
+  <p>Each result is one street-facing wall. A building may have several walls. Try an address with or without accents, an RNB building identifier, a wall key, or a latitude and longitude pair such as <strong>48.85641, 2.33483</strong>. Coordinate searches cover 250 metres around the point. Links to maps and sources open online.</p>
+  <p>Façade positions come from game footprints. A parcel point inside a footprint suggests an address but cannot verify the entrance. Building names and RNB identifiers are spatial matches. A mapped place may have moved or closed. Sign text can be partial, generic, or attached to the wrong unit. A warning indicates another plausible mapped frontage nearby. The absence of a warning does not verify a sign.</p>
+  <p>Building and map data © <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> and <a target="_blank" rel="noopener" href="https://docs.overturemaps.org/attribution/#buildings">Overture Maps Foundation</a>. Adapted database under <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>. District boundaries from <a href="https://opendata.paris.fr/explore/dataset/arrondissements/" target="_blank" rel="noopener">Ville de Paris</a>. Building dimensions and construction periods include estimates from <a href="https://carto2.apur.org/apur/rest/services/OPENDATA/EMPRISE_BATIE_PARIS/MapServer/0" target="_blank" rel="noopener">Apur</a>.</p>
+  <p>Street photos via <a href="https://panoramax.fr/" target="_blank" rel="noopener">Panoramax</a>. Addresses from <a href="https://adresse.data.gouv.fr/outils/telechargements" target="_blank" rel="noopener">Base Adresse Nationale</a>. RNB identifiers via <a href="https://geoservices.ign.fr/bdtopo" target="_blank" rel="noopener">IGN BD TOPO</a>. These sources use <a href="https://alliance.numerique.gouv.fr/licence-ouverte-open-licence/" target="_blank" rel="noopener">Licence Ouverte 2.0</a>.</p>
+</details>
+</main>
+<script id="archive" type="application/octet-stream">__FINDER_GZIP__</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const fmt=n=>n.toLocaleString("en-US");
+const basisLabel=["Photo-based","Inferred","Existing","Lower floors photographed"];
+const badge=["photo","inferred","retained","partial"];
+const signSources=["Mapped label","Photo transcription","Close-up transcription"];
+const causes={ancillary:"ancillary structure",high_rise:"high-rise building",large_span:"long façade",low_shell:"low structure",special_use:"special-purpose structure"};
+const pageSize=8;
+const mobile=matchMedia("(max-width:730px)");
+let rows=[],results=[],chosen=null,page=0,query="",selectedField="",origin=null,timer;
+function node(tag,text,cls){
+  const el=document.createElement(tag);
+  if(text!==null)el.textContent=text;
+  if(cls)el.className=cls;
+  return el;
+}
+function button(text,fn,cls){
+  const el=node("button",text,cls);
+  el.type="button";el.addEventListener("click",fn);return el;
+}
+function link(text,href,cls){
+  const a=node("a",text,cls);
+  a.href=href;a.target="_blank";a.rel="noopener noreferrer";return a;
+}
+function osm(lat,lon){
+  return "https://www.openstreetmap.org/?mlat="+lat+"&mlon="+lon+"#map=19/"+lat+"/"+lon;
+}
+function chip(r){return node("span",basisLabel[r[1]],"chip "+badge[r[1]]);}
+function arr(n){return n+(n===1?"st":n===2?"nd":n===3?"rd":"th")+" arrondissement";}
+function title(r){const a=r[10];return a.addresses?.[0][0]||a.names?.[0][0]||r[6]||"Façade without an address match";}
+function fold(text){
+  return text.toLowerCase().replaceAll("œ","oe").replaceAll("æ","ae").replaceAll("ß","ss")
+    .normalize("NFKD").replace(/\p{M}+/gu,"").replace(/[^\p{L}\p{N}]+/gu," ").trim()
+    .replace(/^(\d+) *(bis|ter|quater|[btq])\b/,(_,n,s)=>n+" "+s[0]);
+}
+function category(r,kind){
+  const a=r[10];
+  if(kind==="names"||kind==="addresses"||kind==="places")return a[kind]?.map(x=>x[0])||[];
+  return (a.signs||[]).filter(s=>kind==="uncertain"?s[5]:kind==="read"?s[2]!==0:s[2]===0).map(s=>s[1]);
+}
+function fields(r,kind=""){
+  const a=r[10],all=[];
+  function add(text,type,field){if(text&&(!kind||kind===field))all.push([text,type]);}
+  for(const [s] of a.addresses||[])add(s,"Address","addresses");
+  for(const [s] of a.names||[])add(s,"Building name","names");
+  for(const [s] of a.places||[])add(s,"Mapped place","places");
+  for(const s of a.signs||[])add(s[1],signSources[s[2]]+(s[5]?" · uncertain":""),kind==="uncertain"&&s[5]?"uncertain":s[2]?"read":"mapped");
+  add(r[6],"Street");add(r[5],"RNB");add(r[0],"Wall key");
+  for(const [s] of a.nearby||[])add(s,"Nearby address");
+  return all;
+}
+function searchable(r){
+  if(r.index===undefined)r.index="|"+fields(r).map(x=>fold(x[0])).join("|")+"|";
+  return r.index;
+}
+function fieldTitle(r){
+  if(!query&&!selectedField)return "";
+  const matched=fields(r,selectedField).filter(pair=>!query||fold(pair[0]).includes(query));
+  if(!matched.length)return "";
+  const [text,type]=matched.find(x=>fold(x[0])===query)||matched[0];
+  if(text===title(r)&&type==="Address")return "";
+  return type+" · "+text;
+}
+function marker(r){return r[3].toFixed(6)+", "+r[4].toFixed(6);}
+function distance(r,point){
+  const y=(r[3]-point[0])*111195,x=(r[4]-point[1])*111195*Math.cos(point[0]*Math.PI/180);
+  return Math.hypot(x,y);
+}
+function apply(){
+  clearTimeout(timer);
+  const district=Number($("district").value),mode=$("basis").value;
+  selectedField=$("kind").value;
+  const typed=$("q").value.trim();
+  const coords=/^(-?\d+(?:\.\d+)?)\s*[,;]\s*(-?\d+(?:\.\d+)?)$/.exec(typed);
+  origin=coords?[Number(coords[1]),Number(coords[2])]:null;
+  query=origin?"":fold(typed);
+  const exact=[],prefix=[],partial=[];
+  for(const r of rows){
+    if((district&&r[2]!==district)||(mode!==""&&r[1]!==Number(mode)))continue;
+    if(origin&&(Math.abs(r[3]-origin[0])>.0023||Math.abs(r[4]-origin[1])>.0035||distance(r,origin)>250))continue;
+    let value;
+    if(selectedField){
+      const items=category(r,selectedField);
+      if(!items.length)continue;
+      if(query)value="|"+items.map(fold).join("|")+"|";
+    }else if(query)value=searchable(r);
+    if(!query){partial.push(r);continue;}
+    if(!value.includes(query))continue;
+    if(value.includes("|"+query+"|"))exact.push(r);
+    else if(value.includes("|"+query))prefix.push(r);
+    else if(!/^\d/.test(query)||value.includes(" "+query))partial.push(r);
+  }
+  const keyOnly=/^(p5|pw)-\d+-\d+(?:-\d+-\d+)?$/i.test(typed);
+  results=keyOnly?exact:exact.concat(prefix,partial);
+  if(origin)results.sort((a,b)=>distance(a,origin)-distance(b,origin));
+  show(0);
+}
+function show(p){
+  page=p;
+  const a=p*pageSize,b=Math.min(a+pageSize,results.length);
+  chosen=results[a]||null;
+  $("summary").textContent=fmt(results.length)+(results.length===1?" façade":" façades")+(origin?" within 250 m":"");
+  $("prev").disabled=p===0;$("next").disabled=b>=results.length;
+  $("page").textContent=results.length?fmt(a+1)+"–"+fmt(b):"";
+  $("results").replaceChildren();
+  if(!chosen)$("results").append(node("p","No matches. Try a shorter name or reset the filters.","blank"));
+  for(const r of results.slice(a,b)){
+    const hit=button("",()=>select(r,true),"hit");
+    hit.dataset.key=r[0];
+    const line=node("div",null,"line");
+    line.append(node("span",arr(r[2])+(origin?" · "+Math.round(distance(r,origin))+" m":"")),chip(r));
+    hit.append(line,node("b",title(r)));
+    const info=r[10],sign=info.signs?.[0];
+    const sub=fieldTitle(r)||(info.names?"Building · "+info.names[0][0]:
+      info.places?"Mapped place · "+info.places[0][0]:
+      sign?signSources[sign[2]]+" · "+sign[1]:marker(r));
+    if(sub&&sub!==title(r))hit.append(node("small",sub));
+    $("results").append(hit);
+  }
+  if(chosen)select(chosen,false);
+  else $("detail").replaceChildren(node("p","Select a matching façade to inspect its sources.","blank"));
+}
+function jump(value){
+  document.body.classList.remove("open");
+  $("q").value=value;
+  for(const id of ["district","basis","kind"])$(id).value="";
+  apply();
+  window.scrollTo(0,0);
+}
+function mapOf(r){
+  const fig=node("figure",null);
+  const c=node("canvas",null);
+  c.width=376;c.height=232;
+  const ctx=c.getContext("2d");
+  const x0=188,y0=116,scale=2,dx=111195*Math.cos(r[3]*Math.PI/180);
+  ctx.lineWidth=1;ctx.strokeStyle="#dde5dc";
+  for(const d of [50,100,150,200]){
+    ctx.beginPath();ctx.arc(x0,y0,d,0,Math.PI*2);ctx.stroke();
+  }
+  let count=0;
+  for(const other of rows){
+    if(other===r||Math.abs(other[3]-r[3])>.00053||Math.abs(other[4]-r[4])>.0013)continue;
+    const x=x0+(other[4]-r[4])*dx*scale,y=y0-(other[3]-r[3])*111195*scale;
+    if(x<3||x>373||y<3||y>229)continue;
+    count++;
+    ctx.fillStyle="#89a698";ctx.beginPath();ctx.arc(x,y,3.6,0,Math.PI*2);ctx.fill();
+  }
+  ctx.beginPath();ctx.arc(x0,y0,10,0,Math.PI*2);ctx.fillStyle="#155a4d";ctx.fill();
+  ctx.strokeStyle="white";ctx.lineWidth=3;ctx.stroke();
+  ctx.fillStyle="#eff2eb";ctx.fillRect(5,190,86,39);ctx.fillRect(322,4,51,35);
+  ctx.fillStyle="#294f44";ctx.font="600 19px system-ui";
+  ctx.fillText("N ↑",329,29);ctx.fillText("25 m",14,212);ctx.fillRect(14,218,50,3);
+  c.setAttribute("aria-label","Selected wall at centre with "+count+" other façade midpoints nearby.");
+  fig.append(c,node("figcaption","Nearby façade midpoints · selected in green"));
+  return fig;
+}
+function fact(section,heading){
+  const item=node("div",null,"fact");
+  item.append(node("h3",heading));section.append(item);return item;
+}
+function facts(r){
+  const a=r[10],grid=node("section",null,"facts");
+  const addr=fact(grid,"Address points · BAN");
+  if(!a.addresses)addr.append(node("p","No address point inside this footprint."));
+  for(const [label,lat,lon] of a.addresses||[]){
+    const line=node("div",null);
+    line.append(link(label,osm(lat,lon)),node("span","Inside"));
+    addr.append(line);
+  }
+  for(const [label,lat,lon] of a.nearby||[]){
+    const line=node("div",null);
+    line.append(link(label,osm(lat,lon)),node("span","Nearby only · uncertain"));
+    addr.append(line);
+  }
+  const names=fact(grid,"Building name");
+  if(!a.names)names.append(node("p","No building name matched."));
+  for(const [name,mode] of a.names||[]){
+    names.append(node("strong",name),node("p",mode==="inside"?"Overture name point inside footprint":"Overture footprint match · estimated"));
+  }
+  if(a.places){
+    const group=fact(grid,"Mapped places & businesses");
+    for(const [name,url] of a.places){
+      const line=node("div",null);
+      line.append(link(name+" ↗",url));group.append(line);
+    }
+    group.append(node("p","OSM points inside this footprint. Occupancy may have changed."));
+  }
+  return grid;
+}
+function signs(r){
+  const data=r[10],section=node("section",null);
+  section.append(node("h3","Storefront inscriptions"));
+  if(!data.signs){
+    section.append(node("p","No sign text recorded for this façade."));
+    return section;
+  }
+  section.append(node("p","Positions run left to right as viewed from the street. A sign may cover several shop windows."));
+  for(const [index,text,originIndex,left,right,alternates] of data.signs){
+    const row=node("div",null,"sign");
+    const strip=node("span",null,"track"),range=node("i",null);
+    range.style.left=(100*left)+"%";range.style.width=(100*(right-left))+"%";
+    strip.title="Opening "+(index+1)+" · "+Math.round(100*left)+"–"+Math.round(100*right)+"% along wall";
+    strip.append(range);
+    row.append(strip,node("b",text),node("small",signSources[originIndex]));
+    section.append(row);
+    if(alternates){
+      const alert=node("div","Uncertain placement. Another mapped frontage has a similar name.","caution");
+      for(const [key,name,metres] of alternates){
+        const line=node("div",null);
+        const a=node("a",name+" · "+Number(metres).toFixed(1)+" m away ↗");
+        a.href="?key="+encodeURIComponent(key);a.target="_blank";a.rel="noopener";
+        line.append(a);alert.append(line);
+      }
+      section.append(alert);
+    }
+  }
+  return section;
+}
+function select(r,open){
+  chosen=r;
+  for(const e of $("results").children)e.setAttribute("aria-current",String(e.dataset.key===r[0]));
+  const el=$("detail"),a=r[10];
+  el.replaceChildren();
+  const bar=node("div",null,"line");
+  bar.append(node("div",arr(r[2]),"kicker"),chip(r));el.append(bar);
+  el.append(node("h2",title(r).replace(/\s+75\d{3} Paris$/,"")));
+  const sub=a.addresses?.[0][0].match(/75\d{3} Paris$/)?.[0]||"Paris";
+  el.append(node("p",sub+(r[6]&&!title(r).includes(r[6])?" · Faces "+r[6]:"")));
+  const basis=node("p",null,"basis");
+  if(r[1]===0)basis.textContent="Photo-based façade. A street image guided the openings and details. Dimensions and storeys may be adjusted to fit the map.";
+  if(r[1]===1){
+    basis.textContent="Inferred façade. This wall uses mapped geometry and details adapted from a surveyed façade.";
+    if(r[9])basis.append(" ",button("Inspect the reference façade",()=>jump(r[9])));
+  }
+  if(r[1]===2)basis.textContent="Existing geometry retained"+(causes[r[9]]?" for this "+causes[r[9]]:"")+". No new façade was generated.";
+  if(r[1]===3){
+    basis.textContent="The photograph shows the ground floor and at least one complete upper floor. The remaining façade uses the mapped building height and nearby architecture.";
+    if(r[9])basis.append(" ",button("Inspect the reference façade",()=>jump(r[9])));
+  }
+  if(r[1]===1&&a.ref)basis.append(" The shop or material survey used a photograph of this wall.");
+  el.append(basis);
+  const site=node("div",null,"site"),geo=node("div",null),dl=node("dl",null);
+  for(const [label,value] of [["Wall centre",marker(r)],["Wall key",r[0]],["RNB match",r[5]?r[5]+" · spatial estimate":"Unavailable"],["Width",r[7]+" m"],["Game eave",r[8]===null?null:r[8]+" m"]]){
+    if(value!==null)dl.append(node("dt",label),node("dd",value));
+  }
+  const actions=node("div",null,"actions flex");
+  const local=node("a","Wall link","outline");local.href="?key="+encodeURIComponent(r[0]);
+  actions.append(link("OpenStreetMap ↗",osm(r[3],r[4]),"outline primary"),
+    button("Nearby walls",()=>jump(marker(r))),local);
+  geo.append(dl,actions);
+  site.append(geo,mapOf(r));el.append(site);
+  el.append(facts(r),signs(r));
+  for(const [author,date,url] of a.ref||[]){
+    const ref=node("div",null,"credit");
+    ref.append(link("Panoramax source ↗",url)," · "+author+" · "+date+" · Licence Ouverte 2.0");
+    el.append(ref);
+  }
+  if(open&&mobile.matches){document.body.classList.add("open");window.scrollTo(0,0);el.focus({preventScroll:true});}
+}
+async function boot(){
+  const blob=$("archive");
+  const text=atob(blob.textContent.trim());blob.remove();
+  const bytes=new Uint8Array(text.length);
+  for(let i=0;i<text.length;i++)bytes[i]=text.charCodeAt(i);
+  if(!window.DecompressionStream)throw Error("Use a recent browser with gzip support.");
+  const unpacked=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const db=await new Response(unpacked).json();
+  rows=db.rows;
+  for(let i=1;i<=20;i++)$("district").add(new Option(arr(i),String(i)));
+  const totals=[0,0,0,0];for(const r of rows)totals[r[1]]++;
+  $("intro").textContent=fmt(rows.length)+" façades · "+fmt(totals[0])+" photo-based · "+fmt(totals[3])+" lower floors photographed · "+fmt(totals[1])+" inferred · "+fmt(totals[2])+" existing";
+  $("signCount").textContent=fmt(db.signs)+" storefront signs, including "+fmt(db.uncertain)+" with uncertain placement";
+  $("compare").hidden=!db.gallery;
+  $("filters").hidden=false;$("layout").hidden=false;
+  $("q").oninput=()=>{clearTimeout(timer);timer=setTimeout(apply,95);};
+  $("q").onkeydown=e=>{if(e.key==="Enter")apply();};
+  for(const id of ["district","basis","kind"])$(id).onchange=apply;
+  $("clear").onclick=()=>{jump("");$("q").focus();};
+  $("prev").onclick=()=>show(page-1);$("next").onclick=()=>show(page+1);
+  $("back").onclick=()=>{
+    document.body.classList.remove("open");
+    document.querySelector(".hit[aria-current=true]")?.focus();
+  };
+  const query=new URLSearchParams(location.search);
+  $("q").value=query.get("key")||query.get("q")||"";
+  apply();
+  if(chosen&&query.get("key")===chosen[0]&&mobile.matches)select(chosen,true);
+  document.body.dataset.ready="true";
+  // Normalize in short batches so the first page and input respond immediately.
+  let start=0;
+  function warm(){
+    const stop=Math.min(start+3000,rows.length);
+    while(start<stop)searchable(rows[start++]);
+    if(stop<rows.length)setTimeout(warm,0);
+    else document.body.dataset.indexed="true";
+  }
+  setTimeout(warm,0);
+}
+boot().catch(err=>{
+  $("intro").textContent="The local index could not be opened.";
+  $("error").hidden=false;$("error").textContent=err.message;
+  console.error(err);
+});
+</script>
+</body>
+</html>

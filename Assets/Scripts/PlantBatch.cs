@@ -146,7 +146,8 @@ namespace Haven
         public void Tree(Vector3 p,float h,uint seed,PlantingSite site){
             capture?.Add(new Placement{p=p,size=Vector3.up*h,seed=seed,site=site});
             int roll=(int)((seed>>8)%100);
-            bool street=site==PlantingSite.Avenue;
+            bool pruned=site==PlantingSite.Pollard;
+            bool street=pruned||site==PlantingSite.Avenue;
             bool fir=!street&&roll<(site==PlantingSite.Ridge?75:site==PlantingSite.Woodland?19:9);
             bool weeping=!fir&&!street&&roll>=14&&roll<23;
             bool spreading=!fir&&roll>=53&&roll<66;
@@ -156,7 +157,11 @@ namespace Haven
             float maturity=.91f+((seed>>12)%19)*.012f;
             h*=maturity;
             float w=h*(fir?.283f:narrow?.219f:weeping?.361f:spreading?.424f:street?.362f:.398f);
-            float baseY=street?Max(.39f,2.21f/h):fir?.107f:.266f;
+            // City street trees have a raised crown over shopfronts. Keep
+            // the measured trunk position and avoid stretching juvenile stems.
+            float clear=pruned?Min(h*.54f,4.65f):2.06f;
+            if(pruned)w*=.8f;
+            float baseY=pruned?Clamp((clear+.83f)/h,.43f,.66f):street?Max(.39f,2.21f/h):fir?.107f:.266f;
             var up=Vector3.up;
             float phase=(seed%359)*Deg2Rad;
             var bend=Dir(phase)*w*(.09f+.013f*((seed>>11)%12));
@@ -213,7 +218,7 @@ namespace Haven
                     // Small, drooping clusters break the large regular fans at
                     // eye height. Keep the lower edge above a walker's head.
                     if(near&&!fir&&j<9&&(street||site==PlantingSite.Garden)){
-                        float drop=Min(end.y-p.y-(street?2.08f:.54f),span*(weeping?.83f:.32f));
+                        float drop=Min(end.y-p.y-(street?clear+.02f:.54f),span*(weeping?.83f:.32f));
                         var tip=end+radial*(span*.23f)-up*Max(0,drop);
                         Wood(end,tip,h*.003f,h*.0009f,3);
                         Spray(end,tip,tangent*span*.24f,(radial+up*.3f).normalized,tone);
@@ -245,7 +250,7 @@ namespace Haven
                         if(street){
                             // Clip the lowest fringe above the sidewalk, including
                             // the vertical component of the twisted leaf card.
-                            float floor=p.y+2.06f+Abs(wing.y);
+                            float floor=p.y+clear+Abs(wing.y);
                             root.y=Max(root.y,floor);target.y=Max(target.y,floor);
                         }
                         if(near&&(street||site==PlantingSite.Garden)&&span>1.24f&&i%2==0){

@@ -5,6 +5,13 @@ using UnityEngine;
 
 namespace Haven
 {
+    public sealed partial class Transit
+    {
+        // Exercise both sides of the adaptive detail thresholds without
+        // changing simulation time or stalling the player.
+        internal void PaceFrameCost(float seconds)=>frameCost=seconds;
+    }
+
     public sealed partial class Mayor
     {
         bool paceTest;
@@ -107,9 +114,12 @@ namespace Haven
                 var last=new Dictionary<int,StreetActor>();
                 var walk=new List<float>();var cycleSpeeds=new List<float>();var drive=new List<float>();
                 var seen=new Dictionary<int,(int frame,StreetActor actor)>();
-                int gaps=0,passing=0;
+                int gaps=0,passing=0,jumps=0,steps=0;
+                float longest=0;
                 var start=cityHours;
                 for(int frame=0;frame<180;frame++){
+                    if(!movie&&scenario==0&&frame%15==0)
+                        traffic.PaceFrameCost(frame%30==0?.016f:.042f);
                     yield return end;
                     // Look for holes in the actual submitted instances. Ignore
                     // screen edges, mode changes and legitimate indoor handoffs.
@@ -122,6 +132,14 @@ namespace Haven
                         if(seen.TryGetValue(a.Id,out var prior) && prior.actor.Kind==a.Kind &&
                            prior.actor.Phase==a.Phase && prior.frame+1<frame &&
                            (prior.actor.Position-a.Position).sqrMagnitude<16*16)gaps++;
+                        // Six-frame averages can hide a one-frame jump and return.
+                        if(a.Kind==StreetKind.Walker&&!a.Bicycle&&prior.frame==frame-1&&
+                           prior.actor.Kind==a.Kind&&!prior.actor.Bicycle&&prior.actor.Phase==a.Phase){
+                            float step=Vector3.Distance(prior.actor.Position,a.Position);
+                            longest=Mathf.Max(longest,step);steps++;
+                            if(step>.5f&&++jumps<=5)
+                                Debug.Log($"Pace jump {a.Id} {prior.actor.Activity} to {a.Activity} {step:F2}m frame {frame}");
+                        }
                         seen[a.Id]=(frame,a);
                         for(int k=0;k<i;k++){
                             var b=index.Items[k];
@@ -150,6 +168,8 @@ namespace Haven
                     }
                 }
                 Debug.Log($"Pace {city} tracked {seen.Count} actors, {passing} close passes by frame, {gaps} visibility gaps");
+                Debug.Log($"Pace {city} pedestrian steps {steps}, longest {longest:F3}m, {jumps} jumps");
+                Check(jumps==0,"pedestrian jumped more than half a metre in one frame");
                 Check(gaps==0,"street actors disappeared and returned");
                 Check(NearStreet&&System.Math.Abs((cityHours-start)*600-StreetClock)<.001,"street clock at 1x");
                 void Stats(List<float> speeds,string mode,float limit){

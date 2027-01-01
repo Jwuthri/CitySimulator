@@ -579,6 +579,7 @@ namespace Haven
                         g.Quad(al+down,ar+down,br+down,bl+down,Dark);
                         if(lod!=Far){
                             foreach(int side in new[]{-1,1}){
+                                if(!deck.Guarded(f,j,side))continue;
                                 var l=side<0?al:ar;var r=side<0?bl:br;
                                 g.Beam(l+Vector3.up*.28f,r+Vector3.up*.28f,.42f,C(0x999692));
                                 g.Beam(l+Vector3.up*.94f,r+Vector3.up*.94f,.093f,Metal);
@@ -600,8 +601,8 @@ namespace Haven
                     g.Quad(At(ar,baseY),ar,br,At(br,baseY),Metal);
                     if(lod!=Far && width>4 && !(lod==Close && !rail && width<=5 && length>=4))
                     {
-                        g.Beam(al+Vector3.up*.76f,bl+Vector3.up*.76f,.17f,Trim);
-                        g.Beam(ar+Vector3.up*.76f,br+Vector3.up*.76f,.17f,Trim);
+                        if(deck?.Guarded(f,j,-1)!=false)g.Beam(al+Vector3.up*.76f,bl+Vector3.up*.76f,.17f,Trim);
+                        if(deck?.Guarded(f,j,1)!=false)g.Beam(ar+Vector3.up*.76f,br+Vector3.up*.76f,.17f,Trim);
                     }
                 }
                 else if(site!=null)

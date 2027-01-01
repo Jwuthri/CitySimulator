@@ -285,7 +285,8 @@ namespace Haven
             }
             bool initial=seeding>0;
             if(!initial&&!running)return;
-            int demand=Min(streetCapacity,Demand(hour,Clamp01(population/1350f))+(sim.mobility?.Cars(target)??0));
+            int usual=Demand(hour,Clamp01(population/1350f));
+            int demand=Min(streetCapacity,(sim.mobility?.PassingDemand(usual)??usual)+(sim.mobility?.Cars(target)??0));
             if(active>=demand){seeding=0;return;}
             load.Clear();
             local?.CountApproaches(load);
@@ -326,7 +327,8 @@ namespace Haven
                 var m=trip.motion;
                 m.ResetLane();m.progress=start;m.Position(trip.points,trip.meters);
                 bool clear=true;
-                for(int b=0;b<street.Count;b++){
+                if(local!=null&&!CityRendering.PriorClock)clear=!local.CoachNear(m.pose.Position,15*15);
+                else for(int b=0;b<street.Count;b++){
                     ref var bus=ref street.Items[b];
                     if(bus.Kind==StreetKind.Bus && (bus.Position-m.pose.Position).sqrMagnitude<15*15){clear=false;break;}
                 }
@@ -342,12 +344,12 @@ namespace Haven
                 if(!clear)continue;
                 int key=-10000-id;
                 trip.cruise=4.35f*(.85f+RandomInt(33)*.01f);
-                var a=new StreetActor{Id=key,Key=key,Home=-1,Slot=-1,Kind=StreetKind.Driver,Model=StreetVehicles.PassingModel(key),
+                var a=new StreetActor{Id=key,Key=key,Home=-1,Slot=-1,Kind=StreetKind.Driver,Model=sim.mobility?.PassingVehicle(key)??StreetVehicles.PassingModel(key),
                     Position=m.pose.Position,Forward=m.pose.Forward,Tile=m.pose.Tile,Speed=trip.cruise*.7f,Network=-1};
                 // Retain the lane reservation, headway and signals of the
                 // through trip. Only the body and wheel contact points change.
                 uint body=Geo.Hash((uint)key+1941u)%32;
-                if(a.Model<6&&body<4)a.Special=(byte)(1+body%2);
+                if(a.Model<6&&body<(sim.mobility==null?4:RoundToInt(32*sim.mobility.twoWheel)))a.Special=(byte)(1+body%2);
                 if(a.Model>=6){trip.cruise*=.61f;a.Speed=trip.cruise*.7f;}
                 m.Start(network,trip.points,trip.meters,a,start);
                 // Do not materialize on the wrong side of a stop line.

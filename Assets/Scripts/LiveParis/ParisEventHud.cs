@@ -26,8 +26,15 @@ namespace Haven
         static readonly string[] scenarioLabels={"PSG","Stade","Grève","March","Émeute","Bercy","Festival"};
         void ParisEventHud(ParisMobility p){
             float x=W-378,y=(CityBarVisible?16:88)+(ParisPlaying?50:0);
+            if(!RidingParis&&inspectArea<0){
+                Card(R(x+103,y,94,32),10);
+                if(Button(R(x+103,y,94,32),"Crime",p.crimeOpen))CrimeToggle(p);
+            }
             Card(R(x+202,y,153,32),10);
-            if(Button(R(x+207,y,148,32),p.scenario!=null?"Scenario active":p.off?"Events off":$"Events   ·   {p.active} active",p.open))p.open=!p.open;
+            if(Button(R(x+207,y,148,32),p.scenario!=null?"Scenario active":p.off?"Events off":$"Events   ·   {p.active} active",p.open)){
+                p.open=!p.open;p.crimeOpen=false;
+            }
+            if(CrimeVisible){CrimeCard(x,y+37);return;}
             if(!p.open)return;
             // Trace only the current city event, never a speculative route
             // for an announcement with no published itinerary.
@@ -91,7 +98,9 @@ namespace Haven
             if(Button(R(x,y+302,327,29),ParisShort(note,39))&&current!=null)
                 LiveLook(current.Gateway(localTime*60),235,15,55);
             if(R(x,y+302,327,29).Contains(mouseUI))tip=note;
-            Txt(R(x,y+332,327,21),ParisPlaying?"Live sources   ·   planned on the city clock":"Cached listings   ·   refresh through Live Paris",12,Muted);
+            var counts=R(x,y+332,327,21);
+            Txt(counts,$"Boardings / h    Bus {p.busHour:N0}    Tram {p.tramHour:N0}",12,Muted);
+            if(counts.Contains(mouseUI))tip=$"Modelled across Paris services · {p.surfaceMisses:N0} over capacity this hour · {p.busTransfers:N0} bus and {p.tramTransfers:N0} tram transfers planned today";
             void Preview(CityPulse.Row row){
                 p.TryNow(row,localTime*60);
                 LiveLook(p.scenario.Gateway(localTime*60),row.area?2650:250,6,57);

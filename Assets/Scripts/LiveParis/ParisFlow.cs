@@ -61,8 +61,8 @@ namespace Haven
             internal readonly List<ParisArc> roads=new(256);
             internal int point;
             internal readonly List<int> edges=new();
-            internal bool scooter;
-            internal float pace,passAt;
+            internal bool scooter,divert;
+            internal float pace,passAt,routeRetry;
         }
         internal ParisFlow(ParisFeeds data,CitySim sim,Passengers passengers,Material material){
             feeds=data;tiles=sim.Tiles;map=MappedStreets.For(RealRegion.Current);
@@ -272,7 +272,7 @@ namespace Haven
             bool selected=start>=0;
             if(start<0)start=map.spans[e>>1].length*(float)rng.NextDouble();
             var car=pool.Count>0?pool.Pop():new Car();
-            car.passAt=-100;car.edges.Clear();car.scooter=false;
+            car.divert=false;car.routeRetry=0;car.passAt=-100;car.edges.Clear();car.scooter=false;
             int model=life?.Fleet(map.Origin(e),-20000-serial,out car.scooter)??StreetVehicles.PassingModel(-20000-serial);
             car.path.Clear();car.meters.Clear();car.roads.Clear();
             float initial=SpeedFor(e,pulse?.roadFactor??1);
@@ -306,18 +306,22 @@ namespace Haven
                 if(edge<0)return map.Destination(previous)==MappedStreets.Outlet.Boundary;
             }
         }
-        float BuildPath(Car car,int e,int model,int preferred=-1){
+        float BuildPath(Car car,int e,int model,int preferred=-1,bool extend=false){
             int back=-1;
             float length=0,clear=0;
             var heavy=model>=6?life?.heavy:null;
             car.motor.haul=null;
-            if(heavy!=null){
+            if(extend){
+                car.motor.haul=car.haul;
+                length=car.haul.Length;
+            }else if(heavy!=null){
                 car.haul??=new HeavyRoads.Course();
                 if(!heavy.Start(heavy.truck,e,car.haul))return 0;
                 car.motor.haul=car.haul;
                 car.path.Add(car.haul.points[0]);car.meters.Add(0);car.roads.Add(sensor[e]);car.edges.Add(e);
             }
-            for(int n=0;n<110&&length<940||map.spans[e>>1].underpass||length<clear;n++){
+            float horizon=length+940;
+            for(int n=0;n<110&&length<horizon||map.spans[e>>1].underpass||length<clear;n++){
                 ref var span=ref map.spans[e>>1];
                 // Commit to a complete through movement. The ordinary
                 // planning horizon must never truncate a car inside a tube.
@@ -328,7 +332,7 @@ namespace Haven
                     if((j>>1)==(e>>1)||!map.CanDrive(j)||sensor[j]?.Closed==true||life?.Permitted(j,e)==false)continue;
                     float dot=Vector3.Dot(map.Dir(e),map.Dir(j));
                     if(dot<-.73f||Abs(map.spans[j>>1].y-span.y)>.25f)continue;
-                    if(map.spans[j>>1].underpass&&(!OpenBore(e,j)||length>=940||n>=110))continue;
+                    if(map.spans[j>>1].underpass&&(!OpenBore(e,j)||length>=horizon||n>=110))continue;
                     if(heavy!=null&&!heavy.Link(heavy.truck,e,j))continue;
                     float depth=flood?.Depth(j)??0;
                     if(j==preferred&&depth<StreetFlood.Closed){next=j;break;}
@@ -341,6 +345,13 @@ namespace Haven
                     if(score>best){next=j;best=score;}
                 }
                 if(heavy!=null){
+                    if(next<0&&!span.underpass){
+                        foreach(int j in heavy.TruckContinuations(e)){
+                            if(sensor[j]?.Closed==true||!life.Permitted(j,e)||obstructed.Contains(j))continue;
+                            float score=Vector3.Dot(map.Dir(e),map.Dir(j));
+                            if(score>best){next=j;best=score;}
+                        }
+                    }
                     if(next<0){
                         if(span.underpass&&map.Destination(e)!=MappedStreets.Outlet.Boundary)return 0;
                         break;
@@ -369,6 +380,51 @@ namespace Haven
             }
             if(heavy!=null&&!heavy.Open(heavy.truck,car.haul.At(length)))return 0;
             return length;
+        }
+
+        // Refill before the driver sees the end of the current path. Drop
+        // only geometry behind the truck. Preserve speed, pose and queue age.
+        void ExtendTruck(Car c){
+            var m=c.motor;
+            int edge=c.edges[^1],old=c.edges.Count;
+            if(BuildPath(c,edge,m.pose.Model,extend:true)==0){
+                Truncate(c,old);
+                return;
+            }
+            if(c.edges.Count==old)return;
+            int drop=0;
+            while(drop+1<c.point&&c.meters[drop+1]<m.progress-80)drop++;
+            if(drop>0){
+                float offset=c.meters[drop];
+                c.path.RemoveRange(0,drop);c.meters.RemoveRange(0,drop);
+                c.roads.RemoveRange(0,drop);c.edges.RemoveRange(0,drop);
+                c.haul.points.RemoveRange(0,drop);c.haul.heading.RemoveRange(0,drop);c.haul.metres.RemoveRange(0,drop);
+                for(int i=0;i<c.meters.Count;i++)c.haul.metres[i]=c.meters[i]-=offset;
+                c.point-=drop;m.progress-=offset;c.passAt-=offset;
+            }
+            m.RefreshHaul(signals,c.path,c.meters);
+        }
+        static void Truncate(Car c,int keep){
+            c.haul.Trim(keep);
+            int n=c.path.Count-keep;
+            c.path.RemoveRange(keep,n);c.meters.RemoveRange(keep,n);
+            c.roads.RemoveRange(keep,n);c.edges.RemoveRange(keep,n);
+        }
+        void DivertTruck(Car c){
+            c.divert=false;
+            var m=c.motor;
+            // Leave room to stop. Clear a passage already entered, then
+            // replan at a known station ahead of the front axle.
+            float commit=m.progress+RoadMotion.Nose(m.pose)+m.speed*m.speed/3.4f;
+            int last=-1;
+            for(int i=c.point;i<c.edges.Count-1;i++){
+                if(c.meters[i]<commit||c.edges[i]==c.edges[i+1])continue;
+                if(life.heavy.Open(life.heavy.truck,c.haul.At(c.meters[i])))last=i;
+                if(last<0||c.roads[i+1]?.Closed!=true&&life.State(c.edges[i+1])!=6)continue;
+                Truncate(c,last+1);
+                m.RefreshHaul(signals,c.path,c.meters);
+                c.routeRetry=0;break;
+            }
         }
 
         float FloodLimit(Car c,ref float speed){
@@ -407,7 +463,20 @@ namespace Haven
             PrepareStreet(center,seconds,reset);
             for(int k=cars.Count-1;k>=0;k--){
                 var c=cars[k];var m=c.motor;
-                if(m.progress>=c.meters[^1]-.05f||!InsideTunnel(c)&&(m.wait>105||(m.pose.Position-center).sqrMagnitude>416*416)){
+                bool lorry=m.haul!=null;
+                if(lorry&&c.divert&&!m.AtJunction(signals))DivertTruck(c);
+                if(lorry&&m.progress+94>=c.meters[^1]&&seconds>=c.routeRetry&&!m.AtJunction(signals)){
+                    c.routeRetry=seconds+4;
+                    ExtendTruck(c);
+                }
+                bool distant=(m.pose.Position-center).sqrMagnitude>416*416;
+                if(lorry&&distant){
+                    var view=cam.WorldToViewportPoint(m.pose.Position);
+                    distant=view.z<0||view.x<-.1f||view.x>1.1f||view.y<-.1f||view.y>1.1f;
+                }
+                bool retire=lorry?distant&&!InsideTunnel(c)&&life.heavy.Open(life.heavy.truck,m.haul.At(m.progress)):
+                    m.progress>=c.meters[^1]-.05f||!InsideTunnel(c)&&(m.wait>105||distant);
+                if(retire){
                     cars.RemoveAt(k);pool.Push(c);
                 }else nearby.Add(m.pose,m.speed);
             }
@@ -438,6 +507,7 @@ namespace Haven
                     // Let vehicles already inside clear a newly closed bore.
                     if(speed<=0&&InsideTunnel(c))speed=4;
                     Drive(c,ref speed,goal);
+                    if(m.haul!=null)speed=Min(speed,Sqrt(Max(0,3.4f*(goal-m.progress))));
                     if(m.haul!=null&&speed>0)speed=m.haul.CornerSpeed(c.point,m.progress,speed);
                     m.Advance(signals,nearby,c.path,c.meters,dt,seconds,Min(c.scooter?5.5f:55,speed),goal,tiles,rain:pulse?.exposure??0);
                     if(goal<c.meters[^1]&&goal-m.progress<.2f)m.pose.Braking=true;
@@ -543,8 +613,12 @@ namespace Haven
             if(reset||size!=width)Rebuild(size);
             if(reset){
                 // Drop paths through a newly reported closure before rendering.
-                for(int i=cars.Count-1;i>=0;i--)if(!InsideTunnel(cars[i])&&(cars[i].roads.Exists(a=>a?.Closed==true)||life?.congestion.Count>0&&cars[i].edges.Exists(e=>life.State(e)==6))){
-                    pool.Push(cars[i]);cars.RemoveAt(i);
+                for(int i=cars.Count-1;i>=0;i--){
+                    var car=cars[i];
+                    if(!car.roads.Exists(a=>a?.Closed==true)&&!(life?.congestion.Count>0&&car.edges.Exists(e=>life.State(e)==6)))continue;
+                    if(car.motor.haul!=null){car.divert=true;continue;}
+                    if(InsideTunnel(car))continue;
+                    pool.Push(car);cars.RemoveAt(i);
                 }
                 revision=feeds.revision;
             }

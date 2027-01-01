@@ -70,12 +70,13 @@ namespace Haven
         }
     }
 
-    internal sealed class ParisMobility
+    internal sealed partial class ParisMobility
     {
         internal sealed class Window
         {
             internal Row row;
             internal float start,end;
+            internal int nine,ten;
             internal bool Stadium=>row.kind is "football" or "stadium";
             internal bool Loss=>row.kind is "strike" or "disruption";
             internal bool Major=>Stadium||Loss||row.kind is "march" or "riot" or "rally" or "concert";
@@ -124,7 +125,7 @@ namespace Haven
         internal readonly List<Window> today=new();
         internal readonly HashSet<int> closed=new();
         internal readonly Dictionary<int,int> pressure=new();
-        internal readonly List<(Vector3 point,float gain)> hotspots=new();
+        internal readonly List<(Vector3 point,float gain,float cars)> hotspots=new();
         internal DateTime date;
         readonly DateTime epoch;
         readonly CitySim city;
@@ -220,6 +221,7 @@ namespace Haven
                 if(scenario.end+scenario.Tail<=offset)scenario=null;
                 else today.Add(new Window{row=scenario.row,start=scenario.start-offset,end=scenario.end-offset});
             }
+            PlanSurface();
             return true;
         }
         internal void TryNow(Row q,float now){
@@ -252,7 +254,8 @@ namespace Haven
             if(scenario!=null&&m+(lastDay-scenarioDay)*1440>=scenario.end+scenario.Tail)scenario=null;
             if(minute/3!=now/3)version++;
             minute=now;reports=rev;active=wide=peak=0;
-            pressure.Clear();closed.Clear();hotspots.Clear();
+            pressure.Clear();closed.Clear();hotspots.Clear();ApplyDiversions(now);
+            int h=Clamp(now/60,0,23);SurfaceHour(h);MeasureRoads(h);
             foreach(var w in today){
                 float wave=w.Wave(m);
                 if(wave<=0)continue;
@@ -264,9 +267,12 @@ namespace Haven
                 var p=w.Gateway(m);
                 bool block=w.During(m)&&!w.row.report&&(w.row.kind=="riot"||w.row.kind=="march"&&w.row.path!=null);
                 int load=CeilToInt(wave*w.row.value*(w.Major?25:13));
-                hotspots.Add((p,load));
-                if(w.Stadium&&p!=w.Point(m))hotspots.Add((w.Point(m),load));
-                Add(p,w.Reach,load,block?95:0);
+                // Keep the walking crowd independent of vehicle throughput.
+                bool calibrated=Parc(w)&&Data!=null;
+                int cars=calibrated?CeilToInt(load*parcPeak):load;
+                hotspots.Add((p,load,cars));
+                if(w.Stadium&&p!=w.Point(m))hotspots.Add((w.Point(m),load,cars));
+                Add(p,w.Reach,cars,block?95:0,unmeasuredOnly:calibrated);
             }
             if(!off&&data!=null&&!data.Replay&&date==data.local.Date){
                 foreach(var r in data.reports){
@@ -282,7 +288,8 @@ namespace Haven
             }
             roads.EventClosures(closed);
         }
-        void Add(Vector3 p,float radius,int amount,int closure){
+        void Add(Vector3 p,float radius,int amount,int closure,Dictionary<int,int> target=null,bool unmeasuredOnly=false){
+            target??=pressure;
             int x=RoundToInt(p.x/16),z=RoundToInt(p.z/16),r=CeilToInt(radius/16);
             for(int j=Max(0,z-r);j<=Min(Grid.N-1,z+r);j++)
             for(int i=Max(0,x-r);i<=Min(Grid.N-1,x+r);i++){
@@ -291,28 +298,49 @@ namespace Haven
                 int tile=Grid.Index(i,j);
                 if(d<closure*closure)closed.Add(tile);
                 if(city.Tiles[tile].kind!=Kind.Road)continue;
-                pressure.TryGetValue(tile,out int old);
+                if(unmeasuredOnly&&measuredRoads.ContainsKey(tile))continue;
+                target.TryGetValue(tile,out int old);
                 int load=Min(100,old+CeilToInt(amount*(1-d/(radius*radius))));
-                pressure[tile]=load;peak=Max(peak,load);
+                target[tile]=load;peak=Max(peak,load);
             }
         }
-        internal int Road(int tile)=>closed.Contains(tile)?100:wide+(pressure.TryGetValue(tile,out var n)?n:0);
+        internal int Road(int tile)=>closed.Contains(tile)?100:wide+(pressure.TryGetValue(tile,out var n)?n:0)
+            +(pickupTraffic.TryGetValue(tile,out var taxi)?taxi:0);
         internal float Footfall(Vector3 p){
-            float value=wide*.0005f;
+            float value=wide*.0005f+WalkingDiversions(p)+SurfaceFoot(p);
             foreach(var h in hotspots)value+=h.gain*.003f*Clamp01(1-(p-h.point).sqrMagnitude/160000);
             return value;
         }
         internal int Cars(Vector3 p){
             float score=wide;
-            foreach(var h in hotspots)score+=h.gain*Clamp01(1-(p-h.point).sqrMagnitude/2250000);
+            foreach(var h in hotspots)score+=h.cars*Clamp01(1-(p-h.point).sqrMagnitude/2250000);
             return Clamp(RoundToInt(score),0,90);
         }
-        internal int Headway(string code,int usual){
+        internal int Headway(int slot,string code,int usual){
             if(usual==0)return 0;
             foreach(var w in today)
                 if(w.Loss&&(string.IsNullOrEmpty(w.row.line)||w.Serves(code))&&(w.During(510)||w.During(1050)))
                     return Min(90,usual*(w.row.kind=="strike"?4:2));
-            return usual;
+            // Mode choice compares half-headways. Price the expected extra
+            // wait here without changing the actual operating frequency.
+            var data=city.Region?.entries;
+            var path=data?.Pattern(slot);
+            if(path==null||path.Length==0)return usual;
+            data.Select(date);
+            int seats=city.MetroSeats[slot];
+            if(seats<=0)return usual;
+            int capacity=seats+Passengers.Aisle*(seats/54);
+            float missed=0;
+            for(int peak=510;peak<=1050;peak+=540){
+                int extra=0;
+                foreach(var w in today)
+                    if(!w.Loss&&w.Serves(code))extra+=CeilToInt(w.Wave(peak)*seats*.27f);
+                foreach(int link in path){
+                    int demand=data.Estimate(link,peak,seats,true).riding+extra;
+                    missed+=Clamp(demand/(float)capacity-1,0,2);
+                }
+            }
+            return usual+RoundToInt(usual*missed/path.Length);
         }
     }
 
