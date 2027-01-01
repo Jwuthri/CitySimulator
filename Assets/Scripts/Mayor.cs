@@ -1242,7 +1242,7 @@ namespace Haven
                 }
             }
             if(orbit||anchor>=0)dragged|=(mouse-clickPosition).sqrMagnitude>20;
-            if(orbit&&dragged){goalAngle+=delta.x*.24f;goalTilt=Clamp(goalTilt-delta.y*.18f,12,83);}
+            if(orbit&&dragged)DragView(delta,ref angle,ref goalAngle,ref tilt,ref goalTilt);
             if(outerDrag)dragged|=(mouse-outerPress).sqrMagnitude>20;
             if((moving || outerDrag&&dragged || tool==0&&!Editing&&!EditingRoute&&anchor>=0&&dragged)&&delta.sqrMagnitude>0){
                 if(RidingParis)LeaveParisRide();
