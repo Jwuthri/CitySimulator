@@ -104,9 +104,10 @@ namespace Haven
                 }
                 if(!Grid.Zoned(t.kind))continue;
                 // A waste warning must not hide a patrol or fire shortage.
+                // Without a street no truck can call, so the lost street says it all.
                 int block=id/size/6*size+id%size/6;
                 int missedWaste=Catalog.ServiceDemand(t,Kind.Waste)-t.coverage.x;
-                if((missedWaste>0||t.refuse>0)&&wasteBlocks.Add(block))
+                if(t.connected&&(missedWaste>0||t.refuse>0)&&wasteBlocks.Add(block))
                     result.Add((id,BuildingIssue.Waste,System.Math.Max(missedWaste,t.refuse)));
                 if(prior!=result.Count||serviceBlocks.Contains(block))continue;
                 for(int offset=0;offset<2;offset++){

@@ -120,19 +120,19 @@ of the rent are counted by where they went: another neighborhood, no home, or
 out of the city.
 
 Families with money to spare move to better places. Landlords in dear
-neighborhoods pick tenants who earn four times the rent. In the test town the
-people who move to the improved side now earn more than those who move to the
-other side, $8,552 against $8,268 a month. Before it was $7,368 against $8,772.
+neighborhoods pick tenants who earn four times the rent. The rent
+allowance also covers working tenants, so low incomes can stay: over two years
+47% of them leave the improved side of the test town and 51% the other side.
 
 When anger is high, residents march. The player can answer:
 
 | Answer | What it does | Test town, one year |
 |---|---|---|
-| None | The crowd follows the rents | 40 households priced out, rent $902 |
-| Freeze rents | No increase and no new homes there for a year | 40 priced out, rent $765 |
-| Buy homes | Tenants at risk stay at a social rent | 23 priced out, $5.4m |
-| Help with rent | The city pays more of the rent, nobody is evicted | 1 priced out, $0.5m |
-| Refuse | Half more people march for six months, then nobody for a year | 40 priced out, lowest mood |
+| None | The crowd follows the rents | 3 households priced out, rent $893 |
+| Freeze rents | No increase and no new homes there for a year | 4 priced out, rent $776 |
+| Buy homes | Tenants at risk stay at a social rent | 20 of the 21 families in those homes stay, 19 without, $4.0m |
+| Help with rent | The city pays more of the rent, nobody is evicted | Nobody priced out, $0.4m |
+| Refuse | Half more people march for six months, then nobody for a year | 3 priced out, lowest mood |
 
 A freeze helps rents and mood, but not the tenants already in trouble when it
 starts. The code is in `Gentrification.cs` and `NeighborhoodSheet.cs`.

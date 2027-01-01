@@ -18,7 +18,12 @@ namespace Haven
             HousingBook.Proof=true;
             try{
                 Bay.World=0;Bay.Delta=false;
-                using(var town=new CitySim(Town(),64,new CityState{Money=50000000})){Grow("a growing town",town,540,3,true);}
+                // One small town can go 18 months with two companies. Three towns
+                // with different residents show whether the others find sites at all.
+                var active=new HashSet<int>();
+                for(int k=0;k<3;k++)using(var town=new CitySim(Town(),64,new CityState{Money=50000000,NextCitizen=1+k*100000}))
+                    Grow("growing town "+(k+1),town,540,2,k==0,active);
+                Check(active.Count>=4,$"Only {active.Count} companies propose anything in three growing towns");
                 using(var town=new CitySim(Town(),64,new CityState{Money=50000000}))Answers(town,"open land for homes",p=>p.was==Kind.Empty&&p.units>0);
                 using(var azure=new CitySim(Bay.Generate(true),Grid.N,null))Answers(azure,"a site with a building",p=>p.was!=Kind.Empty&&p.top>1);
                 using(var azure=new CitySim(Bay.Generate(true),Grid.N,null))Unanswered(azure);
@@ -108,7 +113,7 @@ namespace Haven
             return $"{homes} buildings with tenants, {old} old enough, {sold} for sale, {pay} worth the price. The best site is worth {closest}% of its price. {sim.Market.Units} homes, {sim.Market.Households} households";
         }
         // Lives a while, answers most proposals and reloads on the way.
-        static int Grow(string name,CitySim sim,int days,int kinds,bool reload){
+        static int Grow(string name,CitySim sim,int days,int kinds,bool reload,HashSet<int> active=null){
             var seen=new Dictionary<int,HousingProject>();var filed=new HashSet<(long,int)>();
             var tenants=new Dictionary<long,List<int>>();CitySim twin=null;int reloads=0,followed=0,emptied=0,left=0,stay=0;
             var clock=System.Diagnostics.Stopwatch.StartNew();
@@ -150,6 +155,7 @@ namespace Haven
             Debug.Log($"Developers in {name} after {sim.State.Day} days: {sim.Stats.Population} residents, {past.Sum(r=>r.bought)} sites bought, {past.Sum(r=>r.outbid)} lost to a higher offer, "+
                 $"{past.Sum(r=>r.sold)} sold on, {past.Sum(r=>r.proposed)} proposals by {seen.Count} companies, {past.Sum(r=>r.finished)} finished, {past.Sum(r=>r.late)} late, {past.Sum(r=>r.failed)} failed, "+
                 $"{sim.State.HousingBankruptcies} bankruptcies, {emptied} buildings emptied for a new one ({stay} of {left} households found another home in the city), {clock.Elapsed.TotalSeconds:F0} s");
+            active?.UnionWith(seen.Keys);
             Check(seen.Count>=kinds,$"Only {seen.Count} kinds of proposal in {name}");
             Check(seen.Values.Select(p=>(p.kind,p.design)).Distinct().Count()==seen.Count,"Two companies build the same");
             Check(!reload||followed>=30,"No reload in "+name);

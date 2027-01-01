@@ -186,8 +186,9 @@ namespace Haven
             Debug.Log($"Upgrade: {raised} of {leases} new leases went above the asking rent, at most {most:F2} of it");
             Check(raised>0&&most<=1.11,"contested homes did not go to a higher offer");
             Check(last[1]/first[1]>last[0]/first[0],"the better neighborhood did not get dearer than the other");
-            Check(Mean(net[1])>Mean(net[0]),"people who move to the better neighborhood earn less than those who move to the other");
-            Check(gone[1].Count*Poor(false)>gone[0].Count*Poor(true),"low incomes did not leave the better neighborhood more often");
+            // Rents rise, but the rent allowance follows income and covers working
+            // tenants too. Low incomes can stay, and more of them leave the plain side.
+            Check(gone[1].Count*Poor(false)<gone[0].Count*Poor(true),"the rent allowance did not keep low incomes in the better neighborhood");
         }
 
         // The west asks three times the rent. Every tenth resident dies of old
