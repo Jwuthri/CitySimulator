@@ -95,13 +95,26 @@ namespace Haven
         {
             citizen = default;
             if (workTile < 0 || slot < 0) return false;
+            var all = residents.AsReadOnlySpan();
             for (int i = 0; i < living; i++)
             {
-                if (residents[i].Work != workTile || slot-- != 0) continue;
-                citizen = residents[i];
+                if (all[i].Work != workTile || slot-- != 0) continue;
+                citizen = all[i];
                 return true;
             }
             return false;
+        }
+
+        // The population index of the same people TryWorker gives for an
+        // ascending list of slots, in one pass. Returns how many there are.
+        // ponytail: reads every resident once, index by workplace if a caller needs it each frame.
+        public int FindWorkers(int workTile, ReadOnlySpan<int> slots, Span<int> found)
+        {
+            int n = 0, seen = 0;
+            var all = residents.AsReadOnlySpan();
+            for (int i = 0; i < living && n < slots.Length; i++)
+                if (all[i].Work == workTile && seen++ == slots[n]) found[n++] = i;
+            return n;
         }
 
         /// <summary>Independent compact snapshot. Safe for serialization after the next simulation tick.</summary>

@@ -128,6 +128,19 @@ namespace Haven
         readonly int[] household=new int[WindowPeople],companions=new int[WindowPeople];
         bool windowStudio;
         readonly int[] units=new int[WindowPeople],guestFloors=new int[WindowPeople];
+        // Staff keep their place in the roster all day. Find them once, then
+        // read their current schedules every minute.
+        const int StaffSample=32;
+        readonly int[] staff=new int[StaffSample];
+        int staffCount,staffLot=-1,staffRevision=-1,staffPosts=-1;
+        void FindStaff(CitySim city,int lot,int posts){
+            if(staffLot==lot&&staffRevision==city.Revision&&staffPosts==posts)return;
+            staffLot=lot;staffRevision=city.Revision;staffPosts=posts;
+            int limit=Min(posts,StaffSample);
+            System.Span<int> slots=stackalloc int[limit];
+            for(int j=0;j<limit;j++)slots[j]=j*posts/limit;
+            staffCount=city.FindWorkers(lot,slots,staff);
+        }
         readonly Mesh[] adjacent=new Mesh[2];
         readonly MeshRenderer[] neighbours=new MeshRenderer[2];
         int lowest,highest;
@@ -227,11 +240,12 @@ namespace Haven
                 bool home=mode==0;
                 if(home&&tile.kind!=Kind.Homes||!home&&tile.kind==Kind.Homes&&!plan.Mixed)continue;
                 int count=home?tile.people:Catalog.FilledJobs(tile);
-                int limit=Min(count,32);
+                int limit=Min(count,StaffSample);
+                if(!home)FindStaff(city,lot,count);
                 for(int j=0;j<limit&&persons<WindowPeople;j++){
                     int slot=j*count/limit;
                     Citizen c;
-                    if(!(home?city.TryResident(lot,slot,out c):city.TryWorker(lot,slot,out c))||
+                    if(!(home?city.TryResident(lot,slot,out c):j<staffCount&&city.TryScheduled(staff[j],out c,out _)&&c.Work==lot)||
                        c.Id<=0||c.Destination(hour)!=lot||Transit.StreetTrip(ref c,hour,out _,out _,out _,out _))continue;
                     int identity=home&&city.TryHousehold(c,out var family)?family.Id:c.Id;
                     var allocation=plan;

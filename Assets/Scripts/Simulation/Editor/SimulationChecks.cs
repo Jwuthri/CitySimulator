@@ -481,6 +481,11 @@ namespace Haven
             Check(sim.Stats.Drivers < initial.Drivers && sim.Stats.Traffic < initial.Traffic, "Bus line failed to relieve congestion.");
             Check(sim.Stats.Net == initial.Net - 250 + sim.State.BusFares, "Transit operating balance is incorrect.");
             Check(sim.TryWorker(work, 0, out Citizen worker), "Missing assigned employee.");
+            int[] places={0,1,3,4,900},rows=new int[places.Length];
+            int listed=sim.FindWorkers(work,places,rows);
+            for(int i=0;i<places.Length;i++)
+                Check(sim.TryWorker(work,places[i],out var one)==(i<listed)&&
+                    (i>=listed||sim.TryScheduled(rows[i],out var same,out _)&&same.Id==one.Id),"Worker list differs from the roster at place "+places[i]);
             float departure = (worker.StartMinute - worker.Commute * .5f) / 60f;
             Check(worker.Trip(departure, out int from, out int to, out float progress) &&
                 from == home && to == work && progress > .48f && progress < .52f, "Commute time does not match the itinerary.");
