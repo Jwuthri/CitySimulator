@@ -42,19 +42,34 @@ run_editor() {
     fi
     if grep -E 'Shader error|error CS|^Exception|simulation check failed' "$log"; then return 1; fi
 }
+link_player_entry() (
+    # Use the matching editor's Mac entry point and allocator overrides. Link
+    # our defaults before PlayerMain so Finder and command-line launches agree.
+    local source="$(dirname "$editor")/../PlaybackEngines/MacStandaloneSupport/Source/Player/MacPlayer/MacPlayerEntryPoint"
+    local entry
+    entry=$(mktemp "$app/Contents/MacOS/.entry.XXXXXXXX")
+    trap 'rm -f "$entry"' EXIT
+    xcrun clang++ -std=c++17 -O2 -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 \
+        "$source/Main.cpp" "$source/UnityNewDeleteOverride.cpp" Tools/MacPlayerDefaults.mm \
+        "$app/Contents/Frameworks/UnityPlayer.dylib" -framework Foundation -o "$entry"
+    chmod 755 "$entry"
+    mv -f "$entry" "$player"
+)
 build_player() {
     # Ship.Mac updates the same bundle in place. Only retire old exports after success.
     ./Tools/Maps/build_updater.sh
     run_editor unity Ship.Mac
     grep -F 'Build Finished, Result: Success' Build/unity.log
     [[ -x "$player" ]]
+    link_player_entry
     # Install the local data helper before the final ad-hoc signature.
     mkdir -p "$app/Contents/Helpers"
     install -m 755 Build/inputs/ParisUpdater/bin/ParisData "$app/Contents/Helpers/ParisData"
     # Finder can add metadata to generated bundles under synced Documents.
     # Remove only the attribute rejected by codesign, only in this player.
     /usr/bin/xattr -dr com.apple.FinderInfo "$app"
-    codesign --force --sign - --preserve-metadata=identifier,entitlements,flags "$app"
+    codesign --force --sign - --identifier "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" \
+        --preserve-metadata=entitlements,flags "$app"
     codesign --verify "$app"
     # Unity can update the contents without changing the bundle's modification time.
     touch "$app"
@@ -357,7 +372,7 @@ case "${1:-build}" in
         if [[ "${1:-}" == "--no-build" ]]; then
             shift
             [[ -x "$player" ]] || { echo "Run ./Tools/mac.sh build first." >&2; exit 1; }
-        elif [[ ! -x "$player" || -n "$(find Assets Packages ProjectSettings -newer "$app" -print -quit)" ]]; then
+        elif [[ ! -x "$player" || Tools/MacPlayerDefaults.mm -nt "$app" || -n "$(find Assets Packages ProjectSettings -newer "$app" -print -quit)" ]]; then
             build_player
         fi
         # Let interactive tools and QA wait for the main player and receive
