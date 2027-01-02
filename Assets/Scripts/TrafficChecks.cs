@@ -82,6 +82,18 @@ namespace Haven
             var road=new Tile{kind=Kind.Road,design=Catalog.Avenue};
             for(int p=start;p<=bay;p++)map[p]=road;
             using var city=new CitySim(map,Grid.N);
+            // A driver held up on the way parks late, never early, and still
+            // reaches the door on time. The route turns into the far lane.
+            var held=new ParkingVisit{bay=new ParkingBay(),arrival=100,departure=300,driveIn=.2f,walkIn=1,late=.5f};
+            float clock=held.Approach;
+            for(float at=held.Approach;at<=held.Inside;at+=.01f){
+                float then=held.Delayed(at);
+                Check(then>=clock-.0001f&&then<=at+.0001f,"late parking ran backwards or early");clock=then;
+            }
+            Check(Mathf.Abs(held.Delayed(held.Inside)-held.Inside)<.02f&&held.Expected(100.4f)&&!held.Expected(100.6f),"late parking missed the door");
+            held.search=new ParkingPath();held.search.Add(new Vector3(0,0,0));held.search.Add(new Vector3(0,0,-20));
+            var lap=new List<Vector3>{new Vector3(3.48f,0,0)};held.SearchRoute(lap[0],lap);
+            Check(lap.Count>6&&lap[^1]==held.search.Last&&lap.TrueForAll(p=>p.z<2),"parking search left the street");
             ParkingVisit Search(){
                 var walk=new ParkingPath();walk.Add(Grid.Pos(20,20));
                 var book=new ParkingBook(city,null,null,(_,_)=>walk);

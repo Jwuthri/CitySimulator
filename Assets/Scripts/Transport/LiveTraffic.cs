@@ -141,9 +141,13 @@ namespace Haven
             // Timetable sampling remains authoritative for transit, parking
             // and indoor handoffs. Unused time at the arrival end of a drive
             // can absorb queues before the reserved parking maneuver begins.
-            if(a.Kind!=StreetKind.Driver || a.Parking!=ParkingPhase.None ||
+            // A driver still looking for a space is ordinary traffic.
+            bool behind=m.live&&m.stamp==frame-1&&j.Behind(a,hour*60);
+            if(behind){a.Parking=ParkingPhase.Searching;a.RouteMeter=j.meters[^1];a.Bay=0;a.Steering=0;j.scheduledSpeed=0;}
+            bool looking=a.Parking==ParkingPhase.Searching;
+            if(a.Kind!=StreetKind.Driver || a.Parking!=ParkingPhase.None&&!looking ||
                j.length<2 || a.AtEntrance && (a.RouteMeter<.01f || !m.live ||
-               m.stamp!=frame-1 || m.progress>=j.length-.02f)){
+               m.stamp!=frame-1 || m.progress>=j.meters[^1]-.02f)){
                 m.live=false;
                 others[otherCount++]=new Other{actor=a,gait=gait,selected=priority};
                 return;
@@ -154,6 +158,7 @@ namespace Haven
                     m.StartWithStops(a,a.RouteMeter);
                 }else m.Start(junctions,j.path,j.meters,a,a.RouteMeter);
             }
+            if(!behind)j.OnTime();
             if(Conditions.Restricted&&m.stamp==frame-1&&!a.Ambulance)j.ReviewRoad(this,a.TaxiEmpty);
             m.stamp=frame;
             float lag=Max(0,a.RouteMeter-m.progress);

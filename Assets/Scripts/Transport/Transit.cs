@@ -286,12 +286,12 @@ namespace Haven
             readonly List<float> driveCost=new List<float>(48);
             float scheduledLength;
             internal void ReviewRoad(Transit city,bool empty){
-                if(driveCost.Count!=path.Count||booked||driveCost.Count<2)return;
+                if(booked||driveCost.Count<2)return;
                 int before=path.Count;
-                int stop=empty&&pickup>0?pickup:path.Count-1;
+                int stop=empty&&pickup>0?pickup:driveCost.Count-1;
                 if(!city.Divert(drive,path,meters,stop,driveCost))return;
                 if(stop==pickup)pickup+=path.Count-before;
-                length=meters[^1];stopNetwork=city.junctions;
+                length=meters[driveCost.Count-1];stopNetwork=city.junctions;
             }
             readonly Passengers riders;
             readonly ParkingBook parking;
@@ -382,8 +382,23 @@ namespace Haven
                         driveCost.Add(driveCost[j-1]+(meters[j]-meters[j-1])*(1+.58f*(previous+turn)));
                         previous=turn;
                     }
+                    // Looking for a space is part of the drive. It meets the
+                    // same signals and queues as the road before it.
+                    if(destination?.Away==true){
+                        destination.SearchRoute(path[^1],path);
+                        for(int j=meters.Count;j<path.Count;j++)meters.Add(meters[j-1]+Vector3.Distance(path[j-1],path[j]));
+                    }
                 }
             }
+            // Still in traffic when the space is due. Finish the drive first,
+            // unless too little of the walk would be left to catch up.
+            internal bool Behind(in StreetActor a,float minute){
+                if(destination==null||a.Parking!=ParkingPhase.Entering||meters[^1]-drive.progress<.5f||
+                   minute-destination.Approach>.6f*destination.walkIn)return false;
+                destination.late=Max(0,minute-destination.Approach);
+                return true;
+            }
+            internal void OnTime(){if(destination!=null)destination.late=0;}
 
             // Blend adjacent headings around corners without cutting across
             // the pavement. Position, picking and footfalls stay on the path.
@@ -474,6 +489,7 @@ namespace Haven
                     }else d=meters[board];
                 }
                 bool drive=driveCost.Count>0;
+                float dropoff=fare.Arrival;
                 // Spend spare timetable time at the endpoints. A short walk
                 // with a long departure window needn't be a slow shuffle.
                 // Use a stable share per resident so departures stay staggered.
@@ -484,16 +500,20 @@ namespace Haven
                     float stop=driveCost[pickup]/total;
                     bool empty=minute<fare.Pickup;
                     float begin=empty?fare.Dispatched:fare.Pickup;
-                    float end=empty?Max(begin+.01f,fare.Pickup-.12f):Max(begin+.01f,fare.Arrival-.12f);
+                    dropoff=fare.Dropoff(length*(1-stop));
+                    float end=Max(begin+.01f,(empty?fare.Pickup:dropoff)-.12f);
                     float fraction=InverseLerp(begin,end,minute);
                     float a=empty?0:stop,b=empty?stop:1;
                     d=length*Lerp(a,b,fraction);
                     speed=minute<=begin||minute>=end?0:length*(b-a)/(60*(end-begin));
                     if(minute<fare.Dispatched)resumeMinute=fare.Dispatched;
+                    else if(minute>=dropoff)resumeMinute=fare.Arrival;
                 }else if(!booked && !c.Visit.Emergency && speed>.001f){
                     float cruise=drive?3.6f:onFoot;
                     float fraction=Clamp(speed/cruise*(drive?scheduledLength/length:1),drive?.065f:.04f,1f);
-                    float start=(1-fraction)*(c.SchoolDrive(outing)?(returning?0:1):(escort&&!returning||accompanied)?1:(.15f+.7f*(Geo.Hash((uint)phaseId)%101)/100f));
+                    // Drivers spend it before leaving, so that they never stand in
+                    // the lane until their parking manoeuvre is due.
+                    float start=(1-fraction)*(c.SchoolDrive(outing)?(returning?0:1):(escort&&!returning||accompanied||destination!=null)?1:(.15f+.7f*(Geo.Hash((uint)phaseId)%101)/100f));
                     float t=(d/length-start)/fraction;
                     if(t<0 || t>1){
                         // Use the same timetable as parking and daily routines.
@@ -512,7 +532,7 @@ namespace Haven
                 var prefix=drive?driveCost:meters;
                 float cost=drive?d*prefix[prefix.Count-1]/length:d;
                 int k=prefix.BinarySearch(cost);
-                k=Clamp(k<0?~k:k,1,path.Count-1);
+                k=Clamp(k<0?~k:k,1,prefix.Count-1);
                 float u=InverseLerp(prefix[k-1],prefix[k],cost);
                 if(drive){
                     d=Lerp(meters[k-1],meters[k],u);
@@ -520,7 +540,7 @@ namespace Haven
                 }
                 Vector3 p=Vector3.Lerp(path[k-1],path[k],u);
                 int first=phase==RidePhase.LastWalk?alight:phase==RidePhase.Transfer?rides[index-1].alight:0;
-                int last=phase==RidePhase.ToStop||phase==RidePhase.Transfer?board:path.Count-1;
+                int last=phase==RidePhase.ToStop||phase==RidePhase.Transfer?board:prefix.Count-1;
                 Vector3 dir=Heading(k,d,drive?2.3f:.38f,first,last);
                 float tap=0;
                 bool riding=phase==RidePhase.Riding;
@@ -595,7 +615,7 @@ namespace Haven
                     actor.FamilyOffset(sim.Geometry);
                 }
                 if(tap>0){actor.Activity=StreetActivity.Validate;actor.PickupProgress=tap;}
-                float curbTime=actor.TaxiEmpty?fare.Pickup:fare.Arrival;
+                float curbTime=actor.TaxiEmpty?fare.Pickup:dropoff;
                 if(actor.Taxi&&fare.Number>0&&actor.Speed<.01f&&minute>=curbTime-.12f&&minute<curbTime)
                 {
                     float wait=actor.TaxiEmpty?minute-curbTime+.12f:curbTime-minute;
@@ -612,7 +632,13 @@ namespace Haven
                 if((sharedRide||escort&&!c.CarEscort&&!returning||accompanied)&&sim.TryResident(home,Abs(c.Companion)-1,out var companion))
                     actor.Partner=companion.Id;
                 if(origin!=null && minute<origin.Clear)origin.Sample(minute,false,path[0],ref actor,out gait);
-                else if(destination!=null && minute>=destination.Enter)destination.Sample(minute,true,path[path.Count-1],ref actor,out gait);
+                else if(destination!=null && minute>=destination.Enter){
+                    destination.Sample(destination.Delayed(minute),true,path[prefix.Count-1],ref actor,out gait);
+                    if(actor.Parking==ParkingPhase.Searching){
+                        actor.RouteMeter=Lerp(length,meters[^1],InverseLerp(destination.Enter,destination.Approach,minute));
+                        speed=actor.Speed;
+                    }
+                }
                 if(actor.Parking!=ParkingPhase.None)actor.ResumeMinute=0;
                 scheduledSpeed=speed;
                 return true;
@@ -1406,7 +1432,7 @@ namespace Haven
                     !GeometryUtility.TestPlanesAABB(planes,new Bounds(lot.center,new Vector3(100,6,100))))continue;
                 for(int k=0;k<lot.stays.Count+lot.eventCars.Count;k++){
                     var stay=k<lot.stays.Count?lot.stays[k]:lot.eventCars[k-lot.stays.Count];
-                    if(!stay.Here(time*60))continue;
+                    if(!stay.Here(time*60)||stay.Expected(time*60))continue;
                     var parked=stay.Parked;
                     if((parked.Position-eye).sqrMagnitude<70*70)parked.DoorFraction=stay.DoorAt(time*60);
                     int mesh=TransitModels.CarDetail+parked.Model;

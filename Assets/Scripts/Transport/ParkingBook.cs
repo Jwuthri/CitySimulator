@@ -26,6 +26,22 @@ namespace Haven
             (minute<departure?ParkingPhase.ToCar:ParkingPhase.Leaving);
         internal bool HomeStay=>destination.id==home;
         internal float arrival,departure,driveIn,driveOut,walkIn,walkOut;
+        // Minutes the driver lost in traffic on the way to this space. The
+        // car parks late and the walk to the door makes up the difference.
+        internal float late;
+        internal bool Expected(float minute)=>late>0&&minute>=arrival&&minute<arrival+late;
+        internal float Delayed(float minute)=>late<=0||minute<Approach||minute>=Inside?minute:
+            minute<arrival+late?Max(Approach,minute-late):Lerp(arrival,Inside,InverseLerp(arrival+late,Inside,minute));
+        // The whole way from the curb to the start of the space, including
+        // the turn into the opposite lane at the entrance.
+        internal void SearchRoute(Vector3 curb,List<Vector3> path){
+            if(TurnAtEntrance(curb,out var side,out var forward))
+                for(int i=1;i<8;i++){
+                    float theta=PI*i/8;
+                    path.Add(curb+side*(Cos(theta)-1)+forward*Sin(theta));
+                }
+            foreach(var p in search.points)if((p-path[path.Count-1]).sqrMagnitude>.0001f)path.Add(p);
+        }
         internal bool Here(float minute)=>!Missed && (arrival>departure?minute>=arrival||minute<departure:
             minute>=arrival&&minute<departure);
         internal float Enter=>Approach-cruising;

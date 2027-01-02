@@ -13,6 +13,9 @@ namespace Haven
     {
         public int Number,PreviousLot;
         public float Requested,Dispatched,Pickup,Arrival;
+        // The booking holds the cab longer than a short ride takes. Drive at
+        // street speed and drop off early instead of crawling the whole way.
+        internal float Dropoff(float meters)=>Mathf.Min(Arrival,Pickup+.13f+meters/180);
     }
 
     internal struct TaxiCounts
@@ -250,6 +253,8 @@ namespace Haven
                 var outward=desk.Booking(100+i,false);var inbound=desk.Booking(100+i,true);
                 Check(outward.Number>0&&used.Add(outward.Number),"double booking");
                 Check(inbound.PreviousLot==Index(31,25)&&inbound.Requested>=outward.Arrival,"return assignment");
+                var ride=new TaxiFare{Pickup=510,Arrival=524};
+                Check(200/(ride.Dropoff(200)-ride.Pickup-.12f)>150&&ride.Dropoff(90000)==524,"occupied cab crawls or arrives late");
                 Check(outward.Requested<=outward.Dispatched&&outward.Dispatched<outward.Pickup&&outward.Pickup<outward.Arrival,"chronology");
             }
             int number=desk.Booking(100,false).Number;
