@@ -10,7 +10,8 @@ import numpy as np
 from live_trains import BRANDS, HALLS, CACHE, OUT, LIMIT, groups, rows, seconds, world
 
 
-def verify():
+def verify(missed=None):
+    omitted = dict(missed or {})
     data = gzip.decompress(OUT.read_bytes())
     offset = 0
 
@@ -84,6 +85,10 @@ def verify():
                 mask = masks[trip["service_id"]]
                 times = [(seconds(r[header.index("arrival_time")]), seconds(r[header.index("departure_time")])) for r in calls]
                 terminal_time = times[-1][0] if inbound else times[0][1]
+                if not euro and key in omitted:
+                    outward = codes[::-1] if inbound else codes
+                    assert omitted.pop(key) in zip(outward,outward[1:]), (key,codes)
+                    continue
                 if terminal_time>=86400:
                     overnight += 1
                 index = (mode,label,number,mask,inbound,terminal_time)
@@ -106,7 +111,7 @@ def verify():
                 else:
                     raise AssertionError((key,index,stop_names))
             assert not trips
-    assert not any(packed.values()) and len(totals)==8 and overnight>0
+    assert not omitted and not any(packed.values()) and len(totals)==8 and overnight>0
     print(f"Verified {records} timetable records on {paths} Paris approaches, including {overnight} after-midnight Paris calls.")
     for i,name in enumerate(["TGV","TER","Intercités","Eurostar"],5):
         print(name,totals[i,True],"arriving",totals[i,False],"departing")

@@ -19,7 +19,7 @@ namespace Haven
             internal readonly float mm;
             internal Reading(long end,float mm){this.end=end;this.mm=mm;}
         }
-        readonly ParisFeed feed=new("Rain gauge");
+        internal readonly ParisFeed feed=new("Rain gauge");
         readonly int city;
         internal readonly string station;
         internal readonly int minutes;

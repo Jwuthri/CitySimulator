@@ -1,18 +1,14 @@
 """Street-facing places. Read selected columns from intersecting Overture row groups only."""
-import json,requests,math,sys,re
+import math,sys,re
+import overture_catalog
 from concurrent.futures import ThreadPoolExecutor
 from regions import cache,out,regions
 from street_almanac import encode,packed
 from city_profiles import project
 from street_sources import inside
-def get(url):
-    r=requests.get(url,timeout=30);r.raise_for_status();return r.json()
 def catalog():
-    host='https://stac.overturemaps.org/'
-    edition=max(x['href'].split('/')[-2] for x in get(host+'catalog.json')['links'] if x['rel']=='child' and re.fullmatch(r'[0-9.-]+',x['href'].split('/')[-2]))
-    collection=get(host+edition+'/places/place/collection.json')
-    with ThreadPoolExecutor(4) as pool:
-        return list(pool.map(get,[l['href'] for l in collection['links'] if l['rel']=='item']))
+    return overture_catalog.partitions('places', overture_catalog.latest())
+
 def place_rows(i,items):
     import pyarrow.parquet as pq
     import pyarrow.fs as fs

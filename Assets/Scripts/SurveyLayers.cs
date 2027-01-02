@@ -194,8 +194,13 @@ namespace Haven
             lastColumnFocus=focus;lastColumnRange=distance;columnsDirty=false;
             if(layer==Layer.Employment){
                 foreach(var pair in insights)AddColumn(pair.Key,pair.Value.Score(layer),pair.Value.count);
-            }else for(int j=0;j<sim.BuildingCount;j++){
+            }else if(educationView!=0)for(int j=0;j<sim.BuildingCount;j++){
                 int id=sim.BuildingId(j);var t=tiles[id];
+                if(educationView==2){
+                    if(t.kind!=Kind.Homes||t.people==0||(SearchPosition(id)-focus).sqrMagnitude>Mathf.Pow(Max(330,distance*2.5f),2))continue;
+                    var p=sim.HomeLessons(id);
+                    AddColumn(id,p.Percent,p.children);continue;
+                }
                 if(t.kind!=Kind.School||t.build!=0)continue;
                 int capacity=Catalog.Posts(t);
                 AddColumn(id,Clamp(100*t.jobs/Max(1,capacity),0,100),capacity);
@@ -273,7 +278,9 @@ namespace Haven
             Card(R(x,y-47,width,43),10);
             bool on=!plainLayer[(int)layer];
             if(Button(R(x+6,y-41,108,31),on?mode:"Lots only",on)){
-                plainLayer[(int)layer]=on;RebuildObservations();return;
+                plainLayer[(int)layer]=on;
+                if(layer==Layer.Education)educationView=on?0:1;
+                RebuildObservations();return;
             }
             if(layer==Layer.Traffic&&traffic.Conditions.Count>0){
                 var conditions=traffic.Conditions;
@@ -286,19 +293,23 @@ namespace Haven
                 return;
             }
             trafficAlert=0;
-            string text=!on?"Show "+mode.ToLowerInvariant()+" with the lot colors":
+            string text=layer==Layer.Education&&educationView==0?"Ground · school reach":!on?"Show "+mode.ToLowerInvariant()+" with the lot colors":
                 FieldLayer?$"{fieldCount:N0} samples   ·   Smoothed within 55 m":
                 layer==Layer.Traffic?!traffic.LocalTraffic?(fastDays?"Turn off Fast days for measured traffic":"Zoom closer for measured traffic"):
                 $"{observations.Count} arrows   ·   White fast / amber slow / red stop":
                 distance>ColumnRange?"Zoom closer for individual columns":
-                layer==Layer.Education?"School staff   ·   0–100% = 0–36 m":"Jobs or working adults   ·   0–100% = 0–36 m";
+                layer==Layer.Education?educationView==1?"Filled / rated posts · 0–100% ↑":"Lessons / child age 6–17 · 0–100% ↑":"Jobs or working adults   ·   0–100% = 0–36 m";
             Txt(R(x+126,y-42,width-132,33),text,13,Pearl,true);
+        }
+        string LessonTip(int id){
+            var p=sim.HomeLessons(id);
+            return p.children==0?"No school-age children":$"{p.units/(double)Career.Unit:0.##} lessons / {p.children} · {p.waiting} waiting · {p.outside} out";
         }
         bool ObservationTip(){
             if(!LayerArt||(uint)markedObservation>=observations.Count||OverHud(Input.mousePosition))return false;
             var o=observations[markedObservation];
             string source=layer==Layer.Traffic?"Observed vehicle   ·   % of cruise speed":
-                layer==Layer.Education?$"{tiles[o.id].jobs} / {o.capacity} school posts filled":
+                layer==Layer.Education?educationView==2?LessonTip(o.id):$"{tiles[o.id].jobs} / {o.capacity} school posts filled":
                 insights[o.id].Note(layer,tiles[o.id]);
             float x=Clamp(mouseUI.x+20,10,W-302),y=Clamp(mouseUI.y+17,75,H-262);
             Fill(R(x,y,288,66),Solid(0x0d2232,249),9);

@@ -4,6 +4,7 @@ using static UnityEngine.Mathf;
 namespace Haven {
     [System.Serializable] public struct FacilityTrial {
         public Kind kind;
+        public SchoolTrial study;
         public int source,target,forecast,opened,openingHelp,help,other,gone,waiting,additional,days;
         public int[] queue,served;
         public int attendance,instruction,wait,late;
@@ -12,9 +13,9 @@ namespace Haven {
         public FacilityTrial schoolTrial,clinicTrial;
     }
     public sealed partial class CitySim {
-        internal void TrackQueue(int source,int target,Tile candidate,int group,int minute){
+        internal void TrackQueue(int source,int target,Tile candidate,int group,int minute,int price=0,int donor=-1){
             bool school=candidate.kind==Kind.School;
-            if(source<0||Tiles[source].kind!=candidate.kind||!school&&candidate.kind!=Kind.Clinic)return;
+            if((uint)source>=Tiles.Length||(uint)target>=Tiles.Length||Tiles[source].kind!=candidate.kind||!school&&candidate.kind!=Kind.Clinic)return;
             var ids=new HashSet<int>();
             for(int i=0;i<living;i++){
                 var c=residents[i];
@@ -29,7 +30,10 @@ namespace Haven {
             var trial=new FacilityTrial{source=source,target=target,kind=candidate.kind,waiting=ids.Count,
                 forecast=Min(reach.reachable,Max(0,seats-(target==source?reach.overlap:0))),queue=new int[ids.Count]};
             ids.CopyTo(trial.queue);
-            if(school)State.schoolTrial=trial;else State.clinicTrial=trial;
+            if(school){
+                trial.study=FollowSchool(source,donor,price,candidate);
+                State.schoolTrial=trial;
+            }else State.clinicTrial=trial;
         }
         void MeasureTrial(ref FacilityTrial t){
             if(t.queue==null||t.kind==Kind.Empty||t.days>=30||(uint)t.target>=Tiles.Length)return;
@@ -60,7 +64,31 @@ namespace Haven {
     }
     public sealed partial class Mayor {
         bool resultsOpen;
-        int planSource=-1;
+        int planSource=-1,schoolPeriod,schoolDetail;
+        void SchoolResults(float x,float y,FacilityTrial t){
+            var s=t.study;
+            if((schoolPeriod==2&&t.days<30)||(schoolPeriod==3&&t.days<90)||(schoolPeriod==4&&t.days<360)||!s.open)schoolPeriod=0;
+            Txt(R(x,y,163,29),s.open?$"School · day {t.days}":"School · building",16,White,true);
+            for(int i=0;i<5;i++){
+                int d=i==2?30:i==3?90:360;
+                if(i>0&&(!s.open||i>1&&t.days<d))continue;
+                if(Button(R(x+168+i*89,y,84,28),i==0?"Latest":i==1?"Opening":"+"+d,schoolPeriod==i))schoolPeriod=i;
+            }
+            var r=schoolPeriod switch{1=>s.opening,2=>s.month,3=>s.quarter,4=>s.year,_=>s.live};
+            void Text(int i,string text,Color tint)=>Txt(R(x,y+38+i*28,611,26),text,Fit(text,611,15),tint,true);
+            if(schoolDetail==0){
+                Text(0,$"Original queue · {r.admitted} here · {r.otherOffer} elsewhere · {r.stillWaiting} waiting · {r.leftQueue} aged out · {r.missingQueue} missing",Gold);
+                Text(1,$"All {s.initial} tracked · {r.here} here · {r.elsewhere} elsewhere · {r.waiting} waiting · {r.aged} aged out · {r.gone} missing",Mint);
+                Text(2,$"{r.moved} moved home · {r.switched} switched school · {r.absent} in care · {r.newcomers} new to target",Pearl);
+            }else{
+                Text(0,$"Since decision · {r.lessons/(double)Career.Unit:N1} lessons · {r.travel:N0} outbound pupil min",Gold);
+                Text(1,$"City lessons/day {s.initialCity} → {r.city} · {r.cityLessons:N0} total"+(s.donor<0?"":$" · Donor {s.initialDonor} → {r.donor} · {r.displaced} lost seats"),Mint);
+                Text(2,$"Sites · {Money(s.price)} once · {Dollars(r.cost30/30)} upkeep to date · {Money(r.bill)}/mo now",Pearl);
+            }
+            if(Button(R(x,y+133,182,33),"Original pupils",schoolDetail==0))schoolDetail=0;
+            if(Button(R(x+189,y+133,216,33),"Lessons and cost",schoolDetail==1))schoolDetail=1;
+            if((uint)t.target<tiles.Length&&tiles[t.target].kind==Kind.School&&Button(R(x+412,y+133,202,33),"Inspect school"))InspectLot(t.target);
+        }
         void TrialSheet(float x,float y){
             void Result(FacilityTrial r,string title){
                 Txt(R(x,y,612,29),title,18,White,true);y+=32;
@@ -77,7 +105,9 @@ namespace Haven {
                 }
                 y+=155;
             }
-            Result(wallet.schoolTrial,"Education");Result(wallet.clinicTrial,"Health care");
+            if(wallet.schoolTrial.study.recorded){SchoolResults(x,y,wallet.schoolTrial);y+=187;}
+            else Result(wallet.schoolTrial,"Education");
+            Result(wallet.clinicTrial,"Health care");
         }
     }
 }

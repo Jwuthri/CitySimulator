@@ -21,6 +21,17 @@ namespace Haven
             public float[] xy;
             internal Vector3 Center=>new(x,0,z);
             internal Vector3 Point(int i)=>new(xy[i*2],0,xy[i*2+1]);
+            internal bool Contains(Vector3 point){
+                bool inside=false;
+                var a=Point(xy.Length/2-1);
+                for(int i=0;i<xy.Length/2;i++){
+                    var b=Point(i);
+                    if((a.z>point.z)!=(b.z>point.z)&&point.x<(b.x-a.x)*(point.z-a.z)/(b.z-a.z)+a.x)
+                        inside=!inside;
+                    a=b;
+                }
+                return inside;
+            }
             internal string Title=>(code-75100)+"  ·  "+name;
         }
         [Serializable] internal sealed class Sheet
@@ -103,5 +114,48 @@ namespace Haven
     internal sealed partial class ParisMobility
     {
         internal bool crimeOpen;
+        ParisCrime crime;
+        bool crimeLoaded;
+        internal ParisCrime Crime{
+            get{
+                if(!crimeLoaded){
+                    crimeLoaded=true;
+                    try{crime=new ParisCrime();}
+                    catch(Exception ex){Debug.LogWarning("Paris crime map · "+ex.Message);}
+                }
+                return crime;
+            }
+        }
+
+        // Use only simulated calls in the last completed hour. The beat is a
+        // district patrol, so no coordinates are assigned to individual reports.
+        int patrolDay=-1,patrolHour,patrolRevision,patrolRoad;
+        internal int PatrolDistrict {get;private set;}=-1;
+        readonly int[] volume=new int[20],latestAlert=new int[20];
+        internal int Patrol(int hour){
+            int day=city.State.Day;
+            if(patrolDay==day&&patrolHour==hour&&patrolRevision==city.Revision)return patrolRoad;
+            patrolDay=day;patrolHour=hour;patrolRevision=city.Revision;
+            patrolRoad=PatrolDistrict=-1;
+            if(Crime==null)return -1;
+            crime.Schedule(day);
+            Array.Clear(volume,0,volume.Length);
+            foreach(var a in crime.alerts){
+                if(a.minute>=hour*60)break;
+                if(a.minute<(hour-1)*60)continue;
+                volume[a.district]++;latestAlert[a.district]=a.minute;
+            }
+            while(true){
+                int best=-1;
+                for(int i=0;i<volume.Length;i++)
+                    if(volume[i]>0&&(best<0||volume[i]>volume[best]||
+                        volume[i]==volume[best]&&latestAlert[i]>latestAlert[best]))best=i;
+                if(best<0)return -1;
+                var district=crime.data.districts[best];
+                patrolRoad=city.BeatRoad(district);
+                if(patrolRoad>=0){PatrolDistrict=best;return patrolRoad;}
+                volume[best]=0;
+            }
+        }
     }
 }

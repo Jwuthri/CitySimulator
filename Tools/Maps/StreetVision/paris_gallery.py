@@ -4,6 +4,7 @@ import hashlib
 import sqlite3
 import json
 import math
+import os
 import re
 from pathlib import Path
 
@@ -145,10 +146,20 @@ def generate(folder, boundaries=BOUNDARIES):
                                                        ("before" not in images or (prior and prior.get("ready")))),
                          "check":check or {}, "beforeCheck":prior or {}})
     coverage = read(folder/"coverage.json", {})
+    stage=(folder/"coverage.json").resolve().parent
+    prior={}
+    if (stage/"growth/growth-manifest.json").is_file():
+        survey=os.environ.get("PARIS_SURVEY_ROOT")
+        baseline=Path(survey)/"baseline" if survey else stage.parent/"release"
+        previous=read(baseline/"coverage.json",{}).get("arrondissements",{})
+        districts=coverage.get("arrondissements",{})
+        if previous and previous.keys()==districts.keys() and all(
+                previous[n]["edges"]==districts[n]["edges"] for n in previous):
+            prior={n:v["compiled"] for n,v in previous.items()}
     retail=bool(poses and poses[0].get("retail"))
     growth=(folder/"growth-manifest.json").exists()
     more="../compare.html" if retail or growth else "shops/compare.html" if (folder/"shops/after/checks.json").exists() else None
-    payload = {"retail":retail,"growth":growth,"newViews":(folder/"growth/compare.html").exists(),
+    payload = {"retail":retail,"growth":growth,"prior":prior,"newViews":(folder/"growth/compare.html").exists(),
                "more":more,"finder":(folder/"finder.html").is_file(),"frames":frames,"districts":map_data(boundaries),
                "stats":coverage.get("arrondissements",{}),"totals":coverage.get("totals",{})}
     template = Path(__file__).with_suffix(".html").read_text()

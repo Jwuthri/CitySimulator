@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tidehaven · External data health</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:1450px;background:#f5f6f6;color:#152731;font:15px/1.5 system-ui,sans-serif;padding:4vw}
+h1{font-size:clamp(28px,4vw,48px);line-height:1.12;letter-spacing:-.04em;margin:12px 0}
+header{border-top:4px solid #176156;padding-top:20px}a{color:#116659;margin-left:15px}nav{float:right}
+small,.muted{color:#546870;font-size:13px}#summary,form{display:flex;flex-wrap:wrap;gap:10px}
+#summary{margin:28px 0 14px}#summary span{background:white;border-radius:8px;padding:10px 15px;flex-grow:1;font-size:13px}
+#summary b{display:block;font-size:24px}form{align-items:center;padding:12px 0 20px}
+input,select{font:inherit;background:white;border:1px solid #bbcac9;color:inherit;padding:9px;border-radius:7px}
+input{flex:auto;min-width:145px}section{background:white;overflow:auto;border-radius:9px;border:1px solid #d6e0df}
+table{font-size:14px;border-collapse:collapse;width:100%;text-align:left;min-width:900px}
+th{background:#15343b;color:white;font-size:13px;font-weight:500}td,th{padding:13px 14px;vertical-align:top}
+td{border-top:1px solid #e3e8e8}td:nth-child(-n+3){white-space:nowrap}td:last-child{width:34%}
+td small{display:block;margin-top:4px;overflow-wrap:anywhere;max-width:430px}
+tr:hover{background:#f8fbfa}summary{cursor:pointer;color:#155f58}details{margin-top:6px}
+strong{display:inline-block;background:#ecf0f3;color:#4f626f;padding:3px 9px;border-radius:5px;font-size:13px}
+.success{color:#086252;background:#d9f2ea}.scheduled{color:#135c91;background:#e2f1ff}
+.stale,.archived,.partial{color:#8b4d00;background:#ffefcc}.http_failure,.network_failure,.invalid{background:#ffe0d9;color:#a23323}
+</style>
+<header><nav><a href="health.csv">CSV</a><a href="health.json">JSON</a></nav><b>TIDEHAVEN &nbsp; / &nbsp; LIVE CITIES</b>
+<h1>External data health</h1><div id="window" class="muted"></div></header>
+<div id="summary"></div>
+<p>Age is measured at check time. A dash means no usable timestamp. Scheduled coverage includes reference weeks. Empty results can reflect quiet periods or operating hours.</p>
+<form onsubmit="return false">
+<select id="city" aria-label="City"><option value="">All cities</option></select>
+<select id="status" aria-label="Status"><option value="">All statuses</option><option value="review">Needs review</option></select>
+<input type="search" id="search" aria-label="Search checks" placeholder="Find a feed, provider or issue"><output id="matches"></output>
+</form>
+<section><table><thead><tr><th>City</th><th>Feed</th><th>Result</th><th>Age / coverage</th><th>Findings and next step</th></tr></thead><tbody></tbody></table></section>
+<p class="muted">Public endpoints and installed timetable headers only. The check excludes authenticated feeds and does not read player caches. Provider responses can change after this snapshot.</p>
+<script type="application/json" id="report">REPORT_JSON</script>
+<script>
+const byId=id=>document.getElementById(id), report=JSON.parse(byId('report').textContent);
+const city=byId('city'),statusFilter=byId('status'),search=byId('search'),body=document.querySelector('tbody');
+const label=s=>s.replaceAll('_',' '), date=s=>s.replace('T',' ').replace('+00:00','');
+function add(parent,tag,text='',type=''){
+  const node=document.createElement(tag); node.textContent=text; node.className=type; parent.append(node); return node;
+}
+byId('window').textContent=date(report.started_utc)+' – '+date(report.finished_utc)+' UTC   ·   '+report.request_count+' requests';
+for(const name of new Set(report.results.map(r=>r.city))) city.add(new Option(name,name));
+for(const [key,count] of Object.entries(report.summary)){
+  const box=add(byId('summary'),'span');add(box,'b',count);add(box,'strong',label(key),key);
+  statusFilter.add(new Option(label(key),key));
+}
+function age(n){
+  if(n==null)return '—';
+  return n<60?Math.floor(n)+' s':n<3600?Math.floor(n/60)+' min':n<86400?Math.floor(n/3600)+' h '+Math.floor(n%3600/60)+' min':Math.floor(n/86400)+' d';
+}
+function render(){
+  body.replaceChildren();
+  for(const r of report.results){
+    if(city.value&&r.city!==city.value)continue;
+    if(statusFilter.value==='review'?['success','scheduled','unsupported'].includes(r.status):statusFilter.value&&r.status!==statusFilter.value)continue;
+    if(!label(JSON.stringify(r)).toLowerCase().includes(label(search.value.trim()).toLowerCase()))continue;
+    const line=add(body,'tr');add(line,'td',r.city);
+    const feed=add(line,'td',label(r.feed));add(feed,'small',r.kind+(r.records==null?'':' · '+r.records.toLocaleString('en')+' records'));
+    add(add(line,'td'),'strong',label(r.status),r.status);
+    const when=add(line,'td',r.kind==='bundle'&&r.coverage_end?'Through '+r.coverage_end:age(r.age_s));
+    if(r.clock)add(when,'small',r.clock);
+    if(r.source_utc)add(when,'small',date(r.source_utc)+' UTC');
+    const info=add(line,'td',r.detail||r.next_step);
+    if(r.detail&&r.status!=='success')add(info,'small',r.next_step);
+    const more=add(info,'details');add(more,'summary','Checked '+date(r.checked_utc).slice(11)+' UTC');
+    if(r.limit_s)add(more,'small','Age limit '+age(r.limit_s));
+    if(r.diagnostic)add(more,'small',r.diagnostic);
+    for(const q of r.requests)add(more,'small',(q.http||q.error||'—')+' · '+q.url);
+  }
+  byId('matches').textContent=body.children.length+' of '+report.results.length;
+}
+for(const field of [city,statusFilter,search])field.addEventListener('input',render);
+render();
+</script>
+</html>

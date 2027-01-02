@@ -255,6 +255,10 @@ namespace Haven
             Txt(R(x,y+186,318,28),advice.cause,13,White,true);
             Txt(R(x,y+244,315,24),"WHAT YOU CAN DO",12,Muted,true);
             Txt(R(x,y+274,318,28),advice.fix,13,Mint,true);
+            if((item.issue==BuildingIssue.Jobs||item.issue==BuildingIssue.Staff)&&sim.State.WorkHistory!=null&&
+               HudLink(R(x,y+301,315,32),"Compare neighborhood jobs  ›",Mint)){
+                OpenWorkHistory(item.lot,item.issue==BuildingIssue.Jobs);return;
+            }
             bool response=CityBarVisible&&item.issue>=BuildingIssue.Waste;
             if(response&&PrimaryButton(R(x+157,y+338,158,39),"Compare fixes")){
                 CompareResponse(item.lot,(Kind)((int)Kind.Waste+(item.issue-BuildingIssue.Waste)));return;
@@ -292,7 +296,10 @@ namespace Haven
             switch(scoreIndex){
                 case 0:
                     Factor(0,"School access",s.EducationCoverage+"%");
-                    Factor(1,"Pupils enrolled",s.SchoolAge==0?"No pupils":$"{s.Students:N0} / {s.SchoolAge:N0}");break;
+                    Factor(1,"Pupils enrolled",s.SchoolAge==0?"No pupils":$"{s.Students:N0} / {s.SchoolAge:N0}");
+                    var p=sim.CityLessons();
+                    Factor(2,"Lessons / present",p.present==0?"—":$"{p.delivered:N0} / {p.present:N0}");
+                    Factor(3,"No school in reach",p.outside.ToString("N0"));break;
                 case 1:
                     Factor(0,"Households",sim.Market.Households.ToString("N0"));
                     Factor(1,"Paying over 30% for housing",sim.Market.Burdened.ToString("N0"));break;

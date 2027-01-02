@@ -217,7 +217,7 @@ namespace Haven
                 view.Regrade(edit.ids);
             }
             int source=tiles[id].kind==plan.kind&&plan.quality>tiles[id].quality?id:pinnedFacility;
-            if(source>=0)sim.TrackQueue(source,id,plan,ServiceGroup(plan,box),(int)(localTime*60));
+            if(source>=0)sim.TrackQueue(source,id,plan,ServiceGroup(plan,box),(int)(localTime*60),amount);
             box.Place(tiles,id,plan);
             if(Zoned(plan.kind)&&plan.level==0&&edit.before.TrueForAll(t=>t.kind==Kind.Empty))TrackBlock(edit);
             if(plan.kind==Kind.Park)RetireLesson(ParkLesson);

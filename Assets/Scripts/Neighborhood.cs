@@ -550,10 +550,25 @@ namespace Haven
             Txt(R(x+67,y+31,240,23),c.Age+"   ·   "+c.Occupation+"   ·   "+c.Income+" income",12,Muted);
             y+=65;
             Row(ClockText((int)(localTime*60))+"   Local time",ActivityAt(c),Mint);
-            if(c.Age>=6&&c.Age<18)
-                Row("School · "+c.Career.SchoolDays+" days","+"+c.Career.EntryCredit+" entry shifts",Mint);
-            else Row("Current need",c.Need);
-            Rule();
+            if(c.Age>=6&&(c.Age<18||c.Career.SchoolDays>0||c.Work>=0)){
+                var a=c.Career;
+                bool legacy=a.RatedDays<a.SchoolDays;
+                string entry=a.Field==Kind.Empty?$"+{a.EntryCredit} at entry":$"+{a.SchoolCredit} in practice";
+                string progress=$"{a.SchoolDays} days · {a.InstructionUnits/(double)Career.Unit:0.##} lessons{(legacy?"*":"")} · {entry}";
+                Txt(R(x,y,306,22),progress,Fit(progress,306,13),Mint,true);
+                bool business=c.Work>=0&&Catalog.Business(c.Employer);
+                string next=a.Field==Kind.Empty?(a.EntryCredit>=10?"Entry credit capped":$"{30*(a.EntryCredit+1)-a.FullLessons} full lessons to next entry shift"):
+                    (a.Level==1||a.Level==2?$"{c.Merit}/{(a.Level==1?360:1080)} merit · ":"")+sim.PromotionNote(c);
+                if(business)next+="  ›";
+                var link=R(x,y+21,306,23);
+                Txt(link,next,Fit(next,306,13),business?Gold:Pearl);
+                if(R(x,y,306,44).Contains(mouseUI))tip=(legacy?"* Earlier instruction unavailable. Prior days retained. ":"")+
+                    "30 lessons per entry shift. Four per merit point. Pay bands apply to workers, housing burden to households.";
+                if(business&&Action(link,"Review company pay and profit")){
+                    ShowBusiness(c.Work);if(firmLot==c.Work)StartReview();return;
+                }
+                y+=46;
+            }else{Row("Current need",c.Need);Rule();}
             Bar("Happiness",c.Happiness);Bar("Health",c.Health);Bar("Leisure",c.Leisure);
             Rule();
             if(c.RegionalJob>0&&sim.Region is ParisRegion g&&g.bookings[c.RegionalJob-1].count>0){
@@ -603,6 +618,7 @@ namespace Haven
             y+=46;
             if(traceReturn>=0&&c.Id==traceCitizen&&wallet.rows!=null){
                 if(Button(R(x,y,148,35),"Back to street")){
+                    if(traceReturn==schoolFocus&&streetPupil==c.Id){BackToFamily();return;}
                     int at=System.Array.FindIndex(wallet.rows,r=>System.Array.IndexOf(r.lots,traceReturn)>=0);
                     if(at<0){traceReturn=-1;Notify("Address changed");return;}
                     OpenProjects();blockPage=at;blockTitle=System.Array.IndexOf(wallet.rows[at].lots,traceReturn);

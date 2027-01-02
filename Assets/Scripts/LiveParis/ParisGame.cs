@@ -22,6 +22,7 @@ namespace Haven
         }
         void ResumeParis(LiveParisSession s){
             if(s.map||s.tracking)LiveHome();
+            s.health.open=false;
             s.resumeGame=s.pan=s.conditions=s.riverPreview=false;
             s.playing=true;s.tab=s.page=0;
             s.incident=s.flight=null;s.road=null;
@@ -52,7 +53,9 @@ namespace Haven
             float x=W-764,y=CityBarVisible?16:88;
             var box=R(x,y,742,44);Card(box,12);
             Fill(R(x+14,y+18,8,8),Mint,4);
-            Txt(R(x+30,y,117,44),"Paris   "+s.data.local.ToString("HH:mm"),15,White,true);
+            if(HudTab(R(x+26,y+5,113,34),"Paris   "+s.data.local.ToString("HH:mm")+"   ›",false,"Open data health")){
+                s.health.Toggle();s.browse=true;
+            }
             if(Button(R(x+143,y+5,82,34),"Métro",panel==Panel.Metro))Open(Panel.Metro);
             void LayerKey(int left,int w,Layer mode,string label){
                 if(Button(R(x+left,y+5,w,34),label,layer==mode))ParisGameLayer(mode);
@@ -97,7 +100,7 @@ namespace Haven
                 note=ParisNetworkLayer?"Regional demand only. Cable flows are estimates.":"Game coverage and loads are simulated.";
             }else{
                 title="Paris   /   Road counters";
-                value=$"{s.data.measured:N0} last week   ·   {s.data.available-s.data.measured:N0} archived";
+                value=s.data.CounterLabel;
                 note="Street arrows and congestion are simulated.";
             }
             Txt(R(left,top+7,327,22),title,15,White,true);

@@ -13,7 +13,7 @@ namespace Haven
         static string FlightText(ParisFlight p)=>p.feet.ToString("N0")+" ft   ·   "+RoundToInt(p.knots)+" kt   ·   "+RoundToInt(p.bearing)+"°";
         static string RoadTime(LiveParisSession s,ParisArc a){
             var data=s.data;
-            var start=a.fromLastWeek?ParisGeo.Local(data.end.AddHours(-1)).DateTime:data.monday.AddHours(ParisGeo.Hour(data.local));
+            var start=a.fromLastWeek||a.fromComparable?ParisGeo.Local(data.end.AddHours(-1)).DateTime:data.monday.AddHours(ParisGeo.Hour(data.local));
             return start.ToString("ddd d MMM yyyy  HH:mm",CultureInfo.InvariantCulture);
         }
         void LiveParisHud(){
@@ -65,12 +65,14 @@ namespace Haven
             if(Button(R(W-238,27,201,36),s.playable?"Back to game":"Return to my city")){
                 if(s.playable)s.resumeGame=true;else s.exit=true;
             }
-            if(!s.collapsed)LiveBoard(s,right);
+            if(s.history.Replay)s.health.open=false;
+            if(s.health.open)DataHealthBoard(s);
+            else if(!s.collapsed)LiveBoard(s,right);
             else{
                 var r=R(W-189,90,171,40);BlockInput(r);
                 if(PrimaryButton(r,"Show activity"))s.collapsed=false;
             }
-            LiveDetail(s);
+            if(!s.health.open)LiveDetail(s);
             var bar=R(16,H-57,W-32,43);BlockInput(bar);Fill(bar,LiveSurface,8);
             if(s.history.Replay){ReplayBar(s);return;}
             float x=33;
@@ -82,15 +84,16 @@ namespace Haven
             if(s.Paris){Health("Paris",data.city,205);Health("Bison Futé",data.national,242);}
             else{Health("Weather",s.weather.feed,205);if(s.velib!=null)Health("CityBikes",s.velib.feed,220);}
             Health("ADS-B",data.air,215);
-            Txt(R(x,H-50,505,28),!s.Paris?s.Transit?s.place.operatorName+"   ·   "+
+            Txt(R(x,H-50,Min(505,W-x-344),28),!s.Paris?s.Transit?s.place.operatorName+"   ·   "+
                 (s.transit.network.archive?"Archive":"Schedule")+"   ·   "+s.transit.network.serviceDate.ToString("d MMM yyyy"):
                 s.place.id==9?"MLIT Traffic API   ·   Estimates   ·   No MLIT endorsement":s.Bikes?"CityBikes   ·   "+s.place.bikes+"   ·   Estimated trips":"Estimated cars and pedestrians   ·   OpenStreetMap":s.Layers?"Open data   ·   "+(s.layers.active?.host??"Public catalogues"):s.Bikes?BikeCredit(s.velib):s.Boats?(s.riverPreview?"Seine   ·   Afternoon preview   ·   Estimated positions":s.seine.CanUseBoard?"Seine   ·   Batobus departure board + schedules":"Seine   ·   Operator schedules   ·   Estimated positions"):
-                s.Transit?TransitCredit(s.transit.network):data.measured>0?
-                $"{data.measured:N0} sections from last week   ·   {data.available-data.measured:N0} from archive":
+                s.Transit?TransitCredit(s.transit.network):data.measured+data.comparable>0?data.CounterLabel:
                 "Traffic archive   ·   Week of "+data.monday.ToString("dd MMM yyyy",CultureInfo.InvariantCulture)+
-                (data.counts.issue!=null?"   ·   "+data.counts.issue:data.counts.Busy?"   ·   Loading last week":""),
+                (data.counts.issue!=null?"   ·   "+data.counts.issue:data.counts.Busy?"   ·   Loading counters":""),
                 13,LiveMuted);
-            if(Button(R(W-208,H-51,175,31),"Sources & accuracy",s.tab==3)){
+            if(Button(R(W-338,H-51,126,31),"Data health",s.health.open))s.health.Toggle();
+            if(Button(R(W-208,H-51,175,31),"Sources & accuracy",!s.health.open&&s.tab==3)){
+                s.health.open=false;
                 s.transit?.Clear();s.seine?.Clear();s.velib?.Clear();s.layers?.Clear();s.tab=3;s.collapsed=false;s.page=0;
             }
         }
@@ -187,14 +190,15 @@ namespace Haven
                     Txt(R(x,y,344,21),title,15,Mint,true);y+=21;
                     Txt(R(x,y,342,h),detail,13,White);y+=h+2;
                 }
-                Row("Traffic   /   Paris Data · ODbL","Same Paris hour last week, archive fills gaps.\nVehicles and speeds are simulated.");
-                if(s.transit!=null)Row("Transit   /   Île-de-France Mobilités","GTFS estimates   ·   Licence Mobilité\n"+TransitDates(s.transit.localNetwork)+"   ·   No live delays.");
+                Row("Traffic   /   Paris Data · ODbL","Same hour 1–4 weeks ago, then archive.\nVehicles and speeds are simulated.");
+                if(s.transit!=null)Row("Transit   /   Île-de-France Mobilités","GTFS estimates   ·   Licence Mobilité\n"+TransitDates(s.transit.localNetwork)+"   ·   Scheduled estimates.");
                 if(s.transit?.mainline!=null)Row("SNCF   /   Eurostar   /   Train Nomade",
                     TransitDates(s.transit.mainline)+"   ·   Scheduled\n65 km approaches   ·   OSM   ·   ODbL / LO 2.0");
                 if(s.seine!=null)Row("Seine   /   Batobus and sightseeing boats","Timetables and Batobus countdowns when fresh.\nEstimated routes and positions. No GPS tracks.");
-                if(s.velib!=null)Row("Vélib’ Métropole   /   Paris Data · ODbL","Station changes every minute. Estimated trips.",20);
+                if(s.velib!=null)Row("Vélib’ Métropole   /   Paris Data · ODbL","Trips inferred from recent station reports.",20);
                 Row("Paris road events   /   ODbL","Updates every 5 minutes. Reports cover works,\nclosures and restrictions. Pins may coincide.");
-                string edition=data.bulletin==default?"Waiting for bulletin":"Bulletin "+ParisGeo.Local(data.bulletin).ToString("HH:mm");
+                string edition=data.bulletin==default?"Waiting for bulletin":
+                    (Math.Abs(data.now-data.bulletin.ToUnixTimeSeconds())>1800?"Expired ":"Bulletin ")+ParisGeo.Local(data.bulletin).ToString("HH:mm");
                 Row("Bison Futé   /   Licence Ouverte 2.0","National roads within 60 km, checked every 3 min.\n"+edition+"   ·   No dispatch data.");
                 Row("Aircraft   /   adsb.lol · ODbL","65 NM radius. Estimated motion up to 30 s.\nGeneric models. Up to 480 requests a day.");
                 Row("© OpenStreetMap contributors · ODbL","OpenFreeMap   /   © OpenMapTiles",20);
@@ -234,7 +238,7 @@ namespace Haven
                 Color32 tint;bool active;
                 if(s.tab==0){
                     var a=s.listed[j];
-                    text=a.name;note=a.Heading+"  ·  "+a.current.count.ToString("N0")+" veh/h   ·   "+(a.fromLastWeek?"Last week":"Archive");
+                    text=a.name;note=a.Heading+"  ·  "+a.current.count.ToString("N0")+" veh/h   ·   "+(a.fromLastWeek?"Last week":a.fromComparable?data.comparableWeeks+" weeks ago":"Archive");
                     value=ParisFlow.Levels[a.Level];tint=Solid(ParisFlow.Paint[a.Level]);active=s.road==a;
                 }else if(s.tab==1){
                     var r=data.reports[j];

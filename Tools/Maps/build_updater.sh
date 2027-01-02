@@ -7,7 +7,7 @@ mkdir -p "$work"
 tracks="$PWD/Build/inputs/ParisRail/tracks.geojson"
 if [[ ! -s "$tracks" ]]; then
     mkdir -p "$(dirname "$tracks")"
-    curl -fsSL --max-time 120 https://api.trainnomade.fr/donnees/v1/traces-ferroviaires.geojson -o "$tracks.part"
+    curl -fsSL --user-agent "Tidehaven local map viewer/1.0" --max-time 120 https://api.trainnomade.fr/donnees/v1/traces-ferroviaires.geojson -o "$tracks.part"
     mv "$tracks.part" "$tracks"
 fi
 signature="$(shasum Tools/Maps/taxi_zones.json Tools/Maps/*.py Tools/Maps/*.txt Tools/Maps/build_updater.sh Tools/Maps/paris_corridors.json Tools/Maps/toei_stations.json "$tracks" | shasum)"

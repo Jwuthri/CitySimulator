@@ -180,7 +180,10 @@ namespace Haven
                 if(sim.LoadingPoint(front,out _)<0)
                     return ("No loading route","Restore a two-way truck connection",Layer.Traffic);
             }
-            if(r.Bankrupt)return ("Premises to let",r.Lease!=0?"A branch opens on day "+r.ClosedUntil:t.declineCause==Viability.NoTenant?"No new tenant for this size, staff and custom":"A new firm can open on day "+r.ClosedUntil,Layer.Employment);
+            if(r.Bankrupt)return ("Premises to let",t.declineCause==Viability.NoTenant?r.ViewingNote:
+                (r.Lease!=0?"Branch viewing on day ":"Next viewing on day ")+r.ClosedUntil,Layer.Productivity);
+            if(Catalog.Business(r.Kind)&&r.Troubled)
+                return (r.TradingState+"   ·   "+Money(r.Capital)+" cash","Review sales, costs and pay",Layer.Productivity);
             if(r.Kind==Kind.Shops&&r.ClosingMinute<=r.OpeningMinute)
                 return ("Shop closed today",r.Crew.Hired>0?"All staff are absent":"Hire staff to open the shop",Layer.Employment);
             if(r.TurnedAway>0)return ($"{r.TurnedAway} pupils without seats","Check teacher cover or add places",Layer.Education);
@@ -261,7 +264,16 @@ namespace Haven
                     Txt(R(x,y+90,302,25),doorEvent+"   ·   Now ↓",13,Gold,true);
                 }else{
                     string era=t.constructionEra switch{1=>"Founding",2=>"Expansion",3=>"Modern",_=>"Day "+wallet.Day};
-                    Row(0,era+"  ·  Level "+t.level,t.rules.Planned?$"{t.rules.minFloors}–{t.rules.maxFloors} floors":"Standard zoning");
+                    string plan=t.rules.Planned?$"{t.rules.minFloors}–{t.rules.maxFloors} floors":"Standard zoning";
+                    if(wallet.WorkHistory==null)Row(0,era+"  ·  Level "+t.level,plan);
+                    else{
+                        var row=R(x,y+90,302,25);
+                        Txt(row,era+"  ·  Level "+t.level+"  ›",13,Mint,true);
+                        Txt(row,plan,13,White,true,2);
+                        if(Action(row,"Compare neighborhood jobs and wages")){
+                            OpenWorkHistory(lot,home&&!Catalog.Mixed(t));return;
+                        }
+                    }
                 }
                 if(home&&Catalog.Mixed(t)){
                     if(LotTab(R(x,y+115,302,25),$"Shop staff   {report.Crew.Hired} / {report.Crew.Positions}   ·   Find staff ›")){
@@ -340,7 +352,13 @@ namespace Haven
             Txt(R(x+7,y+199,269,26),reason.title,14,ink,true);
             Txt(R(x+7,y+223,278,25),reason.hint,12,Pearl);
             Txt(R(x+282,y+208,16,28),"›",20,Mint,true);
-            if(Action(note,"Show "+Layers[(int)reason.map])){CardLayer(reason.map);return;}
+            if(reason.map==Layer.Productivity&&Catalog.Business(report.Kind)){
+                if(Action(note,"Review this address")){
+                    ShowBusiness(lot);
+                    if(!report.Bankrupt&&firmLot==lot)StartReview();
+                    return;
+                }
+            }else if(Action(note,"Show "+Layers[(int)reason.map])){CardLayer(reason.map);return;}
             if(addressTab==3){
                 int at=Watched(lot);
                 bool active=at>=0&&SameSite(streetReadings[at]);

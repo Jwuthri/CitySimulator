@@ -2,7 +2,7 @@
 import json
 from collections import Counter
 
-from live_layers import CACHE, HOSTS, OUT, PICKS, compile_index
+from live_layers import HOSTS, OUT, PICKS, compile_index, samples_for
 
 
 def check():
@@ -11,7 +11,7 @@ def check():
     source = compile_index()
     assert len(indexed) == len(layers) == len(source), "Missing or duplicate catalogue entries"
     assert {d["host"] for d in layers} == set(HOSTS)
-    samples = {h: json.loads((CACHE / (h + ".checks")).read_text()) for h in HOSTS}
+    samples = {h: samples_for(h) for h in HOSTS}
     counts = Counter()
     for expected in source:
         host, key = expected["host"], expected["id"]

@@ -29,11 +29,8 @@ namespace Haven
         void CrimeOverview()=>LiveLook(new Vector3(6800,0,3800),14000,0,60);
         void CrimeToggle(ParisMobility p){
             if(p.crimeOpen){p.crimeOpen=false;return;}
-            try{crime??=new ParisCrime();}
-            catch(Exception ex){
-                Debug.LogWarning("Paris crime map · "+ex.Message);
-                Notify("Paris crime data unavailable");return;
-            }
+            crime=p.Crime;
+            if(crime==null){Notify("Paris crime data unavailable");return;}
             p.open=false;p.crimeOpen=true;crimeAlerts=false;
             CrimeOverview();
         }
@@ -121,7 +118,12 @@ namespace Haven
                 }
             }
             if(shown==0)Txt(R(x,y+96,327,35),"No simulated reports yet",14,Muted,false,1);
-            Txt(R(x,y+297,327,21),"Gold numbers show districts in this feed.",12,Gold);
+            int hour=FloorToInt(localTime);
+            var plan=sim.mobility;
+            string beat=hour>=8&&hour<20&&plan.Patrol(hour)>=0?
+                $"Sim patrol priority  ·  district {plan.PatrolDistrict+1}  ·  needs staff":
+                "Gold numbers show districts in this feed.";
+            Txt(R(x,y+297,327,21),beat,12,Gold);
         }
     }
 }

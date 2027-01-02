@@ -16,6 +16,17 @@ namespace Haven
             var single=new ParisVelib.Stock{classic=5,electric=2,free=3,flags=7};
             var removed=new ParisVelib.Stock{classic=4,electric=2,free=4,flags=7};
             check(ParisVelib.Comparable(single,removed),"Vélib withdrawal");
+            var mixed=new ParisVelib.Snapshot(3){time=1000};
+            var fresh=single;fresh.reported=990;
+            var delayed=removed;delayed.reported=800;
+            mixed.Set(0,fresh);mixed.Set(1,delayed);mixed.Set(2,single);
+            mixed.Expire(1000);
+            check(mixed.reported==990&&mixed.count==1&&mixed.bikes==7&&mixed.free==3&&
+                mixed.Fresh(0,1000)&&!mixed.rows[1].Accepts&&!mixed.rows[2].Open,"Vélib per-station expiry and missing time");
+            delayed.reported=fresh.reported;
+            check(!ParisVelib.Comparable(fresh,delayed),"Vélib unchanged station timestamp");
+            mixed.Expire(1186);
+            check(mixed.count==0&&mixed.bikes==0&&mixed.free==0&&!mixed.Fresh(0,1186),"Vélib expiry before next file");
             removed.free=3;
             check(!ParisVelib.Comparable(single,removed),"Vélib dock closure");
             removed.free=4;removed.flags=1;
@@ -49,13 +60,18 @@ namespace Haven
                 if(k==0)yield return LiveShot("velib-route");
             }
             float limit=Time.realtimeSinceStartup+25;
-            while(!b.Ready&&Time.realtimeSinceStartup<limit)yield return null;
+            while(!b.Ready&&!b.Delayed&&Time.realtimeSinceStartup<limit)yield return null;
             if(b.live!=null){
                 check(!b.Accept(b.live,b.now),"Vélib duplicate report");
-                check(b.live.count>1100&&b.live.bikes>0,"Vélib public station counts");
+                check(b.live.count+b.live.expired>1100,"Vélib public station coverage");
                 hudTestClick=new Vector2(W-LiveWidth+162,210);
                 yield return null;yield return null;
                 check(b.showDocks&&!b.replay,"Vélib station mode");
+                if(b.Delayed&&!b.UsingBackup){
+                    check(b.Counts==null&&b.visible.Count==0,"Vélib hides expired reports");
+                    yield return LiveShot("velib-delayed");
+                    yield break;
+                }
                 hudTestClick=new Vector2(W-LiveWidth+110,305);
                 yield return null;yield return null;
                 check(b.station>=0,"Vélib dock selection");

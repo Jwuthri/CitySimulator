@@ -210,7 +210,7 @@ namespace Haven
             if(!ParisNetworkLayer&&Utility(layer)&&bottleneck[(int)layer]>=0)NetworkCard(W-338,y,bottleneck[(int)layer],false);
             if(Care(layer))OutcomeCard(W-338,y,bottleneck[(int)layer]);
             Fill(R(x+17,y+459,w-34,1),Line);
-            Txt(R(x+18,y+467,w-36,23),ParisNetworkLayer?"Hover over a line to inspect the flow.":layer==Layer.Mobility&&wageMap?"Share moving up a wage band over 3 months.":LayerHelp[(int)layer],13,White,true);
+            Txt(R(x+18,y+467,w-36,23),ParisNetworkLayer?"Hover over a line to inspect the flow.":TradeMap?"Hover over a business for its local reading.":layer==Layer.Mobility&&wageMap?"Share moving up a wage band over 3 months.":LayerHelp[(int)layer],13,White,true);
             bool above=goalTilt>=75;
             if(Button(R(x+16,y+500,155,38),above?"Angled view":"View from above",above)){
                 if(!above)savedLayerTilt=goalTilt;
@@ -261,7 +261,7 @@ namespace Haven
             ObservationLegend(x,y,width);
             Card(R(x,y,width,82),14);
             Icon(LayerIcons[(int)layer],x+25,y+22,18,Mint);
-            Txt(R(x+42,y+6,135,30),layer==Layer.Value?holdNoise?"Noise":valueModes[valueMode]:Layers[(int)layer],15,White,true);
+            Txt(R(x+42,y+6,135,30),layer==Layer.Value?holdNoise?"Noise":valueModes[valueMode]:InsightName,15,White,true);
             string summary=layer==Layer.Traffic?$"{slowRoads*100f/Max(1,trafficRoads.Count):0.#}% congested  ·  {accidents} accidents":
                 layerSummary??"Hover over a lot to see its use";
             if(layer==Layer.Value)summary=holdNoise?"Hold · estimated points at homes":ValueSummary();
@@ -315,10 +315,18 @@ namespace Haven
             if(layer>=Layer.Employment){
                 if(!insights.TryGetValue(hover,out var metric))return;
                 value=metric.Value(layer);source=metric.Note(layer,t);
+                if(TradeMap){
+                    var firm=sim.Report(hover);
+                    int demand=sim.TradeDemand(hover);
+                    value=firm.TradingState;
+                    source=firm.Kind+"   ·   "+(demand<0?"Disconnected":demand+"% local demand");
+                }
             }else if(layer==Layer.Power||layer==Layer.Water){
                 Kind utility=layer==Layer.Power?Kind.Power:Kind.Water;
                 sim.CapacityAt(hover,utility,out int used,out int supplied);
                 source=t.group==0?"No road connection":$"Network   ·   {used:N0} / {supplied:N0} used";
+            }else if(layer==Layer.Education&&educationView==2&&t.kind==Kind.Homes){
+                source=LessonTip(hover);
             }else if(layer==Layer.Health||layer==Layer.Education||layer==Layer.Parks){
                 int facility=sim.Provider(hover,layer==Layer.Health?Kind.Clinic:layer==Layer.Education?Kind.School:Kind.Park);
                 source=facility<0?"No linked facility":"Nearby facility   ·   "+Location(facility);
@@ -345,7 +353,7 @@ namespace Haven
             }
             var swatch=surface[hover];swatch.a=255;
             Fill(R(x+13,y+13,12,12),swatch,4);
-            Txt(R(x+34,y,104,38),layer==Layer.Value&&holdNoise?"Noise":Layers[(int)layer],13,Muted,true);
+            Txt(R(x+34,y,104,38),layer==Layer.Value&&holdNoise?"Noise":InsightName,13,Muted,true);
             Txt(R(x+131,y,124,38),value,14,White,true,2);
             Txt(R(x+14,y+32,245,25),source,13,Mint,true);
         }

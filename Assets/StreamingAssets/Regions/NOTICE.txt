@@ -436,3 +436,12 @@ ParisStreetSources.tsv lists every photo-derived façade by key with its
 contributor, capture date, licence and source link. Street images were
 rectified and analysed for geometry and colours. No photos are embedded.
 https://panoramax.fr/
+
+Scheduled bus services and route shapes in World9.bin and World10.bin
+Tokyo Metropolitan Bureau of Transportation (Toei Bus) via ODPT
+https://api-public.odpt.org/api/v4/files/Toei/data/ToeiBus-GTFS.zip
+Àrea Metropolitana de Barcelona, AMB Mobilitat
+https://www.ambmobilitat.cat/OpenData/google_transit.zip
+Transports Metropolitans de Barcelona via Mobility Database, GTFS 2359
+https://mobilitydatabase.org/feeds/gtfs/mdb-2359
+The game converts and clips these timetables and estimates vehicle locations.

@@ -128,5 +128,10 @@ def assess(folder,roots):
 def data(folder):
     roots=[Path(p) for p in read(B/'combined.json')['sources']]
     result=assess(folder,roots)
+    audit=roots[0]/'evening/letters-combined-audit.json'
+    if audit.exists():
+        hd=read(audit)
+        if hd['verified'] and hd['raw_crops']==result['collection']['hd_ready']:
+            result['shop_images']=hd
     (folder/'expansion.json').write_text(json.dumps(result,indent=2))
     return result,usage(roots)

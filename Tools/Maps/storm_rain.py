@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 import gzip
 import json
 import re
+import argparse
+from xml.etree import ElementTree
 
 import requests
 from regions import cache, out
@@ -27,8 +29,44 @@ def event(city, source, start, minutes, stations):
     return dict(city=city, source=source, start=int(start.timestamp()), minutes=minutes, gauges=stations)
 
 
-def paris():
-    path = fetch('recent.gz', 'https://meteofrance.s3.sbg.io.cloud.ovh.net/data/synchro_ftp/BASE/MIN/MN_75_latest-2025-2026.csv.gz')
+METEO = 'https://meteofrance.s3.sbg.io.cloud.ovh.net/'
+PREFIX = 'data/synchro_ftp/BASE/MIN/MN_75_'
+
+
+def rain_archive(listing, year):
+    # Each January the rolling file changes name. Older periods migrate
+    # to the previous or decadal resource. Use only department 75.
+    files = []
+    for item in ElementTree.fromstring(listing).findall('{*}Contents/{*}Key'):
+        match = re.fullmatch(re.escape(PREFIX)+r'(?:(latest|previous)-)?(\d{4})-(\d{4})\.csv\.gz', item.text or '')
+        if match and int(match[2]) <= year <= int(match[3]):
+            files.append(item.text)
+    if len(files) != 1:
+        raise ValueError(f'Expected one department 75 rain archive for {year}, found {len(files)}')
+    return METEO+files[0]
+
+
+def paris(refresh=False):
+    path = root / 'recent.gz'
+    if path.is_file() and not refresh:
+        return paris_event(path)
+    listing = requests.get(METEO, params={'prefix': PREFIX}, timeout=30)
+    listing.raise_for_status()
+    url = rain_archive(listing.content, 2026)
+    response = requests.get(url, timeout=120)
+    response.raise_for_status()
+    tmp = path.with_suffix('.part')
+    try:
+        tmp.write_bytes(response.content)
+        storm = paris_event(tmp)
+        print('Validated Paris archive', url)
+        tmp.replace(path)
+        return storm
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def paris_event(path):
     start = datetime(2026, 5, 10, 13, tzinfo=timezone.utc)
     stamps = {(start + timedelta(minutes=6*i)).strftime('%Y%m%d%H%M'): i-1 for i in range(1, 31)}
     stations = {}
@@ -40,7 +78,8 @@ def paris():
             q = stations.setdefault(row['NUM_POSTE'], dict(name=row['NOM_USUEL'], lat=float(row['LAT']),
                                                             lon=float(row['LON']), mm=[None]*30))
             q['mm'][k] = float(row['RR'])
-    assert len(stations) == 4
+    if len(stations) != 4 or any(v is None for q in stations.values() for v in q['mm']):
+        raise ValueError('Incomplete Paris rain archive')
     return event(5, 'Météo-France · 4 gauges', start, 6, list(stations.values()))
 
 
@@ -78,6 +117,18 @@ def barcelona():
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--refresh-paris', action='store_true', help='Revalidate the original storm against the latest archive and replace only Paris')
+    args = parser.parse_args()
+    if args.refresh_paris:
+        file = out / 'StormRain.json'
+        data = json.loads(file.read_bytes())
+        index, = [k for k,q in enumerate(data['storms']) if q['city']==5]
+        data['storms'][index] = paris(refresh=True)
+        tmp = file.with_suffix('.part')
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2)+'\n')
+        tmp.replace(file)
+        raise SystemExit()
     storms = [paris(), hourly(6,'72494','SFO','2025-11-17',7), hourly(7,'72503','LaGuardia','2025-07-14',22),
               hourly(8,'03772','Heathrow','2025-07-06',11), tokyo(), barcelona(),
               hourly(12,'06240','Schiphol','2025-10-23',0)]

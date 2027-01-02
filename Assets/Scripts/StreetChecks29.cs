@@ -127,7 +127,7 @@ namespace Haven {
     }
 
     public sealed partial class Mayor {
-        internal void Observe29(bool homes,StreamWriter log){
+        internal void Observe29(bool homes,StreamWriter log,Action<CitySim,int> monthly=null){
             Bay.Generated=new GeneratedMap(new Landscape{version=1,seed=182,layout=3});
             using var town=new CitySim(Bay.Generated.tiles,Grid.N,CityState.Founded());
             sim=town;earth=EarthField.For(tiles);works=new WorkPlan();heldServices.Clear();
@@ -139,6 +139,7 @@ namespace Haven {
             int zone=town.NeighborhoodOf(At26(12,21));
             for(int day=1;day<=3630;day++){
                 town.Step();
+                if(day%30==0)monthly?.Invoke(town,zone);
                 if(day%360!=30)continue;
                 Verify26(town.Neighborhood(zone,out var p)&&p.day==day,"Missing close "+day);
                 log.WriteLine($"{(homes?"homes":"mixed")},{zone},{p.day},{p.people},{p.homes},{p.households},{p.buildings},{p.floors},{p.firms},{p.closed},{p.staff},{p.posts},{p.rent},{p.income},{wallet.Money},{basis.Unexplained(wallet)}");

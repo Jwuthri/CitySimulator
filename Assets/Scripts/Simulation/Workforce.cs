@@ -11,7 +11,12 @@ namespace Haven
         public Kind Field;
         public int Practice, Strain, Days, Missed, Medical;
         public int SchoolDays, SchoolCredit;
-        public int EntryCredit=>math.clamp(SchoolDays/30,0,10);
+        // Store only the deficit so pre-ledger attendance retains its earned value.
+        public int RatedDays, LostLessonUnits;
+        internal const int Unit=65536;
+        internal int InstructionUnits=>math.max(0,SchoolDays*Unit-LostLessonUnits);
+        internal int FullLessons=>InstructionUnits/Unit;
+        public int EntryCredit=>math.clamp(FullLessons/30,0,10);
 
         public int PayChange, Schedule, Lessons, SearchDay, CompanyRaise;
 
@@ -44,10 +49,22 @@ namespace Haven
             Practice=prior;
         }
 
-        internal void Complete(Citizen worker)
+        internal void SettleDay(Citizen worker,Unity.Collections.NativeHashMap<int,Operations> reports)
+        {
+            int credit=0;
+            if(worker.School>=0&&worker.Age<18&&reports.TryGetValue(worker.School,out var r)&&
+                r.Kind==Kind.School&&!r.Cleared)credit=SchoolDay.Share(r);
+            Complete(worker,credit);
+        }
+
+        internal void Complete(Citizen worker,int credit=Unit)
         {
             if(worker.Age>=6&&worker.Age<18&&worker.School>=0&&worker.ClinicLot<0)
-                SchoolDays=math.min(4320,SchoolDays+1);
+            {
+                if(SchoolDays<4320){
+                    SchoolDays++;RatedDays++;LostLessonUnits+=Unit-credit;
+                }
+            }
             else if(Level==0&&worker.Age>=18)Level=(byte)worker.IncomeTier;
             bool hired=worker.HasJob;
             Days=((Days<<1)|(hired?1:0))&0x1fffffff;

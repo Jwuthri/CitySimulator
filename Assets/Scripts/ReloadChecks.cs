@@ -45,10 +45,18 @@ namespace Haven
             if(JsonUtility.ToJson(ReadSnapshot(new StringReader(json)))!=expected||
                 JsonUtility.ToJson(JsonUtility.FromJson<Snapshot>(json))!=expected)
                 throw new InvalidDataException("Batched save differs from legacy JSON");
+            // Both older versions predate measured lessons. Compare every other field.
+            var current=state.Citizens[0].Career;
+            state.Citizens[0].Career.RatedDays=state.Citizens[0].Career.LostLessonUnits=0;
+            var old=JsonUtility.ToJson(file);
             using var legacy=new MemoryStream();
             LargeCitySave.WriteLegacy(legacy,file);
             legacy.Position=0;
-            if(JsonUtility.ToJson(LargeCitySave.Read(legacy))!=expected)throw new InvalidDataException("Legacy compact save changed");
+            if(JsonUtility.ToJson(LargeCitySave.Read(legacy))!=old)throw new InvalidDataException("Legacy compact save changed");
+            using var chunks=new MemoryStream();
+            LargeCitySave.WritePartsVersion(chunks,file,false);chunks.Position=0;
+            if(JsonUtility.ToJson(LargeCitySave.Read(chunks))!=old)throw new InvalidDataException("THB2 changed");
+            state.Citizens[0].Career=current;
             using var packed=new MemoryStream();
             LargeCitySave.Write(packed,file);
             packed.Position=0;

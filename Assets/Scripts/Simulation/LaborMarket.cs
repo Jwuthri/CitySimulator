@@ -101,6 +101,7 @@ namespace Haven
     [BurstCompile(CompileSynchronously=true)]
     internal struct RetainJob:IJobParallelFor
     {
+        [ReadOnly] public NativeHashMap<int,Operations> Reports;
         internal const byte Late=1,Applicant=2,Clinician=4,Pupil=8,Fees=16,Browser=32;
         [ReadOnly] public NativeArray<Citizen> Old;
         [ReadOnly] public NativeArray<Tile> Map;
@@ -149,7 +150,7 @@ namespace Haven
         bool Settle(ref Citizen c,int home,int group){
             int days=Day-c.BirthDay;
             if(c.ClinicAddress>0 || Advance && (days==65*360 || c.PlansResignation(Day)))return false;
-            if(Advance)c.Career.Complete(c);
+            if(Advance)c.Career.SettleDay(c,Reports);
             c.Age=math.max(0,days)/360;
             if(c.Age>=81)return false;
             if(c.Age>=65)c.ParisTrip=0;
@@ -707,7 +708,7 @@ namespace Haven
             hiring.Opening=true;
             var open=MidnightProbe.Lap(hiring.Schedule(after),"openings");
             var retained=new RetainJob{
-                Old=residents,Plans=plans,Map=map,Sites=sites,Buildings=buildings,HiringLimits=queue,Raises=employers,
+                Reports=reports,Old=residents,Plans=plans,Map=map,Sites=sites,Buildings=buildings,HiringLimits=queue,Raises=employers,
                 Offers=regionalOffers,Workplaces=workplaces,Crews=crews,Duties=duties,OldCount=living,Day=hiring.Day,
                 Stable=hiring.Stable,Advance=hiring.Advance,Keep=hiring.Keep
             }.Schedule(buildingCount,16,open);

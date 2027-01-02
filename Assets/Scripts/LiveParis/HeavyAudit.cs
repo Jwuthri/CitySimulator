@@ -175,7 +175,7 @@ namespace Haven
             if(timetable!=null){
                 int routes=0,segments=0,passages=0,breaks=0;
                 double coveredMetres=0,gapMetres=0,totalRoad=0,drift=0;
-                int samples=0,remote=0;float worst=0;
+                int samples=0,remote=0,excursions=0;float worst=0;
                 using var trace=new StreamWriter(Path.Combine(folder,"coach-fit.csv"));
                 trace.WriteLine("line,from,to,road,furthest,average");
                 foreach(var p in timetable.busPaths){
@@ -183,7 +183,8 @@ namespace Haven
                     if(p.bearing!=null){
                         gapMetres+=Max(0,p.length[0]-p.surveyStart)+Max(0,p.surveyEnd-p.length[^1]);
                         float distance=0,off=0,largest=0;int count=0;
-                        for(int j=1;j<p.points.Length;j++)distance+=Distance(p.points[j-1],p.points[j]);
+                        for(int j=1;j<p.points.Length;j++)
+                            if(!p.Outside((p.length[j-1]+p.length[j])*.5f))distance+=Distance(p.points[j-1],p.points[j]);
                         for(float m=p.surveyStart;m<=p.surveyEnd;m+=45){
                             int j=Array.BinarySearch(p.sourceLength,m);
                             j=Clamp(j>=0?j:~j,1,p.sourceLength.Length-1);
@@ -204,6 +205,15 @@ namespace Haven
                         if(!InCity(a)&&!InCity(b))continue;
                         if(!entered){routes++;entered=true;}
                         if(!p.Outside(p.length[j-1])&&p.Outside((p.length[j-1]+p.length[j])*.5f)){
+                            // Only allow a recorded exit at the survey boundary.
+                            // Check the original shape throughout the interval.
+                            bool external=p.excursions!=null&&p.excursions.Contains((p.length[j-1],p.length[j]))
+                                &&Open(coach,new Pose(a,p.bearing[j-1]))&&Open(coach,new Pose(b,p.bearing[j]))
+                                &&Crossing(a,p.bearing[j-1],p.Point(p.length[j-1]+.05f),false)
+                                &&Crossing(b,p.bearing[j],p.Point(p.length[j]-.05f),true);
+                            for(float m=p.length[j-1]+1;external&&m<p.length[j];m+=2)
+                                if(InCity(p.Point(m)))external=false;
+                            if(external){excursions++;continue;}
                             errors++;breaks++;
                         }
                         coveredMetres+=p.length[j]-p.length[j-1];
@@ -217,10 +227,10 @@ namespace Haven
                         }
                     }
                 }
-                Debug.Log($"Coach fit city={region.world} driven={totalRoad:F0} samples={samples} deviation={drift/Max(samples,1):F1} worst={worst:F0} remote={remote}");
+                Debug.Log($"Coach fit city={region.world} driven={totalRoad:F0} samples={samples} deviation={drift/Max(samples,1):F1} worst={worst:F0} remote={remote} excursions={excursions}");
                 Debug.Log($"Heavy timetable city={region.world} routes={routes} samples={segments} covered={passages} driven={coveredMetres:F0} breaks={breaks} missing={gapMetres:F0} hits={errors} ms={timer.ElapsedMilliseconds}");
             }
-            if(timetable==null||misses>0||region.world is 5 or 6 or 7 or 8 or 11&&matchedPaths==0)errors++;
+            if(timetable==null||misses>0||region.world is >=5 and <=11&&matchedPaths==0)errors++;
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-busFitQA")>=0)return errors==0;
             foreach(var body in new[]{truck,coach}){
                 string kind=body.bus?"coach":"truck";

@@ -12,6 +12,7 @@ namespace Haven
     internal sealed class ParisAgenda
     {
         readonly Dictionary<string,(long stamp,CityPulse.Sheet sheet)> files=new();
+        internal CityPulse.Sheet Source(string name)=>files.TryGetValue(name,out var file)?file.sheet:null;
         internal readonly List<Row> rows=new();
         internal int revision;
         double next;

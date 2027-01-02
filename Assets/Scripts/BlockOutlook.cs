@@ -5,7 +5,7 @@ using static UnityEngine.Mathf;
 namespace Haven {
     public sealed partial class CitySim { internal int MonthlyRoadCost=>counts[7]; }
     [System.Serializable] public struct SchoolEstimate {
-        public int site,seats,payroll,balance,price,lost;
+        public int site,seats,payroll,balance,price,lost,lessons,admissions;
         public string action;
     }
     public sealed partial class Mayor {
@@ -28,7 +28,7 @@ namespace Haven {
             var school=tiles[id];var report=sim.Report(id);var stage=EstimateStage(0);
             schoolQueue=sim.QueueReach(id,school,id,school.group,720).reachable;
             for(int i=0;i<4;i++){
-                var t=school;int price=0,lost=0,delta=0,payroll=report.Payroll;
+                var t=school;int price=0,lost=0,delta=0,payroll=report.Payroll,extra=0;
                 if(i==3){
                     if(t.quality>=3||!CanEdit(id))continue;
                     t.quality++;price=UpgradeCost(t);
@@ -42,11 +42,14 @@ namespace Haven {
                         delta+=Catalog.Upkeep(donor);
                         lost=Max(0,sim.Report(worker.Work).Enrollment-donor.jobs*Catalog.PupilsPerTeacher);
                     }
-                    t.jobs++;payroll+=sim.Offer(id,worker).Salary;
+                    var offer=sim.Offer(id,worker);
+                    t.jobs++;payroll+=offer.Salary;
+                    extra=new SchoolDay(school,report).LessonChange(report.Crew,offer.Productivity);
                 }
                 delta+=Catalog.Upkeep(t)-Catalog.Upkeep(school);
                 schoolOptions[i]=new SchoolEstimate{site=id+1,seats=t.jobs*Catalog.PupilsPerTeacher,
                     action=i==0?"Current":i==1?"Hire":i==2?"Transfer":"Expand",price=price,lost=lost,
+                    lessons=extra,admissions=Min(schoolQueue,(t.jobs-school.jobs)*Catalog.PupilsPerTeacher),
                     payroll=payroll,balance=sim.Stats.Net-stage.monthly-delta};
             }
             schoolQuote=schoolOptions[0];
@@ -63,9 +66,9 @@ namespace Haven {
                     string action=i==1?"Hire":i==2?"Transfer":"Expand";
                     if(q.site==0){Txt(R(x,top,300,35),action+" unavailable",14,SecondaryInk);continue;}
                     if(PlannerButton(R(x,top,300,28),$"{q.action}  ·  {q.seats} seats  ·  {Money(q.price)} once",schoolQuote.action==q.action))schoolQuote=q;
-                    Txt(R(x,top+28,300,22),$"City net {Signed(q.balance)}/mo   ·   {q.lost} displaced",13,SecondaryInk);
+                    Txt(R(x,top+28,300,22),$"Net {Signed(q.balance)}/mo · {q.lost} at risk",13,SecondaryInk);
                 }
-                Txt(R(x,y+268,300,23),$"School payroll  {Money(schoolQuote.payroll)}/mo",14,TypeInk,true);
+                Txt(R(x,y+268,300,23),$"Up to +{schoolQuote.admissions} enrolled · +{schoolQuote.lessons} lessons before intake",12,TypeInk,true);
                 var cut=tiles[id];cut.serviceCut=90;
                 cut.jobs=Min(cut.jobs,Catalog.JobCapacity(cut));
                 int lost=Max(0,sim.Report(id).Enrollment-cut.jobs*Catalog.PupilsPerTeacher);

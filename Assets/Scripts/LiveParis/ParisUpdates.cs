@@ -56,6 +56,7 @@ namespace Haven
         }
         internal string Folder(string job)=>entries.TryGetValue(job,out var row)&&!string.IsNullOrEmpty(row.folder)?
             Path.Combine(cache,row.folder):seed;
+        internal Entry Edition(string job)=>entries.TryGetValue(job,out var entry)?entry:null;
         internal string Info(int i){
             string job=Groups[i];
             if(problem!=null)return problem;
@@ -87,6 +88,13 @@ namespace Haven
                     string name=File.ReadAllText(pointer).Trim();
                     if(name.StartsWith($"city{id}-",StringComparison.Ordinal)&&name==Path.GetFileName(name)){
                         string folder=Path.Combine(localRoot,name);
+                        if(id is 9 or 10 or 11){
+                            var meta=Path.Combine(folder,"edition.json");
+                            if(!File.Exists(meta))return seed;
+                            string feeds=File.ReadAllText(meta);
+                            if(id==9&&!feeds.Contains("toeibus")||id==10&&(!feeds.Contains("amb")||!feeds.Contains("tmb2359")||!feeds.Contains("tmb_current"))||
+                               id==11&&!feeds.Contains("express"))return seed;
+                        }
                         if(File.Exists(Path.Combine(folder,$"World{id}.bin"))&&File.Exists(Path.Combine(folder,$"Bikes{id}.bin"))&&
                             File.Exists(Path.Combine(folder,$"Places{id}.json")))return folder;
                     }
@@ -236,7 +244,7 @@ namespace Haven
                     }
                     if(job=="boats")return ()=>s.seine?.ReadCalendar(folder);
                     if(job=="layers"){
-                        var layers=new ParisLayers(folder);
+                        var layers=new ParisLayers(folder,updates.seed);
                         return ()=>{s.layers?.Dispose();s.layers=layers;};
                     }
                     if(job=="bikes"){

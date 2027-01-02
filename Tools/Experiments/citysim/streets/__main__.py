@@ -1,4 +1,4 @@
-"""python -m citysim.streets build | calibrate | accuracy | forecast | compare"""
+"""python -m citysim.streets build | calibrate | accuracy | forecast | reconstruct | movements | operations | compare"""
 
 import argparse
 from pathlib import Path
@@ -16,7 +16,9 @@ def main():
     build = commands.add_parser("build")
     build.add_argument("--source", type=Path)
     build.add_argument("--workers", type=int, default=12, choices=range(1, 33))
-    fit = commands.add_parser("calibrate", help="Tune against independent traffic and bus observations")
+    fit = commands.add_parser(
+        "calibrate", help="Tune against independent traffic and bus observations"
+    )
     fit.add_argument("--offline", action="store_true")
     fit.add_argument("--workers", type=int, choices=range(1, 7), default=2)
     fit.add_argument("--bus-observations", type=Path)
@@ -26,12 +28,41 @@ def main():
     run.add_argument("--cycle", type=int, default=80)
     run.add_argument("--output", type=Path)
     run.add_argument("--profile", type=Path, help="Apply an explicit calibration profile")
-    audit = commands.add_parser("accuracy", help="Replay Paris road counts and export the dashboard")
+    audit = commands.add_parser(
+        "accuracy", help="Replay Paris road counts and export the dashboard"
+    )
     audit.add_argument("--workers", type=int, choices=range(1, 7), default=2)
     audit.add_argument("--output", type=Path, default=HOME / "accuracy")
-    forecast = commands.add_parser("forecast", help="Fit network demand and replay later Paris mornings")
+    forecast = commands.add_parser(
+        "forecast", help="Fit network demand and replay later Paris mornings"
+    )
     forecast.add_argument("--offline", action="store_true")
+    commands.add_parser("reconstruct", help="Generate new Paris routes and fit morning demand")
+    movement = commands.add_parser(
+        "movements", help="Fit independent trips and turn choices without local history"
+    )
+    movement.add_argument("--offline", action="store_true")
+    operations = commands.add_parser(
+        "operations",
+        help="Model junctions, restrictions, deliveries and closures on withheld streets",
+    )
+    operations.add_argument("--offline", action="store_true")
     args = parser.parse_args()
+    if args.command == "operations":
+        from .calibration.operations import run as replay_operations
+
+        replay_operations(args.offline)
+        return
+    if args.command == "movements":
+        from .calibration.movements import run as movements
+
+        movements(args.offline)
+        return
+    if args.command == "reconstruct":
+        from .calibration.reconstruct import run as reconstruct
+
+        reconstruct()
+        return
     if args.command == "forecast":
         from .calibration.network_fit import run as forecast_traffic
 

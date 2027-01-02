@@ -220,6 +220,12 @@
           <option value="previous">Previous replay</option>
         </select></label
       >
+      <label id="routing" hidden
+        >Route pool &nbsp;<select id="pool">
+          <option value="views">Expanded routes</option>
+          <option value="fixed">Original routes</option>
+        </select></label
+      >
       <label
         >Evaluation &nbsp;<select id="period">
           <option value="original">Nov 24 and Dec 1</option>
@@ -250,6 +256,7 @@
         <h2>Counter explorer</h2>
         <button id="download">Export filtered readings ↓</button>
       </div>
+      <p id="tail"></p>
       <div id="controls" class="row">
         <input
           type="search"
@@ -264,6 +271,8 @@
           <option value="outer">Suburbs</option>
           <option value="silent">Zero in baseline · Paris</option>
           <option value="remain">Zero in replay · Paris</option>
+          <option value="double">Over 2× off · Paris</option>
+          <option value="large">Error ≥ 500/h · Paris</option>
           <option value="worse">Larger errors · Paris</option>
         </select>
         <select id="sort" aria-label="Sort by">
@@ -305,6 +314,7 @@
       <button id="close">Close</button>
     </div>
     <p id="match"></p>
+    <p id="demand"></p>
     <a id="way" target="_blank" rel="noopener">Inspect OpenStreetMap way ↗</a>
     <div class="scroll"><table id="history"></table></div>
   </dialog>
@@ -320,13 +330,28 @@
       period = $("period");
     if (!report.views) modes.style.display = "none";
     else modes.hidden = false;
+    const spatialPools = [
+      ["movements", "Turns + trip data"],
+      ["operations", "Street operations"],
+    ];
+    for (const [value, label] of spatialPools) {
+      if (!report[value]) continue;
+      $("pool").add(new Option(label, value), 0);
+      $("pool").value = value;
+    }
     function show() {
+      for (const option of $("pool").options) {
+        if (!spatialPools.some(([value]) => value === option.value)) continue;
+        option.disabled = mode.value !== "spatial";
+        if (option.disabled && option.selected) $("pool").value = "views";
+      }
       period.disabled = mode.value === "previous";
+      $("routing").hidden = !report.fixed || period.disabled;
       if (period.disabled) period.value = "original";
       const d = report.views
           ? period.disabled
             ? report.previous
-            : report.views[mode.value + "-" + period.value]
+            : report[$("pool").value][mode.value + "-" + period.value]
           : report,
         num = (x) => Math.round(x).toLocaleString("en-US"),
         pct = (x) => (x == null ? "—" : (x * 100).toFixed(1) + "%"),
@@ -374,7 +399,14 @@
             (d.mode === "history"
               ? "Earlier readings on these Paris streets inform demand."
               : "No counts from the reserved streets were used to fit demand.") +
-            " Baseline is the previous simulation. Suburban observations stay fixed." +
+            (d.operation
+              ? " Baseline uses Turns + trip data. This replay adds junction capacity estimates, access rules, deliveries and roadworks."
+              : d.movement
+                ? " Baseline uses expanded routes. This experiment adds turn costs, new trip data and a bus-lane assumption."
+                : d.reconstructed
+                  ? " Baseline uses the original route pool and fitting method."
+                  : " Baseline is the previous simulation.") +
+            " Suburban observations stay fixed." +
             (d.omitted ? " " + d.omitted + " unmatched readings omitted." : "")
           : ". The same reserved sites were reviewed previously. This is a retrospective comparison.");
       function card(label, b, a, fmt) {
@@ -391,10 +423,14 @@
         );
       }
       $("cards").innerHTML =
-        ["paris", "suburbs"]
+        (d.movement ? ["urban", "paris"] : ["paris", "suburbs"])
           .map((k) =>
             card(
-              k === "paris" ? "Paris count error" : "Suburban count error",
+              k === "urban"
+                ? "Paris excluding Périphérique"
+                : k === "paris"
+                  ? "Paris count error"
+                  : "Suburban count error",
               d[k].baseline.wape,
               d[k].local.wape,
               pct,
@@ -463,7 +499,7 @@
         (x > 0 ? "bad" : x < 0 ? "good" : "") +
         '">' +
         (x > 0 ? "+" : "") +
-        x.toFixed(1) +
+        x.toFixed(Math.abs(x) < 0.05 && x !== 0 ? 2 : 1) +
         "</span>";
       table(
         "groups",
@@ -480,12 +516,13 @@
           return [label, pct(b), pct(a), diff(100 * (a - b))];
         }),
       );
+      const focus = d.movement ? city.filter((s) => !s.ring) : city;
       $("gains").textContent =
-        city.filter((s) => s.gain > 0).length +
-        " Paris counters improved, " +
-        city.filter((s) => s.gain < 0).length +
+        focus.filter((s) => s.gain > 0).length +
+        (d.movement ? " non-ring counters improved, " : " Paris counters improved, ") +
+        focus.filter((s) => s.gain < 0).length +
         " worsened and " +
-        city.filter((s) => !s.gain).length +
+        focus.filter((s) => !s.gain).length +
         " were unchanged. Lower is better for all four measures.";
       $("ranges").textContent =
         "Estimated reduction in error, in percentage points (95% range) · " +
@@ -502,7 +539,28 @@
             " error over " +
             num(d.mean.n) +
             " observations."
-          : "Direct estimate from similar roads before routing · " + pct(d.prior.wape) + " error.";
+          : "Paris estimate before routing · " + pct(d.prior.wape) + " error.";
+      if (d.operation && d.overlap.separate) {
+        const audit = d.overlap;
+        $("reference").textContent =
+          audit.urban +
+          " non-ring counters have identical evaluation readings to counters outside the holdout. Excluding these only as a check, error changes from " +
+          pct(audit.separate.baseline.wape) +
+          " to " +
+          pct(audit.separate.local.wape) +
+          ".";
+      }
+      const far = (s) => s.obs > 2 * s.now || s.now > 2 * s.obs;
+      $("tail").textContent =
+        focus.filter((s) => Math.abs(s.now - s.obs) <= 0.2 * s.obs).length +
+        " of " +
+        focus.length +
+        (d.movement ? " non-ring counters" : " Paris counters") +
+        " have mean traffic within 20% of observed. " +
+        focus.filter(far).length +
+        " are below half or above twice the observed mean. " +
+        focus.filter((s) => s.error >= 500).length +
+        " miss by at least 500 vehicles per hour on average.";
       let filtered = [];
       function render() {
         const q = $("search").value.toLowerCase(),
@@ -516,6 +574,8 @@
               outer: !s.city,
               silent: s.city && !s.base && s.obs,
               remain: s.city && !s.now && s.obs,
+              double: s.city && far(s),
+              large: s.city && s.error >= 500,
               worse: s.city && s.gain < 0,
             })[$("filter").value] && (s.label + " " + s.street + " " + s.id).toLowerCase().includes(q),
         );
@@ -537,7 +597,7 @@
         );
       }
       $("search").value = "";
-      $("filter").value = "city";
+      $("filter").value = d.movement ? "other" : "city";
       $("controls").oninput = render;
       render();
       $("list").onclick = (e) => {
@@ -555,10 +615,54 @@
               " main driving network · " +
               num(s.routes) +
               " original commuter groups cross this link over the full morning.");
+        if (d.movement && !d.operation && s.connected !== s.updated_connection)
+          $("match").textContent += s.updated_connection
+            ? " Connected in the busway scenario."
+            : " Outside the main network in the busway scenario.";
+        if (d.operation) {
+          $("match").textContent +=
+            (s.updated_connection ? " In the replay network." : " Outside the main replay network.") +
+            " " +
+            num(s.candidates) +
+            " candidate passages before reweighting. " +
+            (s.blocked
+              ? "Closed to background traffic."
+              : (s.limited ? "Through traffic restricted. " : "") +
+                "Discharge capacity " +
+                pct(s.factor) +
+                " of baseline.");
+          if (s.outside?.length)
+            $("match").textContent +=
+              " Same hourly observations as " + s.outside.join(", ") + " outside the holdout.";
+          if (s.parallel?.length)
+            $("match").textContent +=
+              " Same hourly observations as " + s.parallel.join(", ") + " within the holdout.";
+        } else if (d.reconstructed)
+          $("match").textContent +=
+            " " + num(s.candidates) + " new candidate paths cross this link before fitting.";
+        $("demand").textContent = d.mode
+          ? "Mean " +
+            (s.city ? "hourly" : "morning") +
+            " traffic · " +
+            num(s.obs) +
+            " observed · " +
+            num(sum(s.rows, (x) => x.prior) / s.rows.length) +
+            " estimated before routing · " +
+            num(s.now) +
+            " after queues"
+          : "";
         $("way").href = "https://www.openstreetmap.org/way/" + s.way;
         table(
           "history",
-          ["Date / survey", "Time", "Observed", "Baseline", "Replay", "Bias"],
+          [
+            "Date / survey",
+            "Time",
+            "Observed",
+            "Baseline",
+            ...(d.mode ? ["Estimate"] : []),
+            "Replay",
+            "Bias",
+          ],
           s.rows
             .slice()
             .sort((a, b) => String(a.day).localeCompare(String(b.day)) || a.start - b.start)
@@ -567,6 +671,7 @@
               x.start + "–" + x.end,
               num(x.observed),
               num(x.baseline),
+              ...(d.mode ? [num(x.prior)] : []),
               num(x.local),
               signed(x.local - x.observed),
             ]),
@@ -576,21 +681,75 @@
       $("close").onclick = () => $("detail").close();
       $("download").onclick = () => {
         const csv = [
-          ["site", "edge", "day", "start", "end", "observed", "baseline", "replay"],
+          [
+            "site",
+            "edge",
+            "day",
+            "start",
+            "end",
+            "observed",
+            "baseline",
+            "replay",
+            ...(d.mode ? ["pre_route_estimate"] : []),
+          ],
           ...filtered.flatMap((s) =>
-            s.rows.map((x) => [s.id, s.edge, x.day, x.start, x.end, x.observed, x.baseline, x.local]),
+            s.rows.map((x) => [
+              s.id,
+              s.edge,
+              x.day,
+              x.start,
+              x.end,
+              x.observed,
+              x.baseline,
+              x.local,
+              ...(d.mode ? [x.prior] : []),
+            ]),
           ),
         ]
           .map((r) => r.join(","))
           .join("\n");
         const a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-        a.download = d.mode ? d.mode + "-" + d.period + ".csv" : "traffic-readings.csv";
+        a.download = d.mode
+          ? (d.operation ? "operations-" : d.movement ? "movements-" : d.reconstructed ? "routes-" : "") +
+            d.mode +
+            "-" +
+            d.period +
+            ".csv"
+          : "traffic-readings.csv";
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       };
       $("old-method").hidden = !!d.mode;
       $("trials").hidden = !!d.mode;
+      if (d.operation) {
+        const c = report.controls;
+        $("method").textContent =
+          "Fitting excludes all reserved links and dates. Other links on the same street can contribute earlier counts. The model uses IGN lanes and Paris maps to estimate capacity, using competing approaches to approximate the green time share. Background routes avoid blocked streets and cross the central limited-traffic zone only for trips starting or ending inside. " +
+          num(c.sites) +
+          " closure sites span all four mornings. " +
+          num(c.relocated) +
+          " trip groups needed nearby endpoints, up to " +
+          num(c.distance) +
+          " m away. " +
+          num(c.bays) +
+          " mapped loading bays provided destinations for " +
+          num(c.delivery) +
+          " simulated delivery legs. Actual delivery volumes and signal timings are unknown. The earlier bus-lane assumption still applies. Scores use queue discharges from a common morning replay on previously reviewed dates. The 95% ranges resample 2 km blocks.";
+        return;
+      }
+      if (d.movement) {
+        $("method").textContent =
+          "This replay uses no readings from reserved streets for fitting. It adds turns inferred from road geometry, September 2026 carpool trip ends and synthetic journeys drawn from INSEE 2022 home-to-study flows. Trips are candidates, not observed vehicle totals. The routing scenario assumes one general lane on " +
+          num(report.inputs.ambiguous) +
+          " directed links with ambiguous busway tags. Physical access remains unverified. All scores use queue discharges. The 95% ranges resample 2 km blocks. Both sets of dates have already been reviewed.";
+        return;
+      }
+      if (d.reconstructed) {
+        $("method").textContent =
+          "The expanded pool adds alternative routes for existing trips and pairs of origins and destinations sampled from the original demand. The search uses directions, turn restrictions and simulated delay. On withheld streets, links sharing many trips with training sites can also borrow information from those sites. A second fit accounts for crossings delayed by queues. Both models count vehicles only after they clear a queue. The congestion Brier score measures probability error against jam observations. Lower is better. Both sets of dates were examined previously. The 95% ranges resample 2 km blocks 10,000 times.";
+        return;
+      }
       if (d.mode) {
         $("method").textContent =
           "Both replays use complete routes and count vehicles after they leave the queue. The new model resamples those routes to match demand estimates from similar roads. With local history enabled, earlier readings replace those estimates where available in Paris. The Brier score measures error in the congestion probabilities fitted to each simulation’s queues and flows. Lower values are better. The comparison uses identical dates and locations for both models. The 95% ranges resample 2 km blocks 10,000 times. The original dates have been examined previously. The additional dates test the same morning assumptions on later observations.";
@@ -617,7 +776,7 @@
         ]),
       );
     }
-    mode.onchange = period.onchange = show;
+    mode.onchange = period.onchange = $("pool").onchange = show;
     show();
   </script>
 </html>

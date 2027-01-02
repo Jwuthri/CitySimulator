@@ -54,11 +54,14 @@ def check_timetable(world):
     magic, date, first, last, lines = r.read("4siBBH")
     assert magic == b"LPT1" and 0 <= first <= last < 64 and lines
     start = dt.datetime.strptime(str(date), "%Y%m%d").date()
+    modes = []
     for _ in range(lines):
         mode, _ = r.read("Bi")
+        modes.append(mode)
         assert mode in range(5) and r.text()
     paths, trips = r.read("ii")
     calendar = 0
+    bus_calendar = 0
     count = 0
     for _ in range(paths):
         line, n, calls = r.read("HHH")
@@ -71,6 +74,12 @@ def check_timetable(world):
             metres, = r.read("f")
             assert previous <= metres
             previous = metres
+        if world == 11 and modes[line] == 2:
+            points = list(zip(coords[::2], coords[1::2]))
+            distance = sum(math.dist(a, b) for a, b in zip(points, points[1:]))
+            assert abs(distance - previous) < 1, ("Dubai terminal distance", line, previous, distance)
+            if points[0] == points[-1]:
+                assert n > calls, ("Dubai loop collapsed to stops", line)
         runs, = r.read("i")
         count += runs
         for _ in range(runs):
@@ -78,8 +87,12 @@ def check_timetable(world):
             assert days and depart >= 0 and duration > 0
             assert all(0 <= t <= duration for t in times)
             calendar |= days
+            if modes[line] == 2:
+                bus_calendar |= days
     assert r.offset == len(r.data) and count == trips and calendar
     assert calendar.bit_length() <= last + 1
+    if world in (9, 10, 11):
+        assert all(bus_calendar & (1 << k) for k in range(first, last+1)), (world, "missing bus service")
     return lines, trips, start + dt.timedelta(days=last)
 
 
@@ -100,7 +113,36 @@ def check_atlas(world):
     print(world,n,"canopy candidates",len(facades)//31,"building records")
 
 
+def check_coach_graph():
+    data = (ROOT / "Coach7.bin").read_bytes()
+    assert data[0] == 44  # Length-prefixed base64 SHA-256 survey key.
+    n, = struct.unpack_from("<i", data, 45)
+    assert 0 < n <= len(data)//4
+    offset = 49
+    lanes, targets = set(), set()
+    links = 0
+    for edge in range(n):
+        count, = struct.unpack_from("<i", data, offset)
+        offset += 4
+        if count == -1:
+            continue
+        lanes.add(edge)
+        assert 0 <= count <= n
+        pose = struct.unpack_from("<6f", data, offset)
+        offset += 24
+        assert all(map(math.isfinite, pose)) and abs(math.hypot(*pose[3:])-1) < .01
+        for _ in range(count):
+            target, cost = struct.unpack_from("<if", data, offset)
+            offset += 8
+            assert math.isfinite(cost) and cost >= 0
+            targets.add(target)
+        links += count
+    assert offset == len(data) and links and targets <= lanes
+    print("New York", len(lanes), "coach lanes", links, "directed links")
+
+
 def check():
+    check_coach_graph()
     for world in range(5,12):
         check_atlas(world)
     profiles = json.loads((ROOT / "ParisFootfall.json").read_bytes())

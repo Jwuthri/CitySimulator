@@ -33,7 +33,7 @@ def verify(folder):
         schedule = record(log, f"Heavy timetable city={city} ")
         if schedule["breaks"] or schedule["missing"]:
             failed.append(f"{name} incomplete bus service")
-        if schedule["hits"] or (city in (5, 6, 7, 8, 11) and not schedule["routes"]):
+        if schedule["hits"] or not schedule["routes"]:
             failed.append(f"{name} timetable")
         if schedule["routes"]:
             fit = record(log, "Bus street fit ")
@@ -44,6 +44,10 @@ def verify(folder):
                 for row in shapes for field in ("road", "average", "furthest")
             ):
                 failed.append(f"{name} invalid bus measurements")
+            if city == 11:
+                express = [r for r in shapes if r["line"] == "E201"]
+                if len(express) < 2 or any(float(r["furthest"]) > 125 for r in express):
+                    failed.append("Dubai E201 crossing outside the 125 m corridor")
             if schedule["routes"] != fit["matched"]:
                 failed.append(f"{name} unchecked bus path")
             if (fit["misses"] or fit["matched"] != fit["paths"] or not fit["links"] or

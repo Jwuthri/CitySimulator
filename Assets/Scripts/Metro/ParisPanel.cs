@@ -127,7 +127,7 @@ namespace Haven
             y+=229;
             var status=R(x,y,314,23);
             Txt(status,live?$"{aboard:N0} aboard · {standing:N0} standing · {waiting:N0} waiting":$"{parisFirst+1}–{Min(parisFirst+8,stations.Length)} of {stations.Length} stops   ·   Regional connection",13,Pearl);
-            if(live&&status.Contains(mouseUI))tip=$"Last 10 min · {retry} boarded after waiting · {transfer} switched lines · {road} car / taxi · {walk} walking";
+            if(live&&status.Contains(mouseUI))tip=$"Last 10 min · {retry} boarded after waiting · {transfer} switched lines · {road} by road incl. bike-share · {walk} walking";
             if(live){
                 var l=metro.Lines[railIndex];
                 Txt(R(x,y+25,167,18),l.Broken?"Street missing":$"{l.Fleet} trains · {l.Headway} min",13,l.Broken?Rose:Mint,true);

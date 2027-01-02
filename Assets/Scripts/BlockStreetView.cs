@@ -150,7 +150,57 @@ namespace Haven {
             for(int i=0;i<tiles[id].people;i++)if(sim.TryResident(id,i,out var member)&&member.Age>=6&&member.Age<18)return i;
             return -1;
         }
-        int schoolFocus=-1;
+        int schoolFocus=-1,streetPupil,returnSchool=-1;
+        (Vector3 position,float angle,float tilt,float distance) schoolCamera;
+        void BackToFamily(){
+            int home=schoolFocus;
+            returnSchool=-1;traceReturn=-1;
+            int at=wallet.rows==null?-1:System.Array.FindIndex(wallet.rows,r=>System.Array.IndexOf(r.lots,home)>=0);
+            if(at<0||!sim.TryCitizen(streetPupil,out var pupil)||pupil.Home!=home){
+                Notify("Family moved or address changed");return;
+            }
+            OpenProjects();blockPage=at;blockTitle=System.Array.IndexOf(wallet.rows[at].lots,home);
+            streetFocus=true;detailAddress=home;
+            (goal,goalAngle,goalTilt,goalDistance)=schoolCamera;
+        }
+        void PupilOnStreet(float x,float y,Citizen c,int slot){
+            int primary=sim.PrimarySchool(c.Home),school=c.School;
+            int site=school>=0?school:primary;
+            bool medical=c.ClinicLot>=0;
+            string status=site<0?"No reachable school":school>=0&&school!=primary?"Alternate school":Admission(site,c,out _);
+            void LineAt(int dy,string text,Color tint)=>Txt(R(x,y+dy,306,24),text,Fit(text,306,13),tint);
+            LineAt(30,site<0?status:Location(site)+"  ·  "+status,Mint);
+            string trip="No school trip";
+            if(medical)trip="In medical care · no class today";
+            else if(school>=0){
+                trip=c.Travel+" · "+c.Outbound+" min out / "+c.ReturnTime+" min back";
+                if(c.Daytime==school&&c.Travel==TravelMode.Walk)FootTrace(c.Home,school);
+                else if(c.UsesTransit&&c.LegCount>0)trip+=" · "+LineCode(c.ServiceAt(0));
+            }
+            LineAt(57,trip,Pearl);
+            if(site>=0){
+                var t=tiles[site];var score=t.siteScore;
+                var d=new SchoolDay(t,sim.Report(site));
+                LineAt(84,$"{d.Delivered}/{d.present} lessons · {d.waiting} waiting · {d.Care} in care",Pearl);
+                LineAt(112,$"Funding {Catalog.Funding(t)}% · "+(score.Rated?$"Site {score.Total}/100 · access {score.access}/30":"Site unrated"),Muted);
+                LineAt(138,school<0?"No seat assigned":medical?"Absent · seat retained":$"Today's lesson share   {d.Rate}",Gold);
+            }else LineAt(84,"Check roads, school reach and funding",Gold);
+            if(Button(R(x,y+167,148,32),"Next pupil")){
+                for(int i=1;i<=tiles[c.Home].people;i++){
+                    int next=(slot+i)%tiles[c.Home].people;
+                    if(sim.TryResident(c.Home,next,out var k)&&k.Age>=6&&k.Age<18){streetPupil=k.Id;break;}
+                }
+            }
+            if(Button(R(x+156,y+167,148,32),"Daily journey")){
+                schoolCamera=(goal,goalAngle,goalTilt,goalDistance);traceReturn=c.Home;traceCitizen=c.Id;
+                streetFocus=false;ShowPerson(c.Home,slot);return;
+            }
+            if(Button(R(x,y+206,148,32),"Track family"))TrackStreet(c.Home,slot);
+            if(site>=0&&Button(R(x+156,y+206,148,32),"School")){
+                schoolCamera=(goal,goalAngle,goalTilt,goalDistance);returnSchool=site;
+                streetFocus=false;InspectLot(site);GoToLot(site,130);
+            }
+        }
         void FamilyOnStreet(float x,float y,int id){
             int index=Watched(id);
             var first=index>=0?streetReadings[index]:null;
@@ -160,32 +210,48 @@ namespace Haven {
                 !sim.TryHousehold(c,out var h))return;
             int pupilSlot=SchoolMember(id);
             bool showPupil=schoolFocus==id&&pupilSlot>=0;
-            if(showPupil&&sim.TryResident(id,pupilSlot,out var child)&&sim.TryHousehold(child,out var family)){
-                if(c.Id!=child.Id)tracked=moved=false;
-                c=child;h=family;
+            if(schoolFocus==id&&!showPupil){schoolFocus=-1;streetPupil=0;}
+            if(showPupil&&sim.TryResident(id,pupilSlot,out var child)){
+                if(streetPupil>0){
+                    if(!sim.ScheduledById(streetPupil,out var chosen,out int chosenSlot)||
+                        chosen.Home!=id||chosen.Age<6||chosen.Age>=18){
+                        schoolFocus=-1;streetPupil=0;Notify("Pupil moved or left school age");return;
+                    }
+                    child=chosen;pupilSlot=chosenSlot;
+                }
+                streetPupil=child.Id;
+                Card(R(x-15,y-8,338,257));
+                Txt(R(x,y,206,26),child.Name+"  ·  "+child.Age,15,White,true);
+                if(Button(R(x+212,y,94,26),"Back")){schoolFocus=-1;streetPupil=0;return;}
+                PupilOnStreet(x,y,child,pupilSlot);return;
             }
             int pupils=0,attending=0,school=-1,children=0,slot=h.FirstSlot;
             for(int i=0;i<h.Members;i++){
                 if(!sim.TryResident(id,h.FirstSlot+i,out var member))continue;
                 if(member.Age>=6&&member.Age<18)children++;
-                if(member.School>=0){pupils++;school=member.School;if(member.ClinicLot<0)attending++;slot=h.FirstSlot+i;}
+                if(member.School>=0){
+                    pupils++;if(member.ClinicLot<0)attending++;
+                    if(school<0){school=member.School;slot=h.FirstSlot+i;}
+                }
                 else if(school<0&&member.Work>=0)slot=h.FirstSlot+i;
             }
-            int reachable=school>=0?school:sim.Provider(id,Kind.School);
+            int reachable=children==0?-1:school>=0?school:sim.PrimarySchool(id);
             Card(R(x-15,y-8,338,257));
             Txt(R(x,y,206,26),c.Name+"  ·  "+h.Members+" at home",15,White,true);
-            if(pupilSlot>=0&&Button(R(x+212,y,94,26),showPupil?"Back":"School age"))schoolFocus=showPupil?-1:id;
+            if(pupilSlot>=0&&Button(R(x+212,y,94,26),"School age")){
+                schoolFocus=id;streetPupil=c.Age>=6&&c.Age<18?c.Id:0;return;
+            }
             if(school>=0&&sim.TryResident(id,slot,out var walker)&&walker.Daytime==school&&walker.Travel==TravelMode.Walk)
                 FootTrace(id,school);
             Txt(R(x,y+30,306,24),$"Pay {Money(h.NetIncome)}   ·   Housing {Money(h.Housing)}/mo",14,Pearl);
             Txt(R(x,y+57,306,24),$"{h.Workers} working · {pupils}/{children} enrolled · {attending} in class",13,Pearl);
-            Txt(R(x,y+84,306,24),reachable<0?"No school in reach":$"{Location(reachable)} · {sim.Report(reachable).Instruction} effective seats",13,Mint);
+            Txt(R(x,y+84,306,24),children==0?"No school-age children in this family":reachable<0?"No school in reach":$"{Location(reachable)} · {sim.Report(reachable).Instruction} effective seats",13,Mint);
             Txt(R(x,y+112,306,24),moved?"Original resident moved or left":tracked?
                 $"Since day {first.day} · Workers {h.Workers-first.firstWorkers:+0;-0;0} · Pupils {pupils-first.firstPupils:+0;-0;0}":"Track this household from today",13,Gold);
             if(tracked&&!moved)Txt(R(x,y+138,306,24),$"Pay change {Money(h.NetIncome-first.firstIncome)} · Housing {Money(h.Housing-first.firstHousing)}",13,Muted);
             if(Button(R(x,y+167,148,32),"Household")){streetFocus=false;OpenAccount(id,h.FirstSlot);return;}
             if(Button(R(x+156,y+167,148,32),"Daily journey")){streetFocus=false;ShowPerson(id,slot);return;}
-            if(Button(R(x,y+206,148,32),index>=0?"Reset baseline":"Track family"))TrackStreet(id,showPupil?pupilSlot:ResolveSlot(c,h));
+            if(Button(R(x,y+206,148,32),index>=0?"Reset baseline":"Track family"))TrackStreet(id,ResolveSlot(c,h));
             if(reachable>=0&&Button(R(x+156,y+206,148,32),"School")){streetFocus=false;InspectLot(reachable);}
         }
         enum PreviewForm { Outline, Dots, Building }

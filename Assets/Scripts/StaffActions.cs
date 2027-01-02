@@ -82,7 +82,7 @@ namespace Haven
 
         void OfferDetails(float x,float y,int lot,Citizen person){
             var offer=sim.Offer(lot,person);
-            void Note(int i,string label,Color color)=>Txt(R(x,y+i*25,306,25),label,13,color,true);
+            void Note(int i,string label,Color color)=>Txt(R(x,y+i*25,306,25),label,Fit(label,306,13),color,true);
             Note(0,$"{offer.GradeName}  ·  {offer.Career.Practice} shifts  ·  "+
                 (offer.Employer==Kind.Clinic?ClockText(offer.Shift*480):"Auto shift"),Pearl);
             Note(1,"Monthly pay   "+Money(person.Salary)+" → "+Money(offer.Salary),White);
@@ -92,22 +92,25 @@ namespace Haven
                 string detail="";
                 if(t.kind==Kind.School){
                     int seats=after.jobs*Catalog.PupilsPerTeacher;
-                    detail=delta>0?$"+{Catalog.PupilsPerTeacher} seats · {Min(r.TurnedAway,Catalog.PupilsPerTeacher)} waiting":
-                        $"−{Catalog.PupilsPerTeacher} seats · {Max(0,r.Enrollment-seats)} at risk";
+                    var d=new SchoolDay(t,r);
+                    int change=d.LessonChange(r.Crew,delta>0?offer.Productivity:-person.Productivity);
+                    detail=delta>0?$"Up to +{Min(r.TurnedAway,Catalog.PupilsPerTeacher)} in · {Signed(change)} lessons":
+                        $"−{Catalog.PupilsPerTeacher} seats · {Max(0,r.Enrollment-seats)} at risk · {Signed(change)} lessons";
                 }else if(Catalog.Response(t.kind))detail=Signed(Catalog.ReadyCapacity(after)-Catalog.ReadyCapacity(t))+" units";
                 else if(t.kind==Kind.Clinic){
                     int shift=delta>0?offer.Shift:person.Shift;
                     int nShift=shift==0?r.Crew.Night:shift==1?r.Crew.Day:r.Crew.Evening;
                     detail=$"{ClockText(shift*480)}  {nShift} → {Max(0,nShift+delta)}";
                 }
-                if(Catalog.StaffLimited(t.kind))detail+="  City "+Signed(Catalog.Upkeep(after)-Catalog.Upkeep(t))+" $/mo";
+                if(Catalog.StaffLimited(t.kind)&&!t.mapped)detail+="  City "+Signed(Catalog.Upkeep(after)-Catalog.Upkeep(t))+" $/mo";
                 bool last=delta<0&&n==1;
                 Note(row,$"{r.Kind}  {Location(id)}   {n} → {n+delta}"+(last?"  ·  Empty":""),delta>0?Mint:Gold);
                 Note(row+1,detail.Length>0?detail:last?"Last worker leaves":"Before reassignment or rehiring",Pearl);
             }
             Door(lot,1,2);
             if(person.Work>=0)Door(person.Work,-1,4);
-            Note(6,person.Work>=0?"Transfer · no net employment gain":"One new employed resident",White);
+            Note(6,offer.Employer==Kind.School?"$0 once · lessons before roster changes":
+                person.Work>=0?"Transfer · no net employment gain":"One new employed resident",White);
         }
 
         void CandidatesPanel(float x,float y,Operations report){

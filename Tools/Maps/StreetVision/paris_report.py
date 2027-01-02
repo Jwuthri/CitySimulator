@@ -76,8 +76,9 @@ def report(folder):
     assert frames[0]['sha256']==digest(APP/'Contents/Resources/Data/Managed/Assembly-CSharp.dll')
     with sqlite3.connect((folder/'ParisBuildings.sqlite').as_uri()+'?mode=ro',uri=True) as db:
         assert db.execute('PRAGMA quick_check').fetchone()[0]=='ok'
-        buildings,observed,updated=db.execute("""SELECT COUNT(*),SUM(photo),SUM(changed) FROM
-             (SELECT map,building,MAX(basis='photo') AS photo, MAX(basis!='retained') AS changed
+        buildings,observed,updated,any_geometry=db.execute("""SELECT COUNT(*),SUM(photo),SUM(changed),SUM(measured) FROM
+             (SELECT map,building,MAX(basis='photo') AS photo, MAX(basis!='retained') AS changed,
+                     MAX(basis IN ('photo','partial')) AS measured
               FROM walls GROUP BY map,building)""").fetchone()
         assert buildings==c['buildings']
         def labelled(clause):
@@ -98,7 +99,7 @@ def report(folder):
         lines.append(t)
     write('# Paris street survey')
     write()
-    write(('[New coverage](growth/compare.html) · ' if expanded else '')+'[Original cameras](compare.html) · [Storefront cameras](shops/compare.html) · [Search the city](finder.html) · [Database](ParisBuildings.sqlite)')
+    write(('[New coverage](growth/compare.html) · [Coverage map](compare.html#coverage) · ' if expanded else '')+'[Original cameras](compare.html) · [Storefront cameras](shops/compare.html) · [Search the city](finder.html) · [Database](ParisBuildings.sqlite)')
     write()
     write('## Coverage')
     write()
@@ -115,6 +116,12 @@ def report(folder):
         write()
         prev=expansion['previous']['photo']
         write(f"The previous release used photo-based layouts on {prev:,} walls ({prev/c['edges']:.1%}). The current survey added {c['compiled']-prev:,}, preserving the earlier layouts. Another {c['partial']:,} walls use visible lower floors with a total of {c['observed_lower_rows']:,} measured upper rows. Their higher floors and roofs are inferred. {expansion['retail_pass'].get('inferred',0):,} walls with inferred geometry also received a separate photo review for materials or shops.")
+        write()
+        measured=c['compiled']+c['partial']
+        write(f"Counting both categories, {measured:,} walls ({measured/c['edges']:.1%}) have at least some geometry measured from their own photographs. These walls belong to {any_geometry:,} distinct building records ({any_geometry/buildings:.1%}). A building can have other sides without photographic coverage. Signs or material observations alone do not qualify.")
+        if (folder/'coverage-plan.md').is_file():
+            write()
+            write('[How to increase coverage](coverage-plan.md) · [Missing walls and candidate cameras](missing-walls.csv)')
         write()
         write('## Coverage by arrondissement')
         write()
@@ -158,6 +165,12 @@ def report(folder):
         write(f"The original camera search covered {m['initial_candidates']:,} walls. {m['initial_screened']:,} passed projection and image screening. The expanded search has tried {m['candidate_walls']:,} unique walls, with {m['screened_walls']:,} passing at least one image screen, including lower-floor views. The 16 pilot walls are separate.")
         write()
         write(f"The HD cache holds {m['hd_bytes']/1e9:.1f} GB. The queues yielded {m['hd_ready']:,} shop close-ups, including alternate views. The previous 12 GB limit applied to shop images. An independent Luna pass flagged {m.get('review_hidden',0):,} obstructed or blurred crops and {m.get('review_split',0):,} with competing wall planes. These are counts of views. A different angle could still qualify the same wall.")
+        if 'shop_images' in expansion:
+            hd=expansion['shop_images']
+            unprocessed=sum(q['skipped_at_deadline'] for q in hd['passes'].values())
+            failures=sum(q['failures'] for q in hd['passes'].values())
+            write()
+            write(f"The HD close-ups span {hd['distinct_walls']:,} distinct walls. Multiple storefronts or camera angles can belong to one wall. The acquisition cutoff left {unprocessed:,} eligible close-ups unattempted in these queues. The transfer log records {failures:,} failed download{'s' if failures!=1 else ''}. Standard-resolution observations remain eligible when high-resolution detail is unavailable.")
         write()
         write(f"Camera replay reproduced {m['replayed']:,} new standard-resolution crops byte for byte. This verifies the projection against the source image. GPS, building outlines, interpretation and fitted detail can still differ from the real street.")
         write()

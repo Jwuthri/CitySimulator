@@ -122,6 +122,9 @@ namespace Haven
         public bool Recruit(int lot,int id,int source){
             if(VacancyBlock(lot)!=null ||
                 !TryCitizen(id,out var c) || c.Work!=source || !Eligible(lot,c))return false;
+            int recruited=lastLookup;
+            if(Tiles[lot].kind==Kind.School)TrackQueue(lot,lot,Tiles[lot],Tiles[lot].group,0,0,source);
+            else if(source>=0&&Tiles[source].kind==Kind.School)TrackQueue(source,source,Tiles[source],Tiles[source].group,0);
             if(source>=0){
                 var old=Report(source);
                 old.TransfersOut++;
@@ -130,7 +133,7 @@ namespace Haven
             var r=reports[lot];
             r.Recruits++;
             reports[lot]=r;
-            residents[lastLookup]=Offer(lot,c);
+            residents[recruited]=Offer(lot,c);
             Refresh();
             return true;
         }

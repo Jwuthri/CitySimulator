@@ -261,15 +261,20 @@ namespace Haven
         void Relet(int lot,ref Tile t,ref Operations firm){
             int posts=Catalog.JobCapacity(t);
             bool taken=false;
-            if((!firm.Barred(t.level,Day)||Viability.Protected(t))&&
-               t.connected&&t.power&&t.water&&ZoneOf[lot]!=0&&
-               (firm.LastLayoffs*2>=posts||Economies[ZoneOf[lot]-1].Staffed(posts,0)*2>=posts)){
+            var block=firm.Barred(t.level,Day)&&!Viability.Protected(t)?TenantWait.Failures:
+                !t.connected?TenantWait.Road:!t.power?TenantWait.Power:!t.water?TenantWait.Water:
+                ZoneOf[lot]==0?TenantWait.Access:
+                firm.LastLayoffs*2<posts&&Economies[ZoneOf[lot]-1].Staffed(posts,0)*2<posts?TenantWait.Staff:TenantWait.None;
+            if(block==TenantWait.None){
                 var zone=Economies[ZoneOf[lot]-1];
                 taken=zone.CanRelet(firm.Kind,posts,Demand(lot,t));
+                block=!zone.Manned(posts)?TenantWait.Staff:firm.Kind==Kind.Shops&&!zone.Visited(posts)?
+                    TenantWait.Customers:TenantWait.Demand;
                 // Give an independent tenant a month to observe sales.
                 // An established branch can rely on its own books sooner.
                 if(!taken&&firm.Kind==Kind.Shops&&t.condition.damage==0&&
                    zone.RetailRecovery(posts,Networks[t.group])){
+                    block=TenantWait.Sales;
                     taken=Day-firm.FailedDay>=30||
                         firm.Lease>0&&Reports.TryGetValue(firm.Lease-1,out var parent)&&
                         !parent.Bankrupt&&parent.Kind==Kind.Shops&&parent.LastMonth.Profit>0&&
@@ -281,7 +286,7 @@ namespace Haven
                 t.declineCause=0;
             }else{
                 t.declineCause=Viability.NoTenant;
-                firm.ClosedUntil=Day+7;Reports[lot]=firm;
+                firm.LastRefusal=block;firm.ClosedUntil=Day+7;Reports[lot]=firm;
             }
             Map[lot]=t;
         }

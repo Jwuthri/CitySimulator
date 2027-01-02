@@ -1,10 +1,61 @@
-# Tidehaven · Phase 30 proposal · 215–222
+# Tidehaven · Phase 30 · Neighborhood jobs and household outcomes · 215–222
 
 **Can a neighborhood lose jobs while every opening is filled?** Start in **City history → Compare**, find the month and affected buildings, then return to today to decide whether to act. Keep this on the existing map and cards.
 
-This follows [Phase 29](PHASE-29.md) in the ordinary city builder. The [regional campaign](PHASES-22-30.md) uses separate numbering. This is a proposal. No gameplay changes are included.
+This follows [Phase 29](PHASE-29.md) in the ordinary city builder. The [regional campaign](PHASES-22-30.md) uses separate numbering.
 
-## Why this comes next
+## How to use the comparison
+
+Choose **1 mo**, **1 yr** or **10 yrs** and step through the ending months. The two dates above the figures show the actual interval. Click either date to see that map when available.
+
+* **Jobs** gives the neighborhood totals. The sector tabs filter changed addresses. Use the lower arrows to pick a change, then **Before** and **After** to see the two maps. The signs show staff gains and losses, or changed posts when staff stayed level. A replacement records both the outgoing and incoming employer even when the net change is zero. **Any** means the business can serve either market.
+* **Workers** counts people at home and distinguishes commuters. Local workers and commuters into the neighborhood include public services. Only private business positions count in **Jobs**.
+* **Wages** compares two snapshots of households with three consecutive settlements in the area. A sustained jump from low to high counts once. Pending households include new arrivals. Avoid adding the two snapshots together because they can overlap.
+* **Housing** shows the share of households under pressure at each date. Only recorded moves, evictions and departures contribute to displacement during the interval.
+* Follow the current hiring, business or housing link to leave history. **Back to comparison** restores the selection, dates and camera while the records are still available.
+
+The [monthly records](../Assets/Scripts/Simulation/LocalWork.cs) retain address changes for 24 months. [Neighborhood history](../Assets/Scripts/Simulation/Neighborhoods.cs) retains ten years of monthly totals and older quarters. Older saves retain their original totals. Missing rosters, gaps and shorter intervals are marked. A comparison of two closes cannot establish the order of events between them or identify every worker who changed jobs.
+
+## What happened in neighborhood 120
+
+Both layouts reproduced the [22 annual observations](../Build/Block30/decade.csv) from Phase 29. The [monthly ledger](../Build/Block30/months.csv) resolves the housing-heavy town's last year.
+
+| Day | Filled / posts | Employed residents | Changes |
+| ---: | ---: | ---: | --- |
+| 3270 | 24 / 27 | 32 | Three vacancies |
+| 3300 | 24 / 27 | 32 | One firm lost a worker and another gained one |
+| 3480 | 23 / 23 | 32 | Lot 122617 lost four staff and four posts. Two other firms gained three staff between them |
+| 3510 | 22 / 23 | 31 | Lot 122617 lost one more worker |
+| 3600 | 22 / 23 | 32 | Resident employment recovered |
+| 3630 | 19 / 19 | 32 | Lot 122617 closed, removing three filled posts and one vacancy |
+
+The area lost five filled positions and eight posts. Vacancies fell from three to zero. Employed residents ended the year unchanged. Two of thirteen households were paying over 30% at the end, up from one.
+
+### One decision before the first decline
+
+The [decision records](../Build/Block30/decisions.csv) compare waiting with recruiting one eligible person, starting from the same save. The first monthly decline came well before the last year. Both towns had an eligible transfer. The columns below show waiting → transfer. Resident employment, housing burden and displacement were equal across those two branches at each checkpoint.
+
+| Town and decision day | Days later | Filled / posts | Residents employed | Burdened | Displaced | City cash | Staff at source |
+| --- | ---: | --- | ---: | ---: | ---: | --- | --- |
+| Mixed · 360 | 30 | 22/28 → 22/29 | 23 | 0 | 0 | $21,619 → $21,619 | 8 → 7 |
+| Mixed · 360 | 90 | 22/27 → 22/27 | 23 | 0 | 0 | $21,034 → $21,034 | 7 → 7 |
+| Mixed · 360 | 360 | 21/29 → 21/29 | 22 | 1 | 0 | $18,445 → $18,445 | 6 → 6 |
+| Housing-heavy · 300 | 30 | 25/27 → 27/27 | 31 | 0 | 0 | $25,934 → $25,955 | 3 → 2 |
+| Housing-heavy · 300 | 90 | 25/27 → 27/27 | 31 | 0 | 0 | $25,223 → $25,286 | 3 → 2 |
+| Housing-heavy · 300 | 360 | 25/27 → 27/27 | 31 | 1 | 0 | $24,854 → $25,108 | 3 → 2 |
+
+In the mixed town, worker 4 moved from 122609 to 122603. The staffing difference faded by day 90. In the housing-heavy town, worker 13 moved from 123635 to 122609. After a year the city had $254 more and two more filled business positions, but the source still had one fewer worker. Neither run demonstrates a general benefit from transferring staff.
+
+### Verification
+
+[StreetChecks30](../Assets/Scripts/StreetChecks30.cs) ran in an isolated, graphics-free Unity editor session with Burst compilation disabled. The [run log](../Build/Block30/Phase30.log) records the checks. No player or Play Mode was used. The HUD, map pins and camera return still need a visual check.
+
+* All 240 month-to-month changes reconciled for filled and total positions. All 22 annual rows matched byte for byte. The original uninterrupted runs and the waiting branches agreed on staffing, resident employment and burden at all six checkpoints.
+* The saved comparison records round-tripped. Repeating each waiting branch from its save produced the same encoded history after 360 days. Version 1 histories retained their totals without inventing rosters. The existing 40-year check retained 241 records per neighborhood.
+* In a separate test, a teacher crossed the neighborhood boundary to work at a shop. Immediately after the transfer the school had no staff, the destination counted one incoming worker, and resident employment at home stayed level. At 30 days the shop no longer employed the worker. The controlled rows report business posts in the home neighborhood and the two workplaces separately.
+* At day 3630 the encoded neighborhood history grew from 2,100 to 3,104 bytes in the mixed town and from 1,900 to 2,564 bytes in the housing-heavy town. The full neighborhood recording step averaged 0.197 ms and 0.239 ms respectively across opening and 121 monthly closes. These measurements cover two small towns in a shared editor environment. They do not predict large-city performance.
+
+## Original comparison
 
 In [Phase 29's recorded run](../Build/Block29/decade.csv), the housing-heavy neighborhood ended with **19 of 19 business posts filled**. The same neighborhood started with 24 of 27 filled. It finished with five fewer staffed posts, eight fewer total posts and the same population. The mixed neighborhood shows a different pattern.
 
@@ -29,7 +80,7 @@ I reviewed the [reference notes](../Citystate%20Metropolis/README.md) and all 10
 | [Vacancies](../Citystate%20Metropolis/images/08-problem-icons/missing-workers-tooltip_45m48s.jpg), [unemployment](../Citystate%20Metropolis/images/08-problem-icons/unemployment-tooltip_09m12s.jpg) and [advice](../Citystate%20Metropolis/images/12-milestones/headlines-advice_43m00s.jpg) describe different problems. | [ProblemPins](../Assets/Scripts/ProblemPins.cs) and [JobSearch](../Assets/Scripts/JobSearch.cs) already open hiring from either side. [BusinessDirectory](../Assets/Scripts/BusinessDirectory.cs) lists recent closures. | Distinguish disappearing posts from vacancies before recommending a hire. Keep the selected place and dates when returning from a building. |
 | [Lot controls](../Citystate%20Metropolis/images/04-zoning/single-lot-preview_05m54s.jpg), services and finance were major gaps in the original notes. | [ParcelToolbar](../Assets/Scripts/ParcelToolbar.cs), [SitePainter](../Assets/Scripts/SitePainter.cs), [WorkforcePanel](../Assets/Scripts/WorkforcePanel.cs), [Budget](../Assets/Scripts/Budget.cs) and [MapDesigner](../Assets/Scripts/MapDesigner.cs) already cover subdivision, painting, staffing, nine tax groups and seeded maps. | Leave these tools in place. Check their visual clarity and placement interactions in a future authorized player review. |
 
-## Build order
+## Build order and acceptance checks
 
 ### 215 · Explain the change on the comparison card
 

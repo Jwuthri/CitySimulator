@@ -10,7 +10,7 @@ namespace Haven
 {
     // Timetabled vehicles are independent of the city's economic clock. The
     // compiled feed retains the service calendar, exceptions and times past 24:00.
-    internal sealed class ParisTransit
+    internal sealed partial class ParisTransit
     {
         // Persisted indices shared with Tools/Maps/live_transit.py.
         internal const int Metro=0,Rer=1,Bus=2,Tram=3,Transilien=4,Tgv=5,Ter=6,Intercites=7,Eurostar=8,ModeCount=9;
@@ -34,7 +34,14 @@ namespace Haven
             internal Vector3[] points,bearing,sourcePoints;
             internal float[] sourceLength;
             internal float surveyStart,surveyEnd;
-            internal bool Outside(float m)=>bearing!=null&&(m<surveyStart||m>surveyEnd);
+            internal List<(float exit,float entry)> excursions;
+            internal bool Outside(float m){
+                if(bearing==null)return false;
+                if(m<surveyStart||m>surveyEnd)return true;
+                if(excursions!=null)foreach(var gap in excursions)
+                    if(m>gap.exit&&m<gap.entry)return true;
+                return false;
+            }
             internal Vector3 Heading(float m,float distance){
                 if(bearing==null)return Tangent(m,distance);
                 int j=Array.BinarySearch(length,m);
@@ -275,7 +282,11 @@ namespace Haven
             trains.Clear();corrections.Clear();nextHour=double.MinValue;
             if(doc?.adjust==null)return;
             foreach(var q in doc.adjust){
-                if(q.train>0){trains[(q.day,q.train)]=q;continue;}
+                if(q.train>0){
+                    var key=(q.day,q.train);
+                    if(!trains.TryGetValue(key,out var prior)||!prior.cancel)trains[key]=q;
+                    continue;
+                }
                 foreach(var line in lines){
                     if(line.Mainline||line.mode==Bus||line.ferry)continue;
                     if(string.Equals(line.name,q.text,StringComparison.OrdinalIgnoreCase)

@@ -13,13 +13,18 @@ namespace Haven
     public sealed partial class Mayor
     {
         bool extraLayers,wageMap;
+        int tradeMode;
+        static readonly string[] TradeModes={"Output","Firm health","Demand"};
+        static readonly string[] HealthBands={"To let","Low cash","Losses","Watch","Profit"};
+        bool TradeMap=>layer==Layer.Productivity&&tradeMode!=0;
+        string InsightName=>TradeMap?TradeModes[tradeMode]:Layers[(int)layer];
         int continuing,raised,lowered;
         int insightRevision=-1;
         Layer measured;
         readonly Dictionary<int,MetricSample> insights=new();
         static readonly string[] AssetLabels={"Debt","$0–5k","$5–25k","$25–100k","$100k+"};
         static readonly string[] TimeLabels={"0–9 m","10–19 m","20–29 m","30–44 m","45+ m"};
-        string[] InsightLabels=>layer==Layer.Wealth?AssetLabels:layer==Layer.Duration?TimeLabels:layer==Layer.Noise?ScoreLabels:PercentLabels;
+        string[] InsightLabels=>TradeMap&&tradeMode==1?HealthBands:layer==Layer.Wealth?AssetLabels:layer==Layer.Duration?TimeLabels:layer==Layer.Noise?ScoreLabels:PercentLabels;
         struct MetricSample
         {
             public long total,extra;
@@ -65,7 +70,12 @@ namespace Haven
                 for(int j=0;j<sim.BuildingCount;j++){
                     int id=sim.BuildingId(j);var t=tiles[id];
                     if(t.build>0)continue;
-                    if(layer==Layer.Productivity){
+                    if(TradeMap){
+                        var report=sim.Report(id);
+                        if(!Catalog.Business(report.Kind))continue;
+                        int score=tradeMode==1?report.TradingScore:sim.TradeDemand(id);
+                        if(score>=0)insights[id]=new MetricSample{count=1,total=score};
+                    }else if(layer==Layer.Productivity){
                         var crew=sim.Report(id).Crew;
                         if(crew.Positions>0)insights[id]=new MetricSample{count=crew.Positions,total=crew.Output,extra=crew.Absent};
                     }else if(layer==Layer.Employment&&t.kind!=Kind.Homes){
@@ -111,7 +121,22 @@ namespace Haven
                 var r=R(x+16+163*(i%2),top+28+48*(i/2),155,40);
                 if(Button(r,Layers[(int)mode],layer==mode)){layer=mode;RefreshMap();}
             }
-            if(layer==Layer.Mobility){
+            if(layer==Layer.Productivity){
+                for(int i=0;i<TradeModes.Length;i++){
+                    if(LotTab(R(x+16+i*107,top+182,104,32),TradeModes[i],tradeMode==i)&&tradeMode!=i){
+                        tradeMode=i;insightRevision=-1;RefreshMap();
+                    }
+                }
+                if(TradeMap){
+                    label.wordWrap=true;
+                    Txt(R(x+17,top+225,312,76),tradeMode==1?
+                        "Low cash means two weeks or less at the recent loss rate. Watch includes firms without a full review.":
+                        "Local demand for this trade and market. Disconnected addresses have no reading. Demand alone cannot guarantee a tenant.",14,White);
+                    label.wordWrap=false;
+                    if(HudLink(R(x+17,top+305,310,36),"Review businesses in trouble  ›",Mint))OpenBusinesses(3);
+                    return;
+                }
+            }else if(layer==Layer.Mobility){
                 bool prior=wageMap;
                 if(LotTab(R(x+16,top+182,155,32),"Net assets",!wageMap))wageMap=false;
                 if(LotTab(R(x+179,top+182,155,32),"Wage bands",wageMap))wageMap=true;

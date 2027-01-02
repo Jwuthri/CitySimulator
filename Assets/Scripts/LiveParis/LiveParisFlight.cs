@@ -267,6 +267,9 @@ namespace Haven
             void Check(bool ok,string msg){
                 if(!ok){Debug.LogError("Live Paris QA failed · "+msg);Application.Quit(1);}
             }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-dataHealthQA")>=0){
+                yield return DataHealthFlight(liveParis);yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-drainageQA")>=0){
                 yield return DrainageFlight(s);yield break;
             }
@@ -438,6 +441,11 @@ namespace Haven
             Check(ParisGeo.LastWeekEnd(Utc(1,1,10))==Utc(1,1,11).AddDays(-7),"counter year boundary");
             Check(ParisGeo.LastWeekEnd(Utc(3,29,4))==Utc(3,22,6)&&ParisGeo.LastWeekEnd(Utc(10,25,4))==Utc(10,18,4),"counter clock change");
             Check(ParisGeo.LastWeekEnd(Utc(4,5,0))==null&&ParisGeo.LastWeekEnd(Utc(11,1,1))==Utc(10,25,2),"skipped and repeated hours");
+            Check(ParisGeo.LastWeekEnd(Utc(4,5,0),2)==Utc(3,22,2),"earlier week across skipped hour");
+            var earlierDates=new[]{Utc(12,19,2),Utc(12,12,2),Utc(12,5,2)};
+            string Counter(int day,int id)=>"{\"iu_ac\":\""+id+"\",\"t_1h\":\"2026-12-"+day+"T02:00:00Z\",\"etat_barre\":\"Ouvert\",\"etat_trafic\":\"Fluide\",\"q\":235,\"k\":1.5}";
+            var fallback=ParisData.Traffic("["+Counter(12,3)+","+Counter(19,1)+","+Counter(26,5)+","+Counter(12,2)+"]",earlierDates,out var trafficStamp);
+            Check(trafficStamp==earlierDates[0]&&fallback.Count==1&&fallback.ContainsKey(1),"latest matching counter hour only");
             Debug.Log("Live Paris QA · last-week timing, clock changes and four airframes checked");
             var line=new[]{Vector3.zero,Vector3.right*60};
             var arc=new ParisArc{points=line,center=line[1]/2};
@@ -489,6 +497,12 @@ namespace Haven
                 var startTime=ParisGeo.Local(data.end.AddHours(-1));
                 Check(startTime.Date==data.local.Date.AddDays(-7)&&startTime.Hour==data.local.Hour,"observed last-week hour");
                 Debug.Log($"Live Paris QA · Paris {data.local:yyyy-MM-dd HH:mm} · traffic {startTime:yyyy-MM-dd HH:mm} · {data.available-data.measured} archive sections");
+            }
+            if(data.comparable>0){
+                var priorHour=ParisGeo.Local(data.comparableEnd.AddHours(-1));
+                Check(data.measured==0&&data.comparableWeeks>=2&&data.comparableWeeks<=4&&
+                    priorHour.Date==data.local.Date.AddDays(-7*data.comparableWeeks)&&priorHour.Hour==data.local.Hour,"earlier Paris counter hour");
+                Debug.Log($"Live Paris QA · {data.comparable} comparable sections at {priorHour:yyyy-MM-dd HH:mm}");
             }
             yield return LiveShot("overview");
             var best=data.arcs.Find(a=>a.current.Valid&&a.lane.HasValue&&a.name.Contains("Gesvres"));

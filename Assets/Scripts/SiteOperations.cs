@@ -44,14 +44,16 @@ namespace Haven
                 }else footer("The diversion is a preview of the latest collection round.");
                 return;
             }
-            row(1,"Staff window",report.ClosingMinute>0?ClockText(report.OpeningMinute)+" – "+ClockText(report.ClosingMinute):"No scheduled shift",false);
             if(t.kind==Kind.School){
-                row(2,"Enrolled",report.Enrollment+"   ·   "+report.TurnedAway+" turned away",report.TurnedAway>0);
-                row(3,"Attendance",report.Today.Attendance+" today",false);
-                row(4,"Teaching capacity",report.Instruction+" places",false);
-                footer("Student entry and staff access are separate.");
+                var d=new SchoolDay(t,report);
+                row(1,"Rated / funded / staffed",$"{d.rated} / {d.funded} / {d.staffed} seats",d.waiting>0);
+                row(2,"Enrolled / waiting",$"{d.enrolled} / {d.waiting}   ·   {d.Care} in care",d.waiting>0);
+                row(3,"Present / teaching limit",$"{d.present} / {d.capacity}   ·   output rounded down",d.Short>0);
+                row(4,"Lessons delivered",$"{d.Delivered}   ·   {d.Rate}   ·   {d.Short} short",d.Short>0);
+                footer(d.Advice(t,report.Crew));
                 return;
             }
+            row(1,"Staff window",report.ClosingMinute>0?ClockText(report.OpeningMinute)+" – "+ClockText(report.ClosingMinute):"No scheduled shift",false);
             bool ready=sim.StaffedStation(selected,minute);
             var order=wallet.civic.order;
             bool busy=t.kind==Kind.Fire&&order.id>0&&order.station==selected&&order.Active;

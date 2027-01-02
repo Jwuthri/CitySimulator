@@ -1,4 +1,5 @@
 """Regional GTFS extracts for the six international Live maps. No API keys."""
+import bisect
 import csv
 import datetime as dt
 import gzip
@@ -26,10 +27,14 @@ SOURCES={
            nyb='https://rrgtfsfeeds.s3.amazonaws.com/gtfs_m.zip',
            ferry='https://nycferry.connexionz.net/rtt/public/utility/gtfs.aspx'),
     8:dict(londong='https://github.com/catenarytransit/gtfs-gb-splitter/releases/download/latest/greater_london.zip'),
-    9:dict(tokyogtfs='https://api-public.odpt.org/api/v4/files/Toei/data/Toei-Train-GTFS.zip'),
-    10:dict(fgc='https://www.fgc.cat/google/google_transit.zip',tbs='https://opendata.tram.cat/GTFS/zip/TBS.zip',tbx='https://opendata.tram.cat/GTFS/zip/TBX.zip'),
+    9:dict(tokyogtfs='https://api-public.odpt.org/api/v4/files/Toei/data/Toei-Train-GTFS.zip',
+           toeibus='https://api-public.odpt.org/api/v4/files/Toei/data/ToeiBus-GTFS.zip'),
+    10:dict(fgc='https://www.fgc.cat/google/google_transit.zip',tbs='https://opendata.tram.cat/GTFS/zip/TBS.zip',tbx='https://opendata.tram.cat/GTFS/zip/TBX.zip',
+            amb='https://www.ambmobilitat.cat/OpenData/google_transit.zip',
+            tmb2359='https://files.mobilitydatabase.org/mdb-2359/latest.zip'),
     11:dict(dxb='https://gitlab.com/Lach-anonym/dubai-gtfs/-/jobs/artifacts/main/raw/gtfs.zip?job=download-republish-gtfs')
 }
+BUS={"toeibus","amb","tmb2359"}
 ZONES=['America/Los_Angeles','America/New_York','Europe/London','Asia/Tokyo','Europe/Madrid','Asia/Dubai']
 MODES={0:3,1:0,2:4,3:2,4:1,5:3,11:2,12:0}
 DAYS=['monday','tuesday','wednesday','thursday','friday','saturday','sunday']
@@ -70,6 +75,87 @@ def service(z,day):
     return start,end,masks
 
 
+def ordered_stops(geom,coords):
+    """Resolve repeated streets and loop terminals without operator distances."""
+    points=list(geom.coords)
+    edges=[]
+    offset=0.
+    for a,b in zip(points,points[1:]):
+        length=math.dist(a,b)
+        if length:
+            edges.append((*a,(b[0]-a[0])/length,(b[1]-a[1])/length,length,offset))
+            offset+=length
+    # For each projection keep the cheapest strictly earlier predecessor.
+    # Both lists are in distance order, so this is linear per stop.
+    states=[(-1.,0.,None)]
+    for x,y in coords:
+        following=[]
+        best=None
+        i=0
+        for u,v,dx,dy,length,start in edges:
+            t=max(0,min(length,(x-u)*dx+(y-v)*dy))
+            at=start+t
+            error=(x-u-t*dx)**2+(y-v-t*dy)**2
+            if error>80**2:continue
+            while i<len(states) and states[i][0]<at:
+                if best is None or states[i][1]<best[1]:best=states[i]
+                i+=1
+            if best is not None:following.append((at,best[1]+error,best))
+        if not following:return None
+        states=following
+    state=min(states,key=lambda item:item[1])
+    result=[]
+    while state[2] is not None:
+        result.append(state[0])
+        state=state[2]
+    return result[::-1]
+
+
+# OpenStreetMap contributors via OpenFreeMap 14/10709/7005, in Dubai
+# survey metres. The westbound flyover starts beyond the clipped tile set.
+# The legacy RTA centre line instead cuts across the middle of the loop.
+DUBAI_RAMP=LineString([
+    (7975,4841),(7988,4858),(8002,4874),(8021,4888),(8030,4895),(8054,4905),
+    (8066,4908),(8092,4914),(8121,4916),(8142,4919),(8165,4925),(8177,4929),
+    (8206,4944),(8225,4958),(8243,4975),(8257,4991),(8269,5008),(8273,5017),
+    (8279,5037),(8281,5057),(8281,5074),(8279,5086),(8275,5100),(8271,5107),
+    (8256,5127),(8244,5139),(8213,5162),(7967,5345)])
+
+def dubai_flyover(geom,pos):
+    entry,exit=(Point(DUBAI_RAMP.coords[i]) for i in (0,-1))
+    if geom.distance(entry)>6 or geom.distance(exit)>6:return geom,pos
+    a,b=geom.project(entry),geom.project(exit)
+    if not 675<b-a<700 or any(a<m<b for m in pos):return geom,pos
+    if substring(geom,a,b).bounds[2]>=8184:return geom,pos
+    before=substring(geom,0,a)
+    after=substring(geom,b,geom.length)
+    merged=LineString([*before.coords,*list(DUBAI_RAMP.coords)[1:-1],*after.coords])
+    extra=merged.length-geom.length
+    return merged,[m if m<=a else m+extra for m in pos]
+
+
+def dubai_express(geom,pos,opposite):
+    """Repair the legacy E100 sea crossing using the other RTA carriageway.
+
+    Only swap the stop-free interval bracketed by matching geometry. The
+    player selects legal forward lanes rather than driving the reverse lane.
+    """
+    if opposite is None or len(pos)!=3:return geom,pos
+    start=geom.project(Point(-9857,-10513))
+    finish=geom.project(Point(6051,8044))
+    if not 0<start<finish<pos[1] or finish-start<30000:return geom,pos
+    if any(geom.distance(Point(p))>3 for p in [(-9857,-10513),(75,4102),(51,8065),(5960,7984)]):
+        return geom,pos
+    a,b=geom.interpolate(start),geom.interpolate(finish)
+    if max(opposite.distance(a),opposite.distance(b))>80:return geom,pos
+    mid=substring(opposite,opposite.project(a),opposite.project(b))
+    if not 20000<mid.length<27000:return geom,pos
+    # Converge to the published station approach over the last 350 m.
+    mid=substring(mid,0,mid.length-350)
+    merged=LineString([*substring(geom,0,start).coords,*mid.coords,*substring(geom,finish,geom.length).coords])
+    return merged,[0.,pos[1]+merged.length-geom.length,merged.length]
+
+
 def compile_feed(z,world,day,tag):
     coverage=service(z,day)
     if not coverage:return
@@ -84,7 +170,7 @@ def compile_feed(z,world,day,tag):
     routes={}
     for row in rows(z,'routes'):
         m=MODES.get(int(row['route_type']))
-        if m is None:continue
+        if m is None or tag in BUS and m!=2:continue
         color=(row.get('route_color') or '').strip().lstrip('#')
         name=(row.get('route_short_name') or row.get('route_long_name') or row['route_id']).strip()[:36]
         if tag=='tokyogtfs':name={'1':'Asakusa','2':'Mita','3':'Shinjuku','4':'Oedo'}.get(row['route_id'],name)
@@ -100,9 +186,12 @@ def compile_feed(z,world,day,tag):
         reader=csv.reader(io.TextIOWrapper(raw,'utf-8-sig',newline=''))
         head=next(reader)
         t,s,q,a,d=(head.index(field) for field in ('trip_id','stop_id','stop_sequence','arrival_time','departure_time'))
+        dist=head.index("shape_dist_traveled") if world==11 and "shape_dist_traveled" in head else None
         for r in reader:
             if not r or r[t] not in trips or r[s] not in stops or not r[a]:continue
-            if inside(stops[r[s]][1],8000):calls[r[t]].append((int(r[q]),r[s],r[a],r[d] or r[a]))
+            if world==11 or inside(stops[r[s]][1],8000):
+                measure=float(r[dist]) if dist is not None and r[dist] else None
+                calls[r[t]].append((int(r[q]),r[s],r[a],r[d] or r[a],measure))
     for tid,trip in calls.items():
         trip.sort()
         indices=[i for i,r in enumerate(trip) if r[1] in near]
@@ -111,22 +200,44 @@ def compile_feed(z,world,day,tag):
         if len(trip)<2:continue
         line,mask,shape=trips[tid]
         first=seconds(trip[0][3])
-        times=[seconds(u)-first for r in trip[1:-1] for u in r[2:]]
+        times=[seconds(u)-first for r in trip[1:-1] for u in r[2:4]]
         last=seconds(trip[-1][2])-first
         if not 0<last<65536 or any(x<0 or x>last for x in times):continue
-        paths[line,shape,tuple(r[1] for r in trip)].append((mask,first,last,*times))
+        paths[line,shape,tuple(r[1] for r in trip),tuple(r[4] for r in trip) if world==11 else ()].append((mask,first,last,*times))
     del calls,trips
     shapes={k[1]:[] for k in paths if k[1]}
+    if world==11 and '3051:3' in shapes:shapes.setdefault('3051:11',[])
     for r in rows(z,'shapes'):
         if r['shape_id'] in shapes:
-            shapes[r['shape_id']].append((int(r['shape_pt_sequence']),xy(r['shape_pt_lat'],r['shape_pt_lon'])))
-    lines={key:LineString([p for _,p in sorted(points)]) for key,points in shapes.items() if len(points)>1}
+            shapes[r['shape_id']].append((int(r['shape_pt_sequence']),xy(r['shape_pt_lat'],r['shape_pt_lon']),float(r.get('shape_dist_traveled') or 0) if world==11 else 0))
+    lines={key:LineString([p for _,p,_ in sorted(points)]) for key,points in shapes.items() if len(points)>1}
     result=[]
-    for (line,shape,ids),runs in paths.items():
+    linear={}
+    if world==11:
+        for key,geom in lines.items():
+            values=[v for _,_,v in sorted(shapes[key])]
+            if values[-1]>0 and all(a<=b for a,b in zip(values,values[1:])):
+                points=list(geom.coords)
+                linear[key]=(values,list(itertools.accumulate([0]+[math.dist(a,b) for a,b in zip(points,points[1:])])))
+    for (line,shape,ids,distances),runs in paths.items():
         coords=[stops[j][1] for j in ids]
         geom=lines.get(shape)
         if geom is not None:
-            measures=[geom.project(Point(p)) for p in coords]
+            # On a loop the closest point to the terminal may be the
+            # departure. Interpolate the operator's chainage instead.
+            if shape in linear and all(d is not None for d in distances):
+                units,metres=linear[shape]
+                def locate(v):
+                    k=bisect.bisect_right(units,v)
+                    if k==0:return 0.
+                    if k>=len(units):return metres[-1]
+                    u=(v-units[k-1])/(units[k]-units[k-1])
+                    return metres[k-1]+u*(metres[k]-metres[k-1])
+                measures=list(map(locate,distances))
+            else:
+                measures=[geom.project(Point(p)) for p in coords]
+                if tag in BUS and any(a>=b for a,b in zip(measures,measures[1:])):
+                    measures=ordered_stops(geom,coords) or measures
             if all(a<=b for a,b in zip(measures,measures[1:])) and measures[-1]-measures[0]>10:
                 geom=substring(geom,measures[0],measures[-1])
                 pos=[v-measures[0] for v in measures]
@@ -136,6 +247,10 @@ def compile_feed(z,world,day,tag):
             if line[0]==1:continue
             geom=LineString(coords)
             pos=list(itertools.accumulate([0]+[math.dist(a,b) for a,b in zip(coords,coords[1:])]))
+        if world==11 and line[0]==2:
+            geom,pos=dubai_flyover(geom,pos)
+            if line[1]=='E100' and shape=='3051:3':
+                geom,pos=dubai_express(geom,pos,lines.get('3051:11'))
         if not 10<geom.length<140000 or len(geom.coords)>65535:continue
         result.append((line,list(geom.coords),[(stops[s][0],v) for s,v in zip(ids,pos)],runs))
     print(tag,start,end,len(result),'paths',sum(len(p[-1]) for p in result),'runs',flush=True)
@@ -158,15 +273,32 @@ def build(world,root,output,download=True):
             with zipfile.ZipFile(file) as z:
                 if sum(f.file_size for f in z.infolist())>1800000000:raise ValueError('oversized GTFS content')
                 feed=compile_feed(z,world,day,tag)
+                if tag in BUS and not feed:raise ValueError("empty bus feed")
                 if feed:feeds.append((tag,*feed))
         except Exception as exc:
             print(tag,exc,flush=True)
-            if download or tag==next(iter(SOURCES[world])):raise
+            if download or tag in BUS or tag==next(iter(SOURCES[world])):raise
     if not feeds:raise ValueError('missing timetable')
     first,last=feeds[0][1:3]
     paths=[]
     tags=[]
     for tag,a,b,ps in feeds:
+        if tag in BUS:
+            # Fill days outside the published calendar with the nearest
+            # available matching weekday, never a different weekday.
+            def remap(mask):
+                bits=0
+                for k in range((last-first).days+1):
+                    j=(first-a).days+k
+                    if j<0:j%=7
+                    if j>(b-a).days:j-=7*((j-(b-a).days+6)//7)
+                    if j>=0 and mask&(1<<j):bits|=1<<k
+                return bits
+            mapped={run[0]:0 for *_,runs in ps for run in runs}
+            for key in mapped:mapped[key]=remap(key)
+            ps=[(line,shape,stops,[(mapped[mask],*times) for mask,*times in runs])
+                for line,shape,stops,runs in ps]
+            a,b=first,last
         if b<first or a>last:continue
         tags.append(tag)
         shift=(a-first).days
@@ -193,7 +325,7 @@ def build(world,root,output,download=True):
             for stop,v in stops:text(stop);write('f',v)
             write('i',len(runs))
             for run in runs:write('Qi'+'H'*(len(run)-2),*run)
-    return dict(date=str(day),feeds=tags,first=str(first),last=str(last))
+    return dict(date=str(day),chainage=world==11,flyover=world==11,express=world==11,tmb_current=world==10,feeds=tags,first=str(first),last=str(last))
 
 
 if __name__=='__main__':
@@ -216,7 +348,7 @@ def update(world,root,seed,force=False):
     now=dt.datetime.now(ZoneInfo(ZONES[world-6])).date()
     origin=dt.date(2026,12,29 if world in (6,7) else 30)
     meta=json.loads((old/'edition.json').read_bytes()) if old!=seed else dict(date=str(origin),streets=str(origin))
-    due=(now-dt.date.fromisoformat(meta['date'])).days>=1
+    due=(world==10 and not meta.get("tmb_current")) or (world==11 and not meta.get("express")) or not BUS.intersection(SOURCES[world]).issubset(meta.get('feeds',[])) or (now-dt.date.fromisoformat(meta['date'])).days>=1
     weekly=(now-dt.date.fromisoformat(meta['streets'])).days>=7
     if not (force or due or weekly):
         print('Current',world,meta)

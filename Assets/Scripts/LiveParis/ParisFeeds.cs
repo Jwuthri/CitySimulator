@@ -15,7 +15,7 @@ namespace Haven
     internal sealed class ParisFeed : IDisposable
     {
         internal readonly string name;
-        internal double last,next;
+        internal double last,next,received;
         internal string issue;
         UnityWebRequest request;
         Task<Action> parsing;
@@ -72,6 +72,7 @@ namespace Haven
                     if(request.downloadedBytes>16000000)throw new InvalidDataException("Response too large");
                     if(!request.isDone)return;
                     if(request.result!=UnityWebRequest.Result.Success)throw new IOException(request.error);
+                    received=now;
                     var raw=request.downloadHandler.data;
                     Release();
                     var parser=decode;
@@ -144,13 +145,17 @@ namespace Haven
             }
             for(int j=pastPlanes.Count-1;j>=0;j--)if(ViewNow-pastPlanes[j].timestamp>100)pastPlanes.RemoveAt(j);
         }
-        internal DateTimeOffset end,bulletin;
-        internal int revision,measured,available;
+        internal DateTimeOffset end,bulletin,comparableEnd;
+        internal int revision,measured,available,comparable,comparableWeeks;
+        internal string CounterLabel=>comparable>0?
+            $"{comparable:N0} {comparableWeeks} weeks ago   ·   {available-comparable:N0} archived":
+            $"{measured:N0} last week   ·   {available-measured:N0} archived";
         internal double now,airStamp;
         internal DateTimeOffset local;
         List<ParisIncident> cityRows=new(),nationalRows=new(),cycleRows=new();
         Dictionary<int,ParisReading> readings=new();
-        DateTimeOffset? requestEnd;
+        long requestHour=-1,sampleHour=-1;
+        bool tryEarlier;
         DateTimeOffset validUntil;
         bool dirty=true;
         double nextCheck;
@@ -181,15 +186,12 @@ namespace Haven
                 return ()=>{history?.Record("cycle",now,record);cycleRows=sample;dirty=true;};
             });
             counts.Poll(now);city.Poll(now);national.Poll(now);air.Poll(now);
-            if(requestEnd!=wanted){
-                requestEnd=wanted;counts.next=Replay?now+.5:0;dirty=true;
+            long hour=utc.ToUnixTimeSeconds()/3600;
+            if(requestHour!=hour){
+                requestHour=hour;tryEarlier=false;dirty=true;
+                if(counts.issue!="Quota limit")counts.next=Replay?now+.5:0;
             }
-            if(place.Paris&&wanted is DateTimeOffset countEnd&&counts.Due(now)&&end!=countEnd){
-                counts.Begin(ParisData.CountURL(countEnd),now,900,raw=>{
-                    var sample=ParisData.Traffic(raw,countEnd);
-                    return ()=>{end=countEnd;readings=sample;dirty=true;};
-                });
-            }
+            if(place.Paris&&hour!=sampleHour&&counts.Due(now))RequestCounts(utc,hour,wanted);
             if(city.Due(now)&&(place.Paris||place.EventsUrl!=null))city.Begin(place.Paris?ParisData.CityURL:place.EventsUrl,now,place.Interval,raw=>{
                 var sample=place.Paris?ParisData.City(raw):place.Events(raw,DateTimeOffset.UtcNow);
                 var record=ParisHistory.Pack(sample);
@@ -197,6 +199,10 @@ namespace Haven
             });
             if(place.Paris&&national.Due(now))national.Begin(ParisData.RoadURL,now,180,raw=>{
                 var sample=ParisData.Roads(raw,DateTimeOffset.UtcNow,out var stamp);
+                if(sample==null)return ()=>{
+                    bulletin=stamp;
+                    throw new InvalidDataException("Road bulletin expired");
+                };
                 var record=ParisHistory.Pack(sample);
                 return ()=>{history?.Record("road",now,record);nationalRows=sample;bulletin=stamp;dirty=true;};
             });
@@ -207,10 +213,32 @@ namespace Haven
                 nextCheck=now+5;
                 if(now-cycleWorks.last>7200&&cycleRows.Count>0){cycleRows.Clear();dirty=true;}
                 if(now-city.last>place.Expiry&&cityRows.Count>0){cityRows.Clear();dirty=true;}
-                if(now-national.last>900&&nationalRows.Count>0){nationalRows.Clear();dirty=true;}
+                if(nationalRows.Count>0&&(now-national.last>900||Math.Abs(now-Epoch(bulletin))>1800)){nationalRows.Clear();dirty=true;}
             }
             if(utc>=validUntil)dirty=true;
             if(dirty)Publish(utc,wanted);
+        }
+
+        void RequestCounts(DateTimeOffset utc,long hour,DateTimeOffset? wanted){
+            // Only request older weeks when a valid response has no readings,
+            // or the last-week local hour was skipped by daylight saving time.
+            bool earlier=tryEarlier||!wanted.HasValue;
+            var dates=new List<DateTimeOffset>(3);
+            if(!earlier)dates.Add(wanted.Value);
+            else for(int week=2;week<=4;week++)
+                if(ParisGeo.LastWeekEnd(utc,week) is DateTimeOffset date)dates.Add(date);
+            var ends=dates.ToArray();
+            counts.Begin(ParisData.CountURL(ends),now,900,raw=>{
+                var sample=ParisData.Traffic(raw,ends,out var stamp);
+                return ()=>{
+                    if(hour!=ViewUtc.ToUnixTimeSeconds()/3600)return;
+                    if(sample.Count==0){
+                        if(earlier)throw new InvalidDataException("No comparable traffic readings");
+                        tryEarlier=true;counts.next=now;return;
+                    }
+                    sampleHour=hour;end=stamp;readings=sample;dirty=true;
+                };
+            });
         }
 
         // A shared anonymous quota of 500 requests per UTC day. Use a local
@@ -279,11 +307,18 @@ namespace Haven
             else{Include(cityRows);Include(nationalRows);Include(cycleRows);}
             reports.Sort((a,b)=>a.Rank!=b.Rank?a.Rank.CompareTo(b.Rank):b.from.CompareTo(a.from));
             int h=ParisGeo.Hour(local);
-            measured=available=0;
+            measured=available=comparable=comparableWeeks=0;comparableEnd=default;
+            bool sameHour=sampleHour==utc.ToUnixTimeSeconds()/3600;
+            bool earlier=sameHour&&end!=wanted;
+            var observed=earlier?ParisGeo.Local(end.AddHours(-1)).DateTime:default;
+            var archive=monday.AddHours(h);
             foreach(var arc in arcs){
                 arc.impact=null;
-                arc.fromLastWeek=end==wanted&&readings.TryGetValue(arc.id,out arc.current);
-                if(!arc.fromLastWeek)arc.current=arc.week[h];
+                bool matched=sameHour&&(!earlier||observed>=archive||!arc.week[h].Valid)&&readings.TryGetValue(arc.id,out arc.current);
+                arc.fromLastWeek=matched&&!earlier;
+                arc.fromComparable=matched&&earlier;
+                if(!matched)arc.current=arc.week[h];
+                else if(earlier)comparable++;
                 else measured++;
                 if(!arc.current.Valid)continue;
                 available++;
@@ -292,6 +327,10 @@ namespace Haven
                     if(!Affects(arc,r))continue;
                     arc.impact=r;break;
                 }
+            }
+            if(comparable>0){
+                comparableEnd=end;
+                comparableWeeks=(local.Date-observed.Date).Days/7;
             }
         }
         // A point-only bulletin does not specify a carriageway. Show its pin,

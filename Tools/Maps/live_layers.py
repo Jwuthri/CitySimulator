@@ -127,6 +127,22 @@ def probe(group):
     print(host,len(results),'tested',sum(isinstance(i,int) and i>0 for i in results.values()),'with points')
 
 
+def samples_for(host, recovered=None):
+    """Replay the supplemental full-page checks only on their original inputs."""
+    raw = (CACHE / (host+".checks")).read_bytes()
+    checks = json.loads(raw)
+    record = Path(__file__).with_name("ParisLayerProbes.json")
+    if record.exists():
+        import hashlib
+        followup = json.loads(record.read_bytes())
+        if (followup["host"] == host and hashlib.sha256(raw).hexdigest() == followup["original_sha256"]
+                and hashlib.sha256((CACHE / (host+".catalog")).read_bytes()).hexdigest() == followup["catalogue_sha256"]):
+            checks.update(followup["counts"])
+            if recovered is not None:
+                recovered.update(dict.fromkeys(followup["counts"],followup["checked"]))
+    return checks
+
+
 def publish(layers):
     # Requiring complete samples keeps an interrupted scan from replacing a
     # working index and lets us distinguish empty answers from HTTP failures.
@@ -134,7 +150,8 @@ def publish(layers):
         checks = CACHE / (host+".checks")
         if not checks.exists() or checks.stat().st_mtime < (CACHE/(host+".catalog")).stat().st_mtime:
             raise ValueError(f"Run --cached --probe before publishing {host}")
-        samples = json.loads(checks.read_text())
+        recovered = {}
+        samples = samples_for(host, recovered)
         entries = [row for row in layers if row['host']==host]
         mapped = nearby = 0
         for row in entries:
@@ -149,6 +166,8 @@ def publish(layers):
                 continue
             mapped+=1
             row["nearby"]=count>0
+            if row['id'] in recovered:
+                row["rechecked"]=recovered[row['id']]
             nearby+=int(count>0)
         print(f"| {host} | {len(entries)} | {mapped} | {nearby} |")
     layers.sort(key=lambda row: 'point' not in row)

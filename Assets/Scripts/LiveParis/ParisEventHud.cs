@@ -19,6 +19,7 @@ namespace Haven
                 passengers.Dispatch(localTime*60,FastRouteRevision);
                 view.Changed(false,sim);RefreshMap(false);
             }
+            plan.ReadTravel(ParisPlaying?liveParis.data:null,liveParis?.transit?.mainline,liveParis?.velib);
             plan.Update(localTime*60,traffic.Conditions,ParisPlaying?liveParis.data:null);
         }
 
@@ -66,7 +67,12 @@ namespace Haven
             }
             Txt(R(x,y+36,327,22),$"Road pressure  +{Min(100,p.wide+p.peak)} max    ·    {p.closed.Count} blocked cells",13,Pearl);
             Txt(R(x,y+58,327,22),$"{passengers.VisitorLoad:N0} event riders aboard    ·    {passengers.Unassigned:N0} unfilled legs",13,Mint,true);
-            Txt(R(x,y+80,327,22),$"{passengers.EventLines} services affected today    ·    model estimates",12,Muted);
+            var effects=R(x,y+80,327,22);
+            bool detours=p.BikeSwitches+p.AffectedTrains>0;
+            Txt(effects,detours?$"Model   ·   SNCF disruptions {p.AffectedTrains}   ·   Vélib’ riders {p.BikeSwitches}":
+                $"{passengers.EventLines} services affected today    ·    model estimates",12,Muted);
+            if(detours&&effects.Contains(mouseUI))
+                tip="Game estimates · delayed and cancelled departures add station traffic. Available bikes replace some taxi trips.";
             int n=p.choices.Count;
             if(n>0){
                 p.selected=(p.selected+n)%n;

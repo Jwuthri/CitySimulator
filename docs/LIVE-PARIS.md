@@ -240,3 +240,9 @@ mkdir -p Build/LiveParis
 ```
 
 See [map and data credits](../Assets/StreamingAssets/Regions/NOTICE.txt) for the database licenses.
+
+### Playable Paris buses
+
+On 2 May 2026 the simulation uses archived departures and ordered stops. Other dates use their own frequency with representative routes by direction. Lines without a pattern keep their aggregate service. Stop demand varies with nearby homes and jobs. Trips reserve space for timed rail connections, carry cohorts between stops and leave overflow for a following service or another mode. Trip times account for boarding, alighting, road queues, traffic lights and mapped bus lanes. Active buses contribute local road pressure. The fleet readout represents simulated service, including sections outside the playable grid. Individual street meshes are illustrative.
+
+Daily line totals use the departure hour of each trip. Stop destinations, passenger counts, congestion effects and delays are estimates. Archived schedules cannot identify actual skipped services or measure passengers aboard. See Tools/Maps/README.md for the paired game-day test and reporting coverage assumptions.

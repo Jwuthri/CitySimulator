@@ -119,10 +119,12 @@ namespace Haven
             LotCard(R(22,y-12,354,411));
             Txt(R(x,y,320,27),school?"Classroom options":"Clinic options · current shift",18,White,true);
             Txt(R(x,y+31,320,23),online?$"{served} served   ·   {waiting} waiting   ·   {ready} staffed":"Restore roads, power and water first",14,online?Mint:Gold);
+            var day=school?new SchoolDay(current,sim.Report(selected)):default;
             void Option(int row,string title,Tile candidate,int upfront,bool second=false){
                 float top=y+66+row*89;
                 Fill(R(x,top-4,318,1),Line);
-                candidate.serviceCut=0;
+                if(!school||row==0)candidate.serviceCut=0;
+                int openCost=Catalog.Upkeep(candidate)-(second?0:Catalog.Upkeep(current));
                 candidate.jobs=Catalog.JobCapacity(candidate);
                 int capacity=school?candidate.jobs*Catalog.PupilsPerTeacher:Catalog.OnDuty(candidate,(int)(localTime*60));
                 int hires=Max(0,candidate.jobs-(second?0:current.jobs));
@@ -130,13 +132,19 @@ namespace Haven
                 int expense=Catalog.Upkeep(candidate)-(second?0:Catalog.Upkeep(current));
                 Txt(R(x,top,210,26),title,15,White,true);
                 Txt(R(x+202,top,115,26),Money(upfront)+" once",13,Gold,true,2);
-                Txt(R(x,top+27,320,23),$"{capacity} at funded limit   ·   {hires} hires   ·   +{Money(expense)}/mo",13,Pearl);
-                Txt(R(x,top+50,320,22),$"Immediate gain 0   ·   Up to {gain} from queue",13,Muted);
+                if(school){
+                    Txt(R(x,top+27,320,23),$"{hires} open posts · {Signed(openCost)} to {Signed(expense)} $/mo",13,Pearl);
+                    string upper=second?"lessons unknown":$"+0–{Min(day.Short,hires*Catalog.PupilsPerTeacher)} lessons";
+                    Txt(R(x,top+50,320,22),$"With hires · +0–{gain} in · {upper}",13,Muted);
+                }else{
+                    Txt(R(x,top+27,320,23),$"{capacity} at funded limit   ·   {hires} hires   ·   +{Money(expense)}/mo",13,Pearl);
+                    Txt(R(x,top+50,320,22),$"Immediate gain 0   ·   Up to {gain} from queue",13,Muted);
+                }
             }
-            Option(0,"Fund and fill posts",current,0);
+            Option(0,school?"Restore local funds":"Fund and fill posts",current,0);
             var larger=current;
             if(current.quality<3){
-                larger.quality++;Option(1,"Expand and fill",larger,UpgradeCost(larger));
+                larger.quality++;Option(1,school?"Expand · no hires":"Expand and fill",larger,UpgradeCost(larger));
             }else Txt(R(x,y+170,318,26),"Expansion limit reached",15,Muted);
             var other=current;other.quality=0;other.jobs=0;other.serviceCut=0;
             if(!school||compareSchoolSite)Option(2,"Second site",other,Catalog.Price(other),true);
@@ -144,7 +152,7 @@ namespace Haven
                 int vacancies=sim.LocalVacancies(selected,sim.Report(selected));
                 int gain=online&&vacancies>0?Min(waiting,Max(0,ready+Catalog.PupilsPerTeacher-served)):0;
                 Txt(R(x,y+237,320,22),$"One teacher   ·   up to {gain} from this queue",14,Mint,true);
-                Txt(R(x,y+260,320,22),$"{ready} staffed / {Catalog.Posts(current)*Catalog.PupilsPerTeacher} seats   ·   {Money(Catalog.Upkeep(current))}/mo",13,Pearl);
+                Txt(R(x,y+260,320,22),$"Before intake · +0–{(vacancies>0?Min(day.Short,Catalog.PupilsPerTeacher):0)} lessons · $0 once",13,Pearl);
                 if(vacancies>0){
                     for(int i=0;i<2;i++)if(Button(R(x+162*i,y+287,156,32),i==0?"Hire teacher":"Transfer staff")){
                         ListOccupants(true);hiring=choosing=true;transfers=i==1;candidateRevision=-1;candidatePage=candidateId=0;return;
@@ -153,8 +161,14 @@ namespace Haven
             }
             if(school&&Button(R(x+162,y+331,158,28),compareSchoolSite?"Staff options":"Second site"))compareSchoolSite=!compareSchoolSite;
             if(Button(R(x,y+331,school?155:320,28),"Compare on map   ›")){CompareAt(selected);return;}
-            Txt(R(x,y+359,320,23),school&&!compareSchoolSite?
-                $"{sim.Report(selected).Today.Attendance} attending · {sim.Report(selected).Instruction} effective seats":"Same footprint and reach until placed on map.",13,Muted);
+            if(school){
+                Txt(R(x,y+362,200,25),$"{Money(Catalog.Upkeep(current))}/mo · {day.Delivered}/{day.present} lessons",13,Muted);
+                if(Button(R(x+200,y+362,120,26),"Track waiting")){
+                    sim.TrackQueue(selected,selected,current,current.group,0);
+                    sim.ReadSchool();
+                    Notify("Tracking current pupils · see service results");
+                }
+            }else Txt(R(x,y+359,320,23),"Same footprint and reach until placed on map.",13,Muted);
         }
 
         void ExpandService(){BeginRenovation();improve=true;ApplyRenovation();}
@@ -202,6 +216,7 @@ namespace Haven
             }
             if(response && t.jobs==0)summary="Awaiting staff   ·   Check hiring and vacancies";
             if(t.kind==Kind.Waste)PickupReport(selected);
+            if(school&&returnSchool==selected&&Button(R(39,649,320,30),"‹  Back to pupil")){BackToFamily();return;}
             if(school&&t.design!=5){
                 LotCard(R(22,555,354,88));
                 Txt(R(39,563,321,21),Catalog.Independent(t)?"Tuition paid by middle & high income families":"Public funding   ·   All income levels",13,Pearl);
@@ -239,7 +254,9 @@ namespace Haven
                 else{
                     settingBudget=false;
                     if(proposedFunding!=100-t.serviceCut){
-                        tiles[selected].serviceCut=(byte)(100-proposedFunding);
+                        var next=t;next.serviceCut=(byte)(100-proposedFunding);
+                        if(school)sim.TrackQueue(selected,selected,next,t.group,0);
+                        tiles[selected]=next;
                         ApplyEdit(new Edit());return;
                     }
                 }

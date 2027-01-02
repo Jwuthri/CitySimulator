@@ -41,6 +41,15 @@ namespace Haven
             if(s.underpass||!map.CanDrive(e)||!life.LegalTurn(e,prev))return false;
             return prev<0||Abs(s.y-map.spans[prev>>1].y)<=.25f&&Vector3.Dot(map.Dir(e),map.Dir(prev))>-.72f;
         }
+        // Only follow tunnel links supplied by the survey topology. Never
+        // use a proximity join to jump between the deck and the road below.
+        bool CoachLane(int e,int prev){
+            ref var s=ref map.spans[e>>1];
+            if(!s.underpass)return BusEdge(e,prev);
+            return region.world==11&&s.half>=2.5f&&map.CanDrive(e)&&map.HasExit(e)
+                &&life.LegalTurn(e,prev)&&(prev<0||Vector3.Dot(map.Dir(e),map.Dir(prev))>0);
+        }
+        bool Daylight(int e)=>!map.spans[e>>1].underpass&&Open(coach,network.poses[e]);
         static float Distance(Vector3 a,Vector3 b){
             float x=a.x-b.x,z=a.z-b.z;
             return Sqrt(x*x+z*z);
@@ -71,9 +80,12 @@ namespace Haven
             repairs[(start,body.bus,incoming)]=result=new();
             var a=Station(body,start);
             int tile=TileAt(a.p),x=tile%Grid.N,z=tile/Grid.N;
+            // A divided Dubai interchange may have several short splits
+            // before the next legal lane. Keep the pavement and sweep tests.
+            bool ramp=body.bus&&region.world==11;
             bool roof=Covered(a.p);
-            float reach=roof?45:32;
-            int radius=roof?3:2;
+            float reach=ramp?50:roof?45:32;
+            int radius=ramp?4:roof?3:2;
             for(int v=Max(0,z-radius);v<=Min(Grid.N-1,z+radius);v++)
             for(int u=Max(0,x-radius);u<=Min(Grid.N-1,x+radius);u++)
             for(int k=map.streets[Grid.Index(u,v)];k>=0;k=map.spans[k].link){
@@ -106,6 +118,7 @@ namespace Haven
         sealed class CoachGraph
         {
             internal readonly List<(int to,float metres)>[] next;
+            internal List<(int to,float metres)>[] incoming;
             internal readonly Pose[] poses;
             internal readonly int[] component;
             internal readonly List<int> sizes=new(){0};
@@ -150,28 +163,43 @@ namespace Haven
         internal HeavyRoads WithCoachGraph(){
             var search=Fork();
             var g=new CoachGraph(map.first.Length);
-            const int workers=7;
-            System.Threading.Tasks.Parallel.For(0,workers,k=>{
+            // The native NYC crash occurred inside Station during parallel
+            // graph construction. Keep that map on its loading thread.
+            int workers=region.world==7?1:7;
+            void BuildLanes(int k){
                 var local=Fork();
                 int n=map.first.Length;
                 for(int e=n*k/workers;e<n*(k+1)/workers;e++){
-                    if(!BusEdge(e,-1))continue;
+                    if(!CoachLane(e,-1))continue;
                     var a=g.poses[e]=local.Station(coach,e);
                     if(a.f==default)continue;
                     var row=g.next[e]=new();
                     for(int j=map.first[e];j>=0;j=map.next[j]){
-                        if(!BusEdge(j,e)||!local.Link(coach,e,j))continue;
+                        if(!CoachLane(j,e)||!local.Link(coach,e,j))continue;
                         var b=local.Station(coach,j);
                         float penalty=5*(1-Vector3.Dot(a.f,b.f));
                         row.Add((j,Distance(a.p,b.p)*(1+.18f*Max(0,3.7f-map.spans[j>>1].half))+penalty));
                     }
+                    if(map.spans[e>>1].underpass)continue;
                     foreach(int j in local.Joins(e,coach)){
                         var b=local.Station(coach,j);
                         row.Add((j,Distance(a.p,b.p)+12+10*(1-Vector3.Dot(a.f,b.f))));
                     }
                 }
-            });
+            }
+            if(!ReadSurvey(g)){
+                if(workers==1){
+                    g=new CoachGraph(map.first.Length);
+                    BuildLanes(0);
+                }else System.Threading.Tasks.Parallel.For(0,workers,BuildLanes);
+            }
+            ExportSurvey(g);
             g.Components();
+            if(region.world==11){
+                g.incoming=new List<(int,float)>[g.next.Length];
+                for(int e=0;e<g.next.Length;e++)if(g.next[e]!=null)
+                    foreach(var arc in g.next[e])(g.incoming[arc.to]??=new()).Add((e,arc.metres));
+            }
             search.network=g;
             return search;
         }
@@ -195,7 +223,7 @@ namespace Haven
                     float score=Distance(goal,q.p)+15*(1-Vector3.Dot(q.f,dir))+Max(0,3.6f-map.spans[k].half)*3;
                     if(component==0){
                         if(score<160&&(!nearest.TryGetValue(group,out float prev)||score<prev))nearest[group]=score;
-                    }else if(score<best&&(!daylight||Open(coach,q))){
+                    }else if(score<best&&(!daylight||Daylight(e))){
                         best=score;pick=e;
                     }
                 }
@@ -235,7 +263,7 @@ namespace Haven
                 var q=network.poses[e];float d=Distance(q.p,goal);
                 float g=cost[e].g;
                 if(priority>g+1.22f*d+.2f)continue;
-                if(e!=start&&(!last||Open(coach,q))){
+                if(e!=start&&(!last||Daylight(e))){
                     float quality=d+12*(1-Vector3.Dot(q.f,heading))+(local?.44f:.08f)*g;
                     if(quality<best){best=quality;found=e;}
                     if(e==target){if(!local)found=e;break;}
@@ -265,6 +293,7 @@ namespace Haven
         // Only the portion passing through this survey needs street matching.
         internal void Match(ParisTransit.Path path){
             float start=float.MaxValue,end=-1;
+            List<(float exit,float entry)> excursions=null;
             for(int i=1;i<path.points.Length;i++){
                 var a=path.points[i-1];var b=path.points[i];
                 if(Max(a.x,b.x)<-4||Max(a.z,b.z)<-4||Min(a.x,b.x)>8196||Min(a.z,b.z)>8196)continue;
@@ -278,7 +307,10 @@ namespace Haven
                     return hi>=lo;
                 }
                 if(!Axis(a.x,b.x-a.x)||!Axis(a.z,b.z-a.z))continue;
-                start=Min(start,Lerp(path.length[i-1],path.length[i],lo));
+                float entry=Lerp(path.length[i-1],path.length[i],lo);
+                if(region.world==11&&end>=0&&entry-end>70)
+                    (excursions??=new()).Add((end,entry));
+                start=Min(start,entry);
                 end=Max(end,Lerp(path.length[i-1],path.length[i],hi));
             }
             if(end<=start)return;
@@ -304,10 +336,89 @@ namespace Haven
                 var alternative=Resolve(path,start,end,group,240,true);
                 if(alternative.error<best.error)best=alternative;
             }
+            if(region.world==11&&best.error>20){
+                var track=TrackShape(path,start,end,false);
+                if(track.course!=null&&track.error<best.error)best=track;
+                if(best.error>55){
+                    var back=TrackShape(path,start,end,true);
+                    if(back.course!=null&&back.error<best.error)best=back;
+                }
+            }
+            // A regional service may leave the map and enter again. Match
+            // both drives independently only if they reach the actual edge.
+            if(excursions!=null&&best.error>35&&TryExcursions(path,start,end,excursions,best.error))return;
+            if(region.world==11&&best.error>35){
+                var direct=FitDrive(path,start,end,best.error);
+                if(direct.course!=null&&direct.error<best.error)best=direct;
+            }
             busLinks+=best.links;
             path.sourcePoints=path.points;path.sourceLength=path.length;
             path.points=best.course.points.ToArray();path.length=best.timing;
             path.bearing=best.course.heading.ToArray();matchedPaths++;
+        }
+        // GTFS centre lines and individual carriageways intersect the city
+        // limits at different distances along a shallow-angle interchange.
+        // Preserve a tight perpendicular bound and require the correct heading.
+        // A return ramp can feed a parallel carriageway up to one
+        // interchange away. Only extend the search at the actual map edge.
+        const float MaxCrossingOffset=225;
+        static bool Crossing(Vector3 p,Vector3 forward,Vector3 reported,bool entry){
+            if(Distance(p,reported)<=25)return true;
+            if(Distance(p,reported)>MaxCrossingOffset)return false;
+            float sign=entry?-1:1;
+            return reported.x>8195&&p.x>8162&&forward.x*sign>.025f
+                ||reported.x< -3&&p.x<14&&forward.x*sign<-.025f
+                ||reported.z>8195&&p.z>8162&&forward.z*sign>.025f
+                ||reported.z< -3&&p.z<14&&forward.z*sign<-.025f;
+        }
+        // A single spacing can miss the approach to a short slip lane.
+        // Keep the candidate with the lowest timed positional error.
+        (Course course,float[] timing,int links,float error) FitDrive(ParisTransit.Path path,float a,float b,float limit){
+            var best=FollowCorridor(path,a,b);
+            if(best.course!=null)limit=Min(limit,best.error);
+            foreach(int step in new[]{32,98}){
+                if(limit<=35)break;
+                for(int i=0;i<2;i++){
+                    var choice=TrackShape(path,a,b,i==1,true,step);
+                    if(choice.course==null||choice.error>=limit)continue;
+                    best=choice;limit=best.error;
+                }
+            }
+            return best;
+        }
+        bool TryExcursions(ParisTransit.Path path,float start,float end,
+            List<(float exit,float entry)> excursions,float baseline){
+            var points=new List<Vector3>();
+            var heading=new List<Vector3>();
+            var times=new List<float>();
+            float a=start,sum=0,weight=0;
+            int links=0;
+            for(int i=0;i<=excursions.Count;i++){
+                float b=i==excursions.Count?end:excursions[i].exit;
+                if(b-a<12)return false;
+                var best=TrackShape(path,a,b,false,true);
+                var back=TrackShape(path,a,b,true,true);
+                if(back.course!=null&&(best.course==null||back.error<best.error))best=back;
+                if(best.course==null||best.error>35){
+                    var direct=FitDrive(path,a,b,best.course==null?float.MaxValue:best.error);
+                    if(direct.course!=null&&(best.course==null||direct.error<best.error))best=direct;
+                }
+                if(Array.IndexOf(Environment.GetCommandLineArgs(),"-heavyQA")>=0)
+                    Debug.Log($"Bus section {path.line.name} {a:F0}-{b:F0} fit={best.course!=null} score={best.error:F1}");
+                if(best.course==null)return false;
+                points.AddRange(best.course.points);
+                heading.AddRange(best.course.heading);
+                times.AddRange(best.timing);
+                sum+=best.error*(b-a);weight+=b-a;
+                links+=best.links;
+                if(i<excursions.Count)a=excursions[i].entry;
+            }
+            if(sum>=baseline*weight)return false;
+            path.sourcePoints=path.points;path.sourceLength=path.length;
+            path.excursions=excursions;
+            path.points=points.ToArray();path.length=times.ToArray();
+            path.bearing=heading.ToArray();matchedPaths++;busLinks+=links;
+            return true;
         }
         (Course course,float[] timing,int links,float error) Resolve(ParisTransit.Path path,
             float start,float end,int group,int spacing,bool local=false){
@@ -337,7 +448,7 @@ namespace Haven
                 var goal=path.Point(m);var heading=path.Tangent(m,17);
                 int target=Nearest(goal,heading,group,last);
                 int from=road[^1];
-                if(target==from&&(!last||road.Count>1&&Open(coach,network.poses[from])))continue;
+                if(target==from&&(!last||road.Count>1&&Daylight(from)))continue;
                 int reached=Connect(from,target,goal,heading,last,road,local);
                 if(reached==from)continue;
                 // Undo an early commitment to the wrong branch of a one-way
@@ -370,13 +481,168 @@ namespace Haven
                 fixedAt.Add((road.Count-1,m));
             }
             if(road.Count<2)throw new InvalidOperationException("No moving road segment");
+            return Timed(path,start,end,road,fixedAt,spacing==110?2.2f:3.3f);
+        }
+        // Dubai has long divided highways that leave the survey. A one-way
+        // entry or exit need not belong to the same cycle as the city centre.
+        // Keep competing approaches until later shape samples resolve forks.
+        // Recover when the local beam runs out of candidates around a
+        // long ramp. Search the complete directed corridor, penalizing
+        // distance from the published shape and opposing directions.
+        (Course course,float[] timing,int links,float error) FollowCorridor(
+            ParisTransit.Path path,float start,float end){
+            var from=path.Point(start);var to=path.Point(end);
+            int count=CeilToInt((end-start)/16);
+            var samples=new Vector3[count+1];
+            var headings=new Vector3[count+1];
+            var tiles=new Dictionary<int,List<int>>();
+            int Cell(Vector3 p)=>FloorToInt(p.x/128)+256*FloorToInt(p.z/128);
+            for(int i=0;i<=count;i++){
+                float at=Lerp(start,end,i/(float)count);
+                var p=samples[i]=path.Point(at);
+                headings[i]=path.Tangent(at,10);
+                for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++){
+                    int cell=Cell(p)+x+256*z;
+                    if(!tiles.TryGetValue(cell,out var ids))tiles[cell]=ids=new();
+                    ids.Add(i);
+                }
+            }
+            var projections=new Dictionary<int,(float deviation,int sample)>();
+            (float deviation,int sample) Project(int e){
+                if(projections.TryGetValue(e,out var old))return old;
+                var q=network.poses[e];
+                float best=265;int sample=-1;
+                if(tiles.TryGetValue(Cell(q.p),out var ids))foreach(int i in ids){
+                    float d=Distance(q.p,samples[i])+20*(1-Vector3.Dot(q.f,headings[i]));
+                    if(d<best){best=d;sample=i;}
+                }
+                return projections[e]=(best,sample);
+            }
+            heap.Clear();cost.Clear();
+            for(int e=0;e<network.next.Length;e++){
+                if(network.next[e]==null)continue;
+                var q=network.poses[e];
+                float d=Distance(q.p,from);
+                if(d>(start>path.surveyStart?MaxCrossingOffset:160)||!Daylight(e)||start>path.surveyStart&&!Crossing(q.p,q.f,from,true))continue;
+                float price=10*d+50*(1-Vector3.Dot(q.f,headings[0]));
+                cost[e]=(price,-1);Push(e,price);
+            }
+            float winner=float.MaxValue;int finish=-1;
+            while(heap.Count>0){
+                var (g,e)=Pop();
+                if(g>=winner)break;
+                if(cost[e].g!=g)continue;
+                var q=network.poses[e];
+                float d=Distance(q.p,to);
+                if(cost[e].parent>=0&&d<(end<path.surveyEnd?MaxCrossingOffset:160)&&Daylight(e)&&
+                    (end==path.surveyEnd||Crossing(q.p,q.f,to,false))){
+                    float price=g+10*d+50*(1-Vector3.Dot(q.f,headings[count]));
+                    if(price<winner){winner=price;finish=e;}
+                }
+                foreach(var arc in network.next[e]){
+                    var next=Project(arc.to);
+                    if(next.sample<0)continue;
+                    float price=g+arc.metres*(1+next.deviation*next.deviation/900);
+                    if(cost.TryGetValue(arc.to,out var prior)&&prior.g<=price)continue;
+                    cost[arc.to]=(price,e);Push(arc.to,price);
+                }
+            }
+            if(finish<0)return default;
+            var road=new List<int>();
+            for(int e=finish;e>=0;e=cost[e].parent)road.Add(e);
+            road.Reverse();
+            var anchors=new List<(int,float)>{(0,start)};
+            for(int i=1;i<road.Count-1;i++){
+                var m=Project(road[i]);
+                float at=Lerp(start,end,m.sample/(float)count);
+                if(m.deviation<55&&at>anchors[^1].Item2+32&&at<end-24)anchors.Add((i,at));
+            }
+            anchors.Add((road.Count-1,end));
+            return Timed(path,start,end,road,anchors,3);
+        }
+        sealed class Trace
+        {
+            internal int edge;
+            internal Trace previous;
+            internal float price,run,at;
+        }
+        (Course course,float[] timing,int links,float error) TrackShape(ParisTransit.Path path,float start,float end,bool backwards,bool boundaries=false,int spacing=55){
+            var graph=backwards?network.incoming:network.next;
+            var choices=new List<Trace>();
+            var fronts=new Dictionary<int,Trace>();
+            float first=backwards?end:start,last=backwards?start:end;
+            var origin=path.Point(first);
+            var dir=path.Tangent(first,20);
+            for(int e=0;e<graph.Length;e++){
+                if(graph[e]==null||graph[e].Count==0)continue;
+                var q=network.poses[e];
+                float d=Distance(q.p,origin);
+                if(boundaries&&first!=path.surveyStart&&first!=path.surveyEnd&&!Crossing(q.p,q.f,origin,!backwards))continue;
+                if(d<(spacing==55?450:boundaries?MaxCrossingOffset:170)&&Daylight(e))
+                    choices.Add(new Trace{edge=e,price=d*2+35*(1-Vector3.Dot(q.f,dir)),at=first});
+            }
+            int count=Max(1,CeilToInt((end-start)/spacing));
+            float step=(end-start)/count;
+            for(int i=1;i<=count;i++){
+                if(choices.Count==0)return default;
+                choices.Sort((a,b)=>a.price.CompareTo(b.price));
+                heap.Clear();fronts.Clear();
+                float at=Lerp(first,last,i/(float)count);
+                var goal=path.Point(at);
+                var heading=path.Tangent(at,20);
+                void Advance(Trace source,float basePrice,float run){
+                    if(graph[source.edge]==null)return;
+                    foreach(var arc in graph[source.edge]){
+                        var q=network.poses[arc.to];
+                        float travel=run+Distance(network.poses[source.edge].p,q.p);
+                        if(travel>step*2.7f+32)continue;
+                        float price=basePrice+.34f*arc.metres;
+                        if(fronts.TryGetValue(arc.to,out var prior)&&prior.price<=price)continue;
+                        fronts[arc.to]=new Trace{previous=source,edge=arc.to,price=price,run=travel,at=at};
+                        Push(arc.to,price);
+                    }
+                }
+                for(int j=0;j<Min(128,choices.Count);j++)
+                    Advance(choices[j],choices[j].price-choices[0].price,0);
+                while(heap.Count>0){
+                    var hit=Pop();
+                    var node=fronts[hit.edge];
+                    if(node.price==hit.priority)Advance(node,node.price,node.run);
+                }
+                choices.Clear();
+                foreach(var node in fronts.Values){
+                    var q=network.poses[node.edge];
+                    if(i==count&&!Daylight(node.edge))continue;
+                    float diff=Distance(goal,q.p);
+                    if(boundaries&&i==count&&last!=path.surveyStart&&last!=path.surveyEnd&&!Crossing(q.p,q.f,goal,backwards))continue;
+                    if(spacing!=55&&i==count)node.price+=diff*4;
+                    node.price+=Min(diff,240)+.22f*diff+1.35f*Abs(step-node.run)+20*(1-Vector3.Dot(q.f,heading));
+                    choices.Add(node);
+                }
+            }
+            if(choices.Count==0)return default;
+            choices.Sort((a,b)=>a.price.CompareTo(b.price));
+            var chain=new List<Trace>();
+            for(var node=choices[0];node!=null;node=node.previous)chain.Add(node);
+            if(!backwards)chain.Reverse();
+            var road=new List<int>();
+            var fixedAt=new List<(int index,float m)>();
+            for(int k=0;k<chain.Count;k++){
+                road.Add(chain[k].edge);
+                if(backwards?k==0||chain[k].at!=chain[k-1].at:k==chain.Count-1||chain[k].at!=chain[k+1].at)
+                    fixedAt.Add((k,chain[k].at));
+            }
+            return Timed(path,start,end,road,fixedAt,3);
+        }
+        (Course course,float[] timing,int links,float error) Timed(ParisTransit.Path path,
+            float start,float end,List<int> road,List<(int index,float m)> fixedAt,float limit){
             // A timetable has its own distance axis. Keep that axis continuous,
             // including the very first and last call. Prevent a short source
             // interval from absorbing an entire detour around a one-way block.
             fixedAt[^1]=(road.Count-1,end);
             var course=new Course();
             var knots=new List<int>{0};
-            Start(coach,first,course);
+            Start(coach,road[0],course);
             for(int k=1;k<fixedAt.Count;k++){
                 for(int j=fixedAt[k-1].index+1;j<=fixedAt[k].index;j++){
                     if(!Link(coach,road[j-1],road[j],course))throw new InvalidOperationException("Stale steering link");
@@ -385,7 +651,7 @@ namespace Haven
             }
             var timing=new float[course.points.Count];
             timing[0]=start;
-            float scale=Max(spacing==110?2.2f:3.3f,course.Length/(end-start)*1.1f);
+            float scale=Max(limit,course.Length/(end-start)*1.1f);
             for(int i=1;i<knots.Count;i++){
                 int lo=knots[i-1],hi=knots[i];
                 float a=course.metres[lo],b=course.metres[hi];

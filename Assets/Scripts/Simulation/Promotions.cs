@@ -8,8 +8,8 @@ namespace Haven
 {
     public partial struct Citizen
     {
-        // Days of work in the current trade. Four days of school count as one.
-        internal int Merit=>Career.Practice+Career.SchoolDays/4;
+        // Days of work in the current trade. Four full lesson equivalents count as one.
+        internal int Merit=>Career.Practice+Career.FullLessons/4;
         // A year of merit for middle pay, three for high pay.
         internal bool Promotable=>Work>=0&&Age>=18&&Age<65&&!Career.PlayerContract&&
             (Career.Level==1&&Merit>=360||Career.Level==2&&Merit>=1080);
@@ -20,6 +20,49 @@ namespace Haven
         // Better-paid posts out of a hundred: middle pay or above, then high pay.
         internal static int2 PayLadder(Kind kind)=>
             kind==Kind.Shops||kind==Kind.Industry?new int2(60,30):new int2(80,45);
+
+        static int RaiseCost(Citizen c){
+            int before=c.Salary;
+            c.IncomeTier=c.Career.Level+1;
+            return (c.Salary-before+29)/30;
+        }
+        static bool RoomForRaise(int used,int hired,int percent)=>(used+1)*100L<=(long)hired*percent;
+
+        // Preview this week's decision using the same rank, tie break and budget.
+        // Only scan on selection or when the city has changed.
+        int reviewResident,reviewRevision=-1;
+        string reviewResult;
+        internal string PromotionNote(Citizen c){
+            if(c.Work<0||c.Age>=65)return "No local promotion review";
+            if(c.Career.Level>=3)return "Top pay band";
+            if(c.Career.PlayerContract)return "Player contract · automatic raises off";
+            var r=Report(c.Work);
+            if(r.Bankrupt)return "Employer closed";
+            if(r.ManualTerms)return "Manual company pay · automatic raises off";
+            if(!c.Promotable)return "Building merit";
+            if(reviewResident==c.Id&&reviewRevision==Revision)return reviewResult;
+            reviewResident=c.Id;reviewRevision=Revision;
+            var used=new int2();Citizen middle=default,high=default;
+            foreach(ref readonly var a in ScheduledRoster){
+                if(a.Work!=c.Work)continue;
+                if(a.IncomeTier>1)used.x++;
+                if(a.IncomeTier>2)used.y++;
+                if(!a.Promotable)continue;
+                ref var best=ref (a.Career.Level==1?ref middle:ref high);
+                if(best.Id==0||a.Merit>best.Merit)best=a;
+            }
+            long margin=Catalog.Business(r.Kind)?r.Today.Profit:long.MaxValue;
+            for(int k=1;k>=0;k--){
+                var winner=k==1?high:middle;
+                if(winner.Id==0)continue;
+                bool room=RoomForRaise(used[k],r.Crew.Hired,PayLadder(r.Kind)[k]);
+                int cost=RaiseCost(winner);
+                if(k==c.Career.Level-1)return reviewResult=!room?"Next pay band full":
+                    cost>margin?"Profit too low for raise":winner.Id!=c.Id?"Another worker ranks first":"Eligible at current weekly review";
+                if(room&&cost<=margin)margin-=cost;
+            }
+            return reviewResult="Awaiting weekly review";
+        }
 
         NativeArray<int> promotionStaff;
         NativeArray<long> promotionBest;
@@ -61,16 +104,14 @@ namespace Haven
                 long margin=Catalog.Business(r.Kind)?r.Today.Profit:long.MaxValue;
                 for(int step=1;step>=0;step--){
                     long pick=best[id*2+step];
-                    if(pick==0||(staff[id*2+step]+1)*100L>(long)r.Crew.Hired*ladder[step])continue;
+                    if(pick==0||!RoomForRaise(staff[id*2+step],r.Crew.Hired,ladder[step]))continue;
                     int at=(int)~(uint)pick;
                     var c=residents[at];
-                    int before=c.Salary;
-                    c.IncomeTier=c.Career.Level+1;
-                    int cost=(c.Salary-before+29)/30;
+                    int cost=RaiseCost(c);
                     if(cost>margin)continue;
                     margin-=cost;
                     // The next census plans the day again and pays the new wage.
-                    c=residents[at];c.Career.Level++;residents[at]=c;
+                    c.Career.Level++;residents[at]=c;
                 }
             }
         }

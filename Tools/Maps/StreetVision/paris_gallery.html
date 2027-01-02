@@ -15,6 +15,13 @@ button,select,a{font:inherit}button,select{border:1px solid var(--line);backgrou
 [hidden]{display:none!important}
 body.paper{background:white}.paper .wrap{padding:0;max-width:none}.paper .top,.paper .toolbar,.paper .meta,.paper #coverage,.paper footer,.paper .caption,.paper .card h3 a,.paper #empty{display:none}.paper #frames{margin:0;gap:4px;align-items:start}.paper .card{border:0;border-radius:0}.paper .card h3{height:32px;min-height:32px;padding:0 12px;font-size:17px}
 @media(max-width:760px){#frames{grid-template-columns:1fr}.maplayout{flex-wrap:wrap}.mapbox,.mapinfo{flex-basis:100%}.wrap{padding-top:15px}.toolbar{align-items:flex-start}.toolbar>.group{width:100%}.paper #frames{grid-template-columns:repeat(3,minmax(0,1fr))}.paper .card h3{font-size:12px}}
+.layers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:10px;margin:18px 0}
+.layers button{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 10px;text-align:left;padding:12px 16px}
+.layers strong{font:500 29px/1.1 Georgia,serif;grid-area:1/2/3/3}.layers small{opacity:.86}
+#scale{display:flex;max-width:520px;margin:0 auto 10px;gap:2px}
+#scale span{flex:1;text-align:center;border-top:10px solid;padding-top:5px}
+#metric{font:500 34px/1.1 Georgia,serif;display:inline-block;margin-right:10px;color:var(--green)}
+#scope{color:var(--muted);font-size:14px}
 </style>
 </head>
 <body>
@@ -38,12 +45,15 @@ body.paper{background:white}.paper .wrap{padding:0;max-width:none}.paper .top,.p
 </section>
 <section id="coverage" hidden aria-label="Paris coverage map">
 <div class="eyebrow">Geographic coverage</div><h2>Survey coverage by arrondissement</h2>
-<p>Counts refer to street-facing walls. Select a district to inspect its coverage and open an available comparison.</p>
+<p id="mapIntro">Select a measure to see the share of street-facing walls in each district. Where only lower floors were photographed, the game estimates the upper floors.</p>
+<div class="layers" id="layers" role="group" aria-label="Photographic coverage across Paris"></div>
 <div class="maplayout">
 <div class="mapbox"><svg id="map" viewBox="0 0 720 520" role="group" aria-label="Paris arrondissement coverage"></svg>
-<div class="legend"><span><i class="swatch" style="background:var(--measured)"></i>Photo-based</span><span><i class="swatch" style="background:#5484a6"></i>Lower floors</span><span><i class="swatch" style="background:var(--inferred)"></i>Inferred</span><span><i class="swatch" style="background:var(--empty)"></i>Existing</span></div>
+<div class="legend" id="scale" aria-label="District share, in ten percentage point steps"></div>
 </div>
-<div class="mapinfo"><label for="mapDistrict">Arrondissement</label> <select id="mapDistrict"></select><h2 id="mapTitle" style="margin-top:14px"></h2><p id="mapName"></p><dl id="mapStats" class="stats"></dl><button id="openDistrict">Open comparison</button><p id="mapNote"></p></div>
+<div class="mapinfo"><label for="mapDistrict">Arrondissement</label> <select id="mapDistrict"></select><h2 id="mapTitle" style="margin-top:14px"></h2><p id="mapName"></p>
+<div id="scope" aria-live="polite"><span id="metric"></span><span id="fraction"></span></div>
+<dl id="mapStats" class="stats"></dl><button id="openDistrict">Open comparison</button><p id="mapNote"></p></div>
 </div>
 </section>
 <footer>Map boundaries from Paris Data. Building and street geometry © OpenStreetMap contributors, via OpenFreeMap. Photo sources carry their individual attribution and licence in the comparison details. City models include procedural interpretation of photographic measurements.</footer>
@@ -163,32 +173,64 @@ $("prev").onclick=()=>move(-1);$("next").onclick=()=>move(1);$("district").oncha
 document.querySelectorAll("[data-angle]").forEach(b=>b.onclick=()=>{angle=b.dataset.angle;showFrame();});
 $("minus").onclick=()=>setZoom(zoom-.5);$("plus").onclick=()=>setZoom(zoom+.5);$("reset").onclick=reset;
 function svgEl(tag,attrs){const el=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);return el;}
+const palette=["#e8efe7","#cfdfd3","#a5cfbc","#76b69d","#458f78","#236b57","#10483b"];
+const city=data.totals,prior=data.prior||{},hasPrior=Object.keys(prior).length>0;
+let layer="compiled";
+const percent=(count,total)=>total?(100*count/total).toFixed(1)+"%":"—";
+function share(n){
+ const s=getStats(n);
+ return layer==="prior"?prior[n]:(s.compiled||0)+(layer==="combined"?(s.partial||0):0);
+}
+for(const [i,color] of palette.entries()){
+ const tick=elem("span",10*i+"%"+(i===palette.length-1?"+":""));tick.style.borderColor=color;$("scale").append(tick);
+}
+function setLayer(name){
+ layer=name;
+ for(const btn of $("layers").children)btn.setAttribute("aria-pressed",String(btn.dataset.layer===layer));
+ selectMap(current);
+}
+function addLayer(name,title,count){
+ const btn=elem("button");btn.dataset.layer=name;btn.setAttribute("aria-pressed",String(layer===name));
+ btn.append(elem("span",title),elem("strong",percent(count,city.edges)),elem("small",fmt(count)+" walls"));
+ btn.onclick=()=>setLayer(name);$("layers").append(btn);
+}
+if(hasPrior)addLayer("prior","Earlier layouts",Object.values(prior).reduce((a,b)=>a+b,0));
+addLayer("compiled",hasPrior?"Updated layouts":"Photo-based layouts",city.compiled||0);
+if(city.partial)addLayer("combined","Including lower floors",(city.compiled||0)+city.partial);
 function drawMap(){
  const map=$("map");map.replaceChildren();
  for(const d of data.districts){
-  const s=getStats(d.arr),total=Math.max(1,Number(s.edges)||0),m=Math.min(total,Math.max(0,Number(s.compiled)||0)),i=Math.min(total-m,Math.max(0,Number(s.inferred)||0));
-  // Proportional bands keep photograph, inferred and remaining walls distinct.
-  const lower=Number(s.partial)||0,pct=m/total*100,lpct=(m+lower)/total*100,ipct=(m+lower+i)/total*100;
-  const defs=svgEl("defs",{}),grad=svgEl("linearGradient",{id:"g"+d.arr,x1:"0%",y1:"0%",x2:"100%",y2:"0%"});
-  for(const [v,c] of [[0,"#187461"],[pct,"#187461"],[pct,"#5484a6"],[lpct,"#5484a6"],[lpct,"#c49a5c"],[ipct,"#c49a5c"],[ipct,"#dce1db"],[100,"#dce1db"]])grad.append(svgEl("stop",{offset:v+"%","stop-color":c}));
-  defs.append(grad);map.append(defs);
-  const path=svgEl("path",{d:d.path,"fill-rule":"evenodd",class:"district"+(d.arr===current?" selected":""),fill:"url(#g"+d.arr+")",tabindex:"0",role:"button","aria-label":label(d.arr)+" "+d.name});
+  const total=getStats(d.arr).edges,count=share(d.arr);
+  const fill=total?palette[Math.min(palette.length-1,Math.floor(10*count/total))]:"#ddd";
+  const hint=label(d.arr)+" · "+d.name+" · "+percent(count,total);
+  const path=svgEl("path",{d:d.path,"fill-rule":"evenodd",class:"district"+(d.arr===current?" selected":""),fill,tabindex:"0",role:"button","aria-label":hint});
   path.onclick=()=>selectMap(d.arr);path.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();selectMap(d.arr);$("mapDistrict").focus();}};
-  const title=svgEl("title",{});title.textContent=label(d.arr)+" · "+d.name;path.append(title);map.append(path);
+  const title=svgEl("title",{});title.textContent=hint;path.append(title);map.append(path);
  }
+ const selection=map.querySelector(".selected");
+ if(selection)map.append(selection);
  for(const d of data.districts){const t=svgEl("text",{x:d.center[0],y:d.center[1],class:"mapnum","text-anchor":"middle","dominant-baseline":"central"});t.textContent=d.arr;map.append(t);}
+ if(data.districts.length&&map.clientWidth){
+  const b=map.getBBox();
+  map.setAttribute("viewBox",[b.x-14,b.y-14,b.width+28,b.height+28].join(" "));
+ }
 }
 function selectMap(n){
  current=n;$("mapDistrict").value=n;drawMap();const d=byDistrict.get(n),s=getStats(n);
  $("mapTitle").textContent=label(n);$("mapName").textContent=d?.name||"";
+ $("metric").textContent=percent(share(n),s.edges);
+ $("fraction").textContent=fmt(share(n))+" of "+fmt(s.edges)+" walls";
  $("mapStats").replaceChildren();
+ if(hasPrior)$("mapStats").append(elem("dt","Earlier photo-based layouts"),elem("dd",fmt(prior[n])));
  for(const [title,key] of [["Street-facing walls","edges"],["Photo-based layouts","compiled"],["Lower floors photographed","partial"],["Inferred walls","inferred"],["Existing geometry","retained"],["Buildings and parts","parts"],["Storefronts","shops"],["Signs read from photos","sign_text_photo"],["Additional close-up readings","sign_text_detail"],["Signs from mapped businesses","sign_text_mapped"]]){
-  $("mapStats").append(elem("dt",title),elem("dd",fmt(s[key]||0)));
+  $("mapStats").append(elem("dt",key==="compiled"&&hasPrior?"Updated photo-based layouts":title),elem("dd",fmt(s[key]||0)));
  }
  const ok=available.includes(n);$("openDistrict").disabled=!ok;$("mapNote").textContent=ok?"A matched comparison is available.":"No comparison capture is available for this district yet.";
 }
+const comparisonIntro=document.querySelector(".top p").textContent;
 function mode(map){
  $("gallery").hidden=map;$("coverage").hidden=!map;
+ document.querySelector(".top p").textContent=map?fmt(city.edges)+" eligible street-facing walls across Paris.":comparisonIntro;
  $("showGallery").setAttribute("aria-pressed",String(!map));$("showMap").setAttribute("aria-pressed",String(map));
  if(map)selectMap(current);else showFrame();
 }
@@ -199,7 +241,7 @@ document.addEventListener("keydown",e=>{if(["SELECT","INPUT","BUTTON","A"].inclu
  if(e.key==="+")setZoom(zoom+.5);if(e.key==="-")setZoom(zoom-.5);if(e.key==="0")reset();
 });
 if(!available.length){$("prev").disabled=$("next").disabled=true;}
-showFrame();drawMap();
+if(query.has("map")||location.hash==="#coverage")mode(true);else showFrame();
 </script>
 </body>
 </html>

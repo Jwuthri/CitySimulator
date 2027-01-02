@@ -50,7 +50,7 @@ namespace Haven
             if(site.build>0)return "Under construction";
             if(site.group==0||site.group!=tiles[child.Home].group)return "Different street network";
             if(!site.power||!site.water)return "Needs water or power";
-            if(Catalog.Independent(site)&&child.IncomeTier<2)return "Tuition out of reach";
+            if(Catalog.Independent(site)&&Journey.HouseholdTier(child,tiles[child.Home])<2)return "Tuition out of reach";
             var active=site;active.serviceCut=0;active.departmentCut=0;
             if(Journey.ServiceDistance(child.Home,id,active,N,wallet.Outreach)==int.MaxValue)return "Outside catchment";
             if(Catalog.Funding(site)==0&&site.departmentCut>=100&&!Catalog.Independent(site))return "Education budget closed";
@@ -111,6 +111,7 @@ namespace Haven
             }
             if(cost>wallet.Money){Notify("Insufficient funds");return;}
             var edit=new Edit{price=cost};edit.ids.Add(id);edit.before.Add(tiles[id]);
+            sim.TrackQueue(id,id,plan,plan.group,0,cost);
             Record(edit);tiles[id]=plan;wallet.Money-=cost;ApplyEdit(edit);
             serviceRevision=-1;
             if(detail==4){

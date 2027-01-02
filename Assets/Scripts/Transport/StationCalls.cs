@@ -11,7 +11,25 @@ namespace Haven
 {
     public sealed partial class CitySim
     {
+        // Find a routable road near the district centre, including partial
+        // districts at the edge of the playable grid. Prefer the nearest one.
+        internal int BeatRoad(ParisCrime.District district){
+            float best=1200*1200;
+            int road=-1;
+            for(int i=0;i<counts[1];i++){
+                int id=roads[i];
+                var pos=Grid.Pos(id%Grid.N,id/Grid.N);
+                float d=(pos-district.Center).sqrMagnitude;
+                if(d>=best||VehicleGroup(id)==0||!district.Contains(pos))continue;
+                best=d;road=id;
+            }
+            return road;
+        }
         internal int PatrolDestination(int hour){
+            if(mobility!=null&&hour>=8&&hour<20){
+                int beat=mobility.Patrol(hour);
+                if(beat>=0)return beat;
+            }
             int n=counts[1];
             return n==0?-1:roads[(int)(((long)State.Day*137+hour*47)%n)];
         }

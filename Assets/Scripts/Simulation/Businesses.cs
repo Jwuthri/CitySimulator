@@ -20,7 +20,13 @@ namespace Haven
     }
 
     [Serializable]
-    public struct ClosedFirm { public int Lot,Opened,Day,Jobs; public string Name,Trade; public bool Branch; }
+    public struct ClosedFirm {
+        public int Lot,Opened,Day,Jobs,Reoccupied;
+        public string Name,Trade;
+        public bool Branch,Tracked;
+        public int[] Workers;
+        public FirmEvent Reason;
+    }
 
     public sealed partial class CityState
     {
@@ -130,6 +136,7 @@ namespace Haven
         internal const int BranchReserve=200;
         const int BranchReach=48,BranchWait=90,MostSites=12,Recent=100,GiveUpShare=80;
         NativeList<int> firmNews;
+        NativeList<int2> discharged;
 
         public Business Business(int lot){
             var r=Report(lot);
@@ -192,17 +199,44 @@ namespace Haven
         void PublishFirms(int day){
             if(firmNews.Length==0)return;
             List<ClosedFirm> closed=null;
+            ClosedFirm[] updated=null;
+            // Link the release recorded by employment, before anyone signs a
+            // new contract. Older saves only know the size of the former team.
+            Dictionary<int,List<int>> released=null;
+            if(Region==null&&discharged.Length>0){
+                released=new();
+                foreach(var pair in discharged){
+                    if(!released.TryGetValue(pair.x,out var ids))released[pair.x]=ids=new();
+                    ids.Add(pair.y);
+                }
+            }
             int story=-1,weight=9;
             foreach(int lot in firmNews){
                 MirrorBrand(lot);
                 if(day==0||!reports.TryGetValue(lot,out var r)||r.Cleared)continue;
                 if(r.Bankrupt){
                     var firm=Business(lot);
-                    (closed??=new()).Add(new ClosedFirm{Lot=lot,Opened=r.Opened,Day=day,Jobs=r.LastLayoffs,Name=firm.Name,Trade=firm.Trade,Branch=r.Branch});
+                    (closed??=new()).Add(new ClosedFirm{Lot=lot,Opened=r.Opened,Day=day,Jobs=r.LastLayoffs,
+                        Name=firm.Name,Trade=firm.Trade,Branch=r.Branch,Reason=r.Recall(0).what,
+                        Tracked=Region==null,Workers=released!=null&&released.TryGetValue(lot,out var ids)?ids.ToArray():Array.Empty<int>()});
                     if(r.LastLayoffs>weight){weight=r.LastLayoffs;story=lot;}
-                }else if((r.Branch||r.Former!=0)&&r.Crew.Positions>weight){weight=r.Crew.Positions;story=lot;}
+                }else{
+                    if(Region==null&&r.Opened==day&&State.ClosedFirms!=null){
+                        var history=updated??State.ClosedFirms;
+                        for(int i=0;i<history.Length;i++){
+                            if(history[i].Lot!=lot)continue;
+                            if(history[i].Reoccupied==0&&history[i].Tracked&&day>history[i].Day){
+                                updated??=(ClosedFirm[])history.Clone();
+                                updated[i].Reoccupied=day;
+                            }
+                            break;
+                        }
+                    }
+                    if((r.Branch||r.Former!=0)&&r.Crew.Positions>weight){weight=r.Crew.Positions;story=lot;}
+                }
             }
             firmNews.Clear();
+            if(updated!=null)State.ClosedFirms=updated;
             if(closed!=null){
                 closed.Reverse();
                 var past=State.ClosedFirms??Array.Empty<ClosedFirm>();

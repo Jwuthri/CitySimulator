@@ -667,9 +667,11 @@ namespace Haven
         }
 
         void SettleServices(int day,bool advance){
+            ReadSchool();
             if(advance){
                 CharterDay();
-                MeasureTrial(ref State.schoolTrial);MeasureTrial(ref State.clinicTrial);
+                if(!State.schoolTrial.study.recorded)MeasureTrial(ref State.schoolTrial);
+                MeasureTrial(ref State.clinicTrial);
                 AccrueDepartment();
                 if (day % 30 == 0)
                 {

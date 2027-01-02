@@ -4,7 +4,7 @@ Uses requests, numpy, scipy, shapely and osmium. Raw inputs stay outside Assets.
 from datetime import datetime
 from pathlib import Path
 from collections import defaultdict
-import csv, gzip, json, math, re, struct, time, unicodedata
+import argparse, csv, gzip, json, math, re, struct, tempfile, time, unicodedata
 import requests
 import numpy as np
 from scipy.spatial import cKDTree
@@ -38,29 +38,120 @@ def fetch(url, target, params=None):
                     for block in response.iter_content(262144): f.write(block)
                 tmp.replace(target)
             return
-        except requests.RequestException:
+        except requests.RequestException as exc:
+            if exc.response is not None and 400 <= exc.response.status_code < 500:
+                raise
             if attempt == 4: raise
             time.sleep(3 * (attempt+1))
 
-def enedis(key):
+def request_for(key, size):
     slug, fields, filters = queries[key]
     url = f'https://opendata.enedis.fr/data-fair/api/v1/datasets/{slug}/lines'
-    params = dict(size=10000,select=fields,**filters)
+    return url, dict(size=size,select=fields,**filters)
+
+
+def source_folder():
+    pointer = cache/'enedis-current.txt'
+    if not pointer.exists():
+        return cache  # Initial locally preserved edition.
+    edition = pointer.read_text().strip()
+    if not re.fullmatch(r'enedis-[0-9]+', edition) or not (cache/edition).is_dir():
+        raise ValueError('Invalid Enedis edition')
+    return cache/edition
+
+
+def enedis(key, folder=None, *, offline=False):
+    folder = folder or source_folder()
+    url, params = request_for(key, 10000)
     page = count = 0
     while url:
-        path = cache/f'{key}-{page}.json'
-        fetch(url,path,params)
+        path = folder/f'{key}-{page}.json'
+        if not offline and (folder==cache or folder.name.startswith('.stage-')):
+            fetch(url,path,params)
         data = json.loads(path.read_bytes())
+        if page==0:
+            total=data['total']
+        if not data['results'] or data.get('total',total)!=total or count+len(data['results'])>total:
+            raise ValueError(f'Inconsistent Enedis page for {key}')
         yield from data['results']
         count += len(data['results'])
+        if count==total:
+            break
         url = data.get('next')
-        if page==0: total=data['total']
-        if count>=total: break
-        if not url or not url.startswith('https://opendata.enedis.fr/'): raise ValueError('incomplete download')
+        if not url or not url.startswith('https://opendata.enedis.fr/data-fair/api/v1/datasets/'):
+            raise ValueError('Incomplete Enedis download')
         params = None
         page += 1
-    assert count==total and count>0
     print(key,count,flush=True)
+
+
+def check_sources():
+    failures = []
+    for key in queries:
+        try:
+            url, params = request_for(key, 1)
+            response = requests.get(url, params=params, timeout=(6,20))
+            response.raise_for_status()
+            data = response.json()
+            if not data['results'] or not data['total']:
+                raise ValueError('Empty result')
+            print('Enedis live source',key,data['total'])
+        except (requests.RequestException,ValueError,KeyError,TypeError) as exc:
+            failures.append(key)
+            print(key,'source unavailable',type(exc).__name__,getattr(getattr(exc,'response',None),'status_code',''))
+    return failures
+
+
+def validate_export(key, folder, *, offline=False):
+    """Check the columns and types actually consumed by the utility model."""
+    missing=set(queries[key][1].split(','))
+    numeric=set((mwh,'nombre_de_logements','conso_totale_mwh','nombre_d_habitants')) & missing
+    count=0
+    for row in enedis(key,folder,offline=offline):
+        if not isinstance(row,dict):
+            raise ValueError(f'Invalid Enedis record for {key}')
+        missing.difference_update([field for field in missing if row.get(field) is not None])
+        if key in ('bt75','hta75','posts75'):
+            geo=json.loads(row['geometry'])
+            kind='Point' if key=='posts75' else 'LineString'
+            points=[geo['coordinates']] if kind=='Point' else geo['coordinates']
+            if (geo['type']!=kind or (kind=='LineString' and len(points)<2)
+                    or any(len(p)!=2 or not (-180<=p[0]<=180 and -90<=p[1]<=90) for p in points)):
+                raise ValueError(f'Invalid Enedis geometry for {key}')
+        else:
+            if not isinstance(row.get('code_iris'),str) or (key=='iris' and not row.get('code_grand_secteur')):
+                raise ValueError(f'Missing Enedis census code for {key}')
+            for field in numeric:
+                value=row.get(field)
+                if value is not None and (not isinstance(value,(int,float)) or not math.isfinite(value)):
+                    raise ValueError(f'Invalid Enedis number for {key}')
+        count+=1
+    if missing:
+        raise ValueError(f'Missing columns for {key}: {sorted(missing)}')
+    return count
+
+
+def refresh_enedis():
+    # Keep the six linked exports together, including the same reporting year.
+    # This step stages source data only. Rebuilding the shipped file is separate.
+    failures=check_sources()
+    if failures:
+        raise SystemExit('Retaining the prior Enedis edition. Failed: '+', '.join(failures))
+    with tempfile.TemporaryDirectory(dir=cache,prefix='.stage-') as temp:
+        folder = Path(temp)
+        prior = source_folder()
+        for key in queries:
+            count = validate_export(key,folder)
+            first = prior/f'{key}-0.json'
+            if first.exists() and count < .8*json.loads(first.read_bytes())['total']:
+                raise ValueError(f'Unexpected drop in {key} coverage')
+        name='enedis-'+str(time.time_ns())
+        folder.rename(cache/name)
+        pointer=cache/'enedis-current.txt'
+        tmp=pointer.with_suffix('.part')
+        tmp.write_text(name)
+        tmp.replace(pointer)
+        print('Validated active source edition',name)
 
 
 def streets():
@@ -380,7 +471,8 @@ def build():
     profile /= profile.mean()
     print('RTE regional MW',baseline,'profile range',profile.min(),profile.max())
     lines += medium+low
-    with out.open('wb') as raw,gzip.GzipFile(filename='',fileobj=raw,mode='wb',mtime=0,compresslevel=6) as f:
+    temp=out.with_suffix('.part')
+    with temp.open('wb') as raw,gzip.GzipFile(filename='',fileobj=raw,mode='wb',mtime=0,compresslevel=6) as f:
         f.write(struct.pack('<4sfffii',b'PU02',water.sum(),grid.sum(),baseline,len(sites),len(lines)))
         f.write(struct.pack('<48f',*profile))
         for kind,x,y,load,name in sites:
@@ -389,6 +481,22 @@ def build():
         # High loads last so that major branches draw above local stubs.
         for segment in sorted(lines,key=lambda s:s[5]):
             f.write(struct.pack('<Bffffff',*segment))
+    temp.replace(out)
     print(len(lines),'segments',len(sites),'sites',out.stat().st_size,'bytes')
 
-if __name__=='__main__': build()
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--check-enedis',action='store_true',help='Check all six live queries and verify cached totals without publishing')
+    mode.add_argument('--refresh-enedis',action='store_true',help='Activate all six fresh source files together after validation')
+    args=parser.parse_args()
+    if args.check_enedis:
+        failures=check_sources()
+        for key in queries:
+            validate_export(key,source_folder(),offline=True)
+        if failures:
+            raise SystemExit('Enedis cached pages verified. Live sources failed: '+', '.join(failures))
+    elif args.refresh_enedis:
+        refresh_enedis()
+    else:
+        build()

@@ -1,0 +1,31 @@
+{
+  "host": "opendata.iledefrance.fr",
+  "checked": "2027-01-02",
+  "original_sha256": "d8bdfe7268ec8524c803aabb52268176ee80f65e923c1efdbf50972f03a14729",
+  "counts": {
+    "arbres-dalignement-sur-la-voirie-departementale-des-hauts-de-seine": 23870,
+    "arbres-remarquables-du-territoire-des-hauts-de-seine-hors-proprietes-privees": 586,
+    "bassins-de-retention-des-hauts-de-seine": 5,
+    "bornes-topographiques-des-hauts-de-seine": 8,
+    "cadastre-vert-des-hauts-de-seine-masses-vertes": 44920,
+    "cadastre-vert-des-hauts-de-seine-les-arbres": 368727,
+    "cartes-postales": 6035,
+    "collecteurs-du-reseau-departemental-dassainissement-des-hauts-de-seine": 23776,
+    "comptages-routiers-lineaires-dans-les-hauts-de-seine": 301,
+    "espaces-naturels-sensibles-et-espaces-naturels-associes-des-hauts-de-seine": 166,
+    "exutoires-en-seine-des-hauts-de-seine": 68,
+    "gabarits-et-limitations-de-poids-des-ponts-des-hauts-de-seine": 145,
+    "amenagements-cyclables": 5729,
+    "hauts-de-seine-etablissements-accueil-petite-enfance": 688,
+    "etablissements-adultes-handicap": 95,
+    "inventaire-botanique-de-larboretum-du-domaine-departemental-de-la-vallee-aux-lou": 0,
+    "lignes-de-tramway-en-projet-dans-les-hauts-de-seine": 4,
+    "partenaires_culturels_des_hauts-de-seine": 314,
+    "plan-departemental-des-itineraires-de-promenade-et-de-randonnee": 886,
+    "stations-de-pompage-des-hauts-de-seine": 41,
+    "stations-de-tramway-en-projet-dans-les-hauts-de-seine": 43,
+    "stations-hydrobiologiques": 11,
+    "zones-de-preemption-des-espaces-naturels-sensibles-des-hauts-de-seine": 0
+  },
+  "catalogue_sha256": "2769d801663ff814b0949baf4cf64ea4821b5096f32bbdb86be2d59a6c264087"
+}

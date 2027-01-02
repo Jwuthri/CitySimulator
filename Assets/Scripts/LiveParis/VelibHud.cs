@@ -9,6 +9,7 @@ namespace Haven
         static string BikeCredit(ParisVelib bikes){
             if(bikes.replay)return "Vélib   ·   Replay   "+ParisVelib.Stamp(bikes.archive.time)+"   ·   Estimated trips";
             if(bikes.UsingBackup)return "Vélib   ·   Paris Data backup   ·   Latest report   "+ParisVelib.Stamp(bikes.backup.reported);
+            if(bikes.Delayed)return "Vélib   ·   Delayed   ·   "+(bikes.reported>0?"Last station report "+ParisVelib.Stamp(bikes.reported):"No station timestamps");
             if(bikes.live==null)return "Vélib   ·   "+bikes.Status+"   ·   Waiting for inventory";
             var data=bikes.live;
             return "Vélib   ·   "+bikes.Status+"   "+ParisVelib.Clock(data.time)+
@@ -72,7 +73,8 @@ namespace Haven
             y+=41;
             var counts=bikes.Counts;
             if(counts==null){
-                Txt(R(x,y,342,54),s.history.Replay?"No inventory recorded at this time.":!s.Paris?"CityBikes   /   "+bikes.Status:"Vélib   /   "+bikes.Status+"\nUse Replay to explore recorded changes.",14,LiveMuted);
+                string latest=bikes.Delayed&&bikes.reported>0?"Last report   "+ParisVelib.Stamp(bikes.reported)+"\n":"";
+                Txt(R(x,y,342,72),s.history.Replay?"No inventory recorded at this time.":!s.Paris?"CityBikes   /   "+bikes.Status:"Vélib   /   "+bikes.Status+"\n"+latest+"Use Replay to explore recorded changes.",14,LiveMuted);
                 return;
             }
             if(!bikes.showDocks){
@@ -89,7 +91,7 @@ namespace Haven
                     $"{bikes.decreases} bikes out   ·   {bikes.increases} in   ·   Latest change":"Waiting for two fresh inventory reports";
                 Txt(R(x,y+23,342,21),note,13,bikes.replay?Gold:LiveMuted);
             }else{
-                Txt(R(x,y,342,23),$"{counts.bikes:N0} available   ·   {counts.count:N0} renting stations",15,White,true);
+                Txt(R(x,y,342,23),$"{counts.bikes:N0} bikes   ·   {counts.count:N0} renting stations",15,White,true);
                 Txt(R(x,y+22,342,22),s.Paris?$"{counts.electric:N0} electric   ·   {counts.free:N0} free docks":$"{counts.free:N0} free docks · CityBikes",13,LiveMuted);
             }
             y+=53;
@@ -122,7 +124,8 @@ namespace Haven
                     Fill(R(x+3,y+12,38,30),color,6);
                     Txt(R(x+3,y+12,38,30),inventory.Open?inventory.Total.ToString():"–",14,Ink,true,1);
                     Txt(R(x+51,y+3,288,22),ParisShort(dock.name,34),14,White,true);
-                    Txt(R(x+51,y+26,288,21),!s.Paris?$"{inventory.Total} bikes   ·   {inventory.free} free docks":inventory.Open?$"{inventory.classic} mech   ·   {inventory.electric} electric   ·   {inventory.free} free":
+                    Txt(R(x+51,y+26,288,21),inventory.stale?inventory.reported>0?"Delayed   ·   "+ParisVelib.Stamp(inventory.reported):"No recent report":
+                        !s.Paris?$"{inventory.Total} bikes   ·   {inventory.free} free docks":inventory.Open?$"{inventory.classic} mech   ·   {inventory.electric} electric   ·   {inventory.free} free":
                         "Rentals unavailable",13,LiveMuted);
                     if(Action(box)){SelectDock(s,i);return;}
                 }else{
@@ -159,9 +162,10 @@ namespace Haven
                 var dock=bikes.stations[bikes.station];
                 var data=bikes.Counts.rows[bikes.station];
                 Txt(R(34,top+11,635,30),ParisShort(dock.name,57),18,White,true);
-                Txt(R(34,top+53,640,24),!s.Paris?$"{data.Total} bikes   /   {data.free} free docks":$"{data.classic} mechanical     /     {data.electric} electric     /     {data.free} free docks",16,Mint,true);
-                Txt(R(34,top+93,477,28),(data.Open?"Rentals open":"Rentals closed")+"   ·   "+
-                    (data.Accepts?"Returns open":"No returns")+"   ·   "+s.place.Coordinates(dock.position),13,LiveMuted);
+                Txt(R(34,top+53,640,24),data.stale?"No recent inventory":!s.Paris?$"{data.Total} bikes   /   {data.free} free docks":$"{data.classic} mechanical     /     {data.electric} electric     /     {data.free} free docks",16,data.stale?Gold:Mint,true);
+                string observed=data.reported>0?"Station report   "+ParisVelib.Stamp(data.reported):s.place.Coordinates(dock.position);
+                Txt(R(34,top+93,477,28),data.stale?observed:(data.Open?"Rentals open":"Rentals closed")+"   ·   "+
+                    (data.Accepts?"Returns open":"No returns")+"   ·   "+observed,13,LiveMuted);
                 if(Button(R(535,top+90,157,34),"Close"))bikes.Clear();
                 return;
             }
@@ -208,7 +212,7 @@ namespace Haven
                         Fill(label,LiveSurface,6);Txt(label,ParisShort(bikes.stations[bikes.station].name,30),13,White,true,1);
                         Fill(R(point.x-17,point.y-14,34,28),White,7);
                         var d=bikes.Counts.rows[bikes.station];
-                        Fill(R(point.x-15,point.y-12,30,24),d.Total>0?Mint:Gold,6);
+                        Fill(R(point.x-15,point.y-12,30,24),d.stale?LiveMuted:d.Total>0?Mint:Gold,6);
                         Txt(R(point.x-15,point.y-12,30,24),d.Open?d.Total.ToString():"–",13,Ink,true,1);
                     }
                 }

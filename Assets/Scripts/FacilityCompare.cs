@@ -18,6 +18,7 @@ namespace Haven {
                     waiting=c.Visit.Start>minute;
                 }
                 if(waiting)queue++;
+                if(school&&Catalog.Independent(candidate)&&Journey.HouseholdTier(c,Tiles[c.Home])<2)continue;
                 if(group==0||sites[c.Home].Group!=group||
                     Journey.ServiceDistance(c.Home,id,candidate,size,State.Outreach)==int.MaxValue)continue;
                 if(!waiting){overlap++;continue;}
@@ -60,7 +61,7 @@ namespace Haven {
             Txt(R(x,y+78,302,23),$"Now +0   ·   After {posts} hires, up to +{gain}",14,AccentInk,true);
             Txt(R(x,y+102,302,23),supplied?$"At least {catchment.queue-gain} still waiting":"Needs road, power and water",13,supplied?SecondaryInk:ErrorInk);
             Txt(R(x,y+126,302,23),$"{Money(price)} once   ·   {Money(Catalog.Upkeep(t))}/mo staffed",13,TypeInk);
-            Txt(R(x,y+150,302,23),"Estimate before reassignment and new demand",12,SecondaryInk);
+            Txt(R(x,y+150,302,23),t.kind==Kind.School?"Existing pupils · lessons depend on reassignment":"Estimate before reassignment and new demand",12,SecondaryInk);
         }
     }
 }

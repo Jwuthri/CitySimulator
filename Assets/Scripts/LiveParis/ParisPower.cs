@@ -15,7 +15,7 @@ namespace Haven
         const string Url="https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-regional-tr/records?"+
             "select=code_insee_region,date_heure,consommation,ech_physiques&where=code_insee_region%3D%2711%27"+
             "%20AND%20consommation%20IS%20NOT%20NULL%20AND%20ech_physiques%20IS%20NOT%20NULL&order_by=date_heure%20DESC&limit=4";
-        readonly ParisFeed feed=new("RTE");
+        internal readonly ParisFeed feed=new("RTE");
         internal DateTimeOffset at;
         internal int demand,exchange;
         internal static (DateTimeOffset,int,int) Parse(string raw,double now){

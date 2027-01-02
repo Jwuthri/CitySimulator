@@ -36,7 +36,7 @@ def apply(path, model, w):
     area = path.with_name("areas.npy")
     cfg = json.loads(path.read_text())
     if (
-        cfg.get("version") not in (1, 2, 3)
+        cfg.get("version") not in (1, 2, 3, 4, 5, 6)
         or cfg["paths"] != model.meta
         or cfg["seed"] != SEED
         or cfg["areas_hash"] != digest(area)
@@ -74,6 +74,14 @@ def apply(path, model, w):
     bg, d.depart = background(d, params)
     if cfg["version"] == 3:
         bg, d.depart = resample(path, cfg, bg, d.depart)
+    if cfg["version"] in (4, 5, 6):
+        bg, d.depart = reconstructed(path, cfg, d, bg, d.depart, len(model.roads.src), model.roads)
+    if cfg["version"] == 6:
+        from .operations import apply_background
+
+        bg, d.depart = apply_background(
+            path.parent / "operations", cfg, model.roads, d, bg, d.depart
+        )
     d.row = np.r_[bg, d.row[n:]]
     distances = np.r_[0.0, np.cumsum(model.roads.metres[d.path], dtype="f8")]
     d.km = np.diff(distances[d.ptr])[d.row] / 1000
@@ -107,3 +115,62 @@ def resample(path, cfg, rows, times):
     ):
         raise ValueError("Traffic assignment does not match the source journeys")
     return rows[ix], start
+
+
+def reconstructed(path, cfg, d, rows, times, edges, roads=None):
+    """Bind the route pool and selection to the original background journeys."""
+    from ..traffic import read
+
+    name = cfg["assignment"]
+    if name not in ("spatial", "history"):
+        raise ValueError("Unknown traffic assignment")
+    movement = cfg.get("version") in (5, 6)
+    if movement and (name != "spatial" or roads is None):
+        raise ValueError("Movements require the withheld-street assignment and road graph")
+    folder = path.parent / ("movements" if movement else "routes")
+    source = folder / (name + ".npz")
+    pool = folder / "pool.npz"
+    if digest(source) != cfg["assignment_hash"] or digest(pool) != cfg["pool_hash"]:
+        raise ValueError("Route pool or traffic assignment changed")
+    result, extra = read(source), read(pool)
+    ix, route, start = result.ix, result.route, result.starts
+    if (
+        str(result.pool) != cfg["pool_hash"]
+        or any(
+            x.ndim != 1 or x.dtype.kind != "i"
+            for x in (
+                extra.path,
+                extra.ptr,
+                extra.source,
+                ix,
+                route,
+                start,
+                result.ids,
+                result.depart,
+            )
+        )
+        or len(extra.ptr) != len(extra.source) + 1
+        or extra.ptr[0] != 0
+        or extra.ptr[-1] != len(extra.path)
+        or np.any(np.diff(extra.ptr) <= 0)
+        or np.any((extra.path < 0) | (extra.path >= edges))
+        or np.any((extra.source < -1) | (extra.source >= len(rows)))
+        or np.any((route < 0) | (route >= len(extra.source)))
+        or len(start) != len(route)
+        or np.any((start < 4 * 3600) | (start >= 12 * 3600))
+        or not len(ix)
+        or ix.min() < 0
+        or ix.max() >= len(rows) + len(route)
+        or not np.array_equal(result.ids, np.r_[rows, route + len(d.ptr) - 1][ix])
+        or result.depart.shape != ix.shape
+        or result.depart.dtype != times.dtype
+        or np.any(abs(result.depart.astype(float) - np.r_[times, start][ix]) > 150)
+    ):
+        raise ValueError("Invalid reconstructed route assignment")
+    if movement:
+        from .od import apply_links
+
+        apply_links(roads, extra.changes)
+    d.ptr = np.r_[d.ptr, len(d.path) + extra.ptr[1:]]
+    d.path = np.r_[d.path, extra.path]
+    return result.ids, result.depart

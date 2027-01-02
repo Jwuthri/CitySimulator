@@ -36,9 +36,11 @@ namespace Haven
         }
         internal struct Stock
         {
+            internal long reported;
+            internal bool stale;
             internal int classic,electric,free,flags;
-            internal bool Open=>(flags&3)==3;
-            internal bool Accepts=>(flags&5)==5&&free>0;
+            internal bool Open=>!stale&&(flags&3)==3;
+            internal bool Accepts=>!stale&&(flags&5)==5&&free>0;
             internal int Total=>classic+electric;
             internal int Slots=>Total+free;
         }
@@ -46,12 +48,32 @@ namespace Haven
         {
             internal long time,reported;
             internal Stock[] rows;
-            internal int count,bikes,electric,free;
+            internal int count,bikes,electric,free,expired;
+            internal int lifetime=195;
+            long lastCheck;
             internal Snapshot(int size){rows=new Stock[size];}
             internal void Set(int i,Stock s){
                 rows[i]=s;
+                if(s.reported>0&&s.reported<=time+30)reported=Math.Max(reported,s.reported);
                 if(s.Open){count++;bikes+=s.Total;electric+=s.electric;}
                 if(s.Accepts)free+=s.free;
+            }
+            internal bool Fresh(int i,double clock){
+                var s=rows[i];
+                return !s.stale&&s.reported>0&&s.reported<=clock+30&&clock-s.reported<=lifetime;
+            }
+            // A recently published GBFS file can contain hours-old reports.
+            // Expire the station itself, including all aggregate availability.
+            internal void Expire(double clock){
+                if(lastCheck==(long)clock)return;
+                lastCheck=(long)clock;
+                for(int i=0;i<rows.Length;i++){
+                    ref var s=ref rows[i];
+                    if(s.stale||Fresh(i,clock))continue;
+                    if(s.Open){count--;bikes-=s.Total;electric-=s.electric;expired++;}
+                    if(s.Accepts)free-=s.free;
+                    s.stale=true;
+                }
             }
         }
 
@@ -62,7 +84,10 @@ namespace Haven
         internal readonly ParisFeed feed;
         readonly ParisFeed city=new("Paris Data · Vélib");
         internal Snapshot backup;
-        internal bool UsingBackup=>!Historical&&showDocks&&backup!=null&&now-backup.time<420&&(live==null||now-live.time>195);
+        internal long reported;
+        internal bool Delayed=>live==null?place.Paris&&reported>0&&now-reported>195:
+            now-live.time>195||place.Paris&&(live.count==0||now-live.reported>195);
+        internal bool UsingBackup=>!Historical&&showDocks&&backup!=null&&backup.count>0&&now-backup.time<420&&(live==null||Delayed);
         internal readonly List<Ride> visible=new();
         internal readonly List<int> nearby=new();
         internal readonly List<ParisIncident> works=new();
@@ -91,9 +116,9 @@ namespace Haven
         internal int increases,decreases,successive;
         internal double now;
         double replayStart;
-        internal bool Ready=>successive>0&&live!=null&&now-live.time<=195;
-        internal Snapshot Counts=>Historical?past:replay?archive:UsingBackup?backup:live;
-        internal string Status=>Historical?past==null?"No recording":"Recorded inventory":feed.issue??(live==null?"Connecting":now-live.time>195?"Feed delayed":!Ready?"Collecting changes":"Station feed");
+        internal bool Ready=>successive>0&&live!=null&&!Delayed;
+        internal Snapshot Counts=>Historical?past:replay?archive:UsingBackup?backup:Delayed?null:live;
+        internal string Status=>Historical?past==null?"No recording":"Recorded inventory":feed.issue??(Delayed?"Station data delayed":live==null?"Connecting":!Ready?"Collecting changes":"Station feed");
         internal static string Clock(long stamp)=>ParisGeo.Local(DateTimeOffset.FromUnixTimeSeconds(stamp)).ToString("HH:mm");
         internal static string Stamp(long stamp)=>ParisGeo.Local(DateTimeOffset.FromUnixTimeSeconds(stamp)).ToString("d MMM HH:mm",System.Globalization.CultureInfo.InvariantCulture);
         static BinaryReader Open(string path,string magic){
@@ -188,10 +213,9 @@ namespace Haven
             var seen=new HashSet<long>();
             foreach(var item in p.data.stations){
                 if(!index.TryGetValue(item.station_id,out var i)||item.num_bikes_available_types==null||!seen.Add(item.station_id))continue;
-                var s=new Stock{free=item.num_docks_available,flags=item.is_installed+2*item.is_renting+4*item.is_returning};
+                var s=new Stock{reported=item.last_reported,free=item.num_docks_available,flags=item.is_installed+2*item.is_renting+4*item.is_returning};
                 foreach(var c in item.num_bikes_available_types){s.classic+=c.mechanical;s.electric+=c.ebike;}
                 if(s.classic<0||s.electric<0||s.free<0||s.Total!=item.num_bikes_available||s.Slots>400)continue;
-                if(item.last_reported<=frame.time)frame.reported=Math.Max(frame.reported,item.last_reported);
                 frame.Set(i,s);
             }
             if(frame.count<stations.Length*.7f||frame.time<=0)throw new InvalidDataException("Incomplete Vélib snapshot");
@@ -210,7 +234,7 @@ namespace Haven
             if(!city.Due(clock))return;
             city.Begin(ParisData.BaseURL+"velib-disponibilite-en-temps-reel/exports/json",clock,180,raw=>{
                 var rows=JsonUtility.FromJson<Mirror>("{\"rows\":"+raw+"}").rows;
-                var result=new Snapshot(stations.Length){time=(long)clock};
+                var result=new Snapshot(stations.Length){time=(long)clock,lifetime=420};
                 var positions=new Dictionary<Vector2Int,int>();
                 Vector2Int Key(Vector3 v)=>new(RoundToInt(v.x),RoundToInt(v.z));
                 for(int i=0;i<stations.Length;i++)positions[Key(stations[i].position)]=i;
@@ -221,25 +245,28 @@ namespace Haven
                     if(!positions.TryGetValue(key,out int j))continue;
                     positions.Remove(key);
                     var flags=(row.is_installed=="OUI"?1:0)+(row.is_renting=="OUI"?2:0)+(row.is_returning=="OUI"?4:0);
-                    result.Set(j,new Stock{classic=row.mechanical,electric=row.ebike,free=row.numdocksavailable,flags=flags});
-                    if(DateTimeOffset.TryParse(row.duedate,out var time))result.reported=Math.Max(result.reported,time.ToUnixTimeSeconds());
+                    if(!DateTimeOffset.TryParse(row.duedate,out var time))continue;
+                    result.Set(j,new Stock{reported=time.ToUnixTimeSeconds(),classic=row.mechanical,electric=row.ebike,free=row.numdocksavailable,flags=flags});
                 }
                 if(result.count<stations.Length*.7f||result.reported<=0)throw new InvalidDataException("Incomplete Paris bike inventory");
-                return ()=>backup=result;
+                return ()=>{result.Expire(now);backup=result;};
             });
         }
         static bool Comparable(Snapshot a,Snapshot b)=>b.time-a.time>=30&&b.time-a.time<=180;
         internal static bool Comparable(Stock a,Stock b)=>a.Open&&b.Open&&a.flags==b.flags&&a.Slots==b.Slots&&
+            (a.reported==0&&b.reported==0||a.reported>0&&b.reported>a.reported&&b.reported-a.reported<=180)&&
             (a.classic-b.classic)*(a.electric-b.electric)>=0&&
             Abs(a.classic-b.classic)+Abs(a.electric-b.electric)<=3;
         internal bool Accept(Snapshot next,double clock){
+            reported=next.reported;
             if(next.time>clock+30||clock-next.time>195||next.time<=(live?.time??0))return false;
             if(live!=null&&next.time-live.time<30)return false;
-            if(live!=null&&Comparable(live,next)){
+            if(place.Paris)next.Expire(clock);
+            if(live!=null&&live.count>0&&next.count>0&&Comparable(live,next)){
                 Infer(live,next,current);
                 successive++;
             }else successive=0;
-            live=next;return true;
+            live=next;return next.count>0;
         }
         void Infer(Snapshot prev,Snapshot next,List<Ride> pool){
             increases=decreases=0;
@@ -296,7 +323,11 @@ namespace Haven
         internal void Tick(double clock,bool online,bool open){
             now=clock;
             feed.Poll(clock);city.Poll(clock);
-            if(online&&place.Paris&&(feed.issue!=null||live!=null&&clock-live.time>195))QueryBackup(clock);
+            if(place.Paris){
+                live?.Expire(clock);backup?.Expire(clock);
+                if(Delayed){current.Clear();successive=0;}
+                if(online&&(feed.issue!=null||Delayed))QueryBackup(clock);
+            }
             if(!open)type=0;
             if(online&&feed.Due(clock))feed.Begin(place.Paris?Url:"https://api.citybik.es/v2/networks/"+place.bikes,clock,place.Paris?62:90,raw=>{
                 var frame=Parse(raw);
@@ -308,9 +339,11 @@ namespace Haven
                 past=null;prior.Clear();at=stamp;
                 if(at>0)try{
                     var next=Parse(history.Read("bikes",stamp));
+                    if(place.Paris)next.Expire(stamp);
                     long previous=history.Find("bikes",380,1);
                     if(previous>0){
                         var before=Parse(history.Read("bikes",previous));
+                        if(place.Paris)before.Expire(previous);
                         int up=increases,down=decreases;
                         if(Comparable(before,next))Infer(before,next,prior);
                         increases=up;decreases=down;

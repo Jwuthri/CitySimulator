@@ -36,6 +36,7 @@ from urllib3.exceptions import HTTPError
 
 ACTIVE = DIR
 CACHE_ONLY = False
+PLAN_ONLY = False
 PLANS = [DIR / "schedule.jsonl"]
 CROPS = DIR / "letters"
 HD = DIR / "hd"
@@ -102,7 +103,7 @@ class SharedLimit(Limit):
 
 def catalog():
     """Pin original picture URL, sensor dimensions and size estimate from the offline catalog."""
-    if ACTIVE.name.startswith("visible"):
+    if ACTIVE.name.startswith("visible") and not PLAN_ONLY:
         items = {}
         # Only camera metadata. Shop bounds and poses must come exclusively
         # from the current survey's own sign and photo journals.
@@ -247,7 +248,7 @@ class Candidates:
     def __init__(self):
         self.items = catalog()
         self.sites = (
-            {s["key"]: s for s in inventories(True)}
+            {s["key"]: {k: s[k] for k in ("left", "right", "width")} for s in inventories(True)}
             if ACTIVE != DIR
             else {s["key"]: s for g in records(DIR / "schedule.jsonl") for s in g["sites"]}
         )
@@ -285,7 +286,7 @@ class Candidates:
             if p["sha256"] != row["sha256"] or p["source"]["licence"] != "etalab-2.0":
                 raise ValueError("Changed wall " + key)
             sid = p["sid"]
-            if ACTIVE.name.startswith("visible") and sid not in self.items:
+            if ACTIVE.name.startswith("visible") and not PLAN_ONLY and sid not in self.items:
                 continue
             item = self.items[sid]
             if p["source"]["hd"] != item["url"]:
@@ -552,7 +553,8 @@ def collect(c, extension=None):
             elif shutil.disk_usage(DIR).free < MIN_FREE + 4 * SINGLE:
                 reason = "storage_floor"
             if not reason and now >= next_refresh:
-                ready = signs_ready()
+                snapshot = CACHE_ONLY and getattr(extension, "snapshot", False)
+                ready = snapshot or signs_ready()
                 c.refresh()
                 excluded = extension.reserved() if extension else set()
                 cached, choices = ranked(c, processed, charged.keys() | excluded)
@@ -565,7 +567,7 @@ def collect(c, extension=None):
                 }
                 atomic(ACTIVE / "letters-plan.json", plan)
                 print("plan", plan, flush=True)
-                next_refresh = float("inf") if ready and not extension else now + 40
+                next_refresh = float("inf") if snapshot or (ready and not extension) else now + 40
             while not reason and len(pending) < 4:
                 if cached:
                     sid, hits = cached.pop()

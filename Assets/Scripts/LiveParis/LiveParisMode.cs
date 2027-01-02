@@ -23,6 +23,7 @@ namespace Haven
         sealed class LiveParisSession : IDisposable
         {
             internal Snapshot previous;
+            internal readonly DataHealth health=new();
             internal bool playable,playing,resumeGame,browse;
             internal double gameHours;
             internal float gameLight;
@@ -116,7 +117,7 @@ namespace Haven
             var atlas=Task.Run(async ()=>world==12?null:new LiveAtlas(updates.seed,await source.ConfigureAwait(false),root));
             var drainage=Task.Run(()=>LiveDrainage.Load(updates.seed,world));
             var utilities=Task.Run(()=>place.Paris?new ParisUtilities(updates.seed):null);
-            var catalog=Task.Run(()=>place.Paris?new ParisLayers(paths["layers"]):null);
+            var catalog=Task.Run(()=>place.Paris?new ParisLayers(paths["layers"],updates.seed):null);
             var bicycles=Task.Run(()=>world==12?null:new ParisVelib(place.Paris?paths["bikes"]:folder,place));
             // Build the first timetable window on the loader threads. The
             // first approach to street scale must not index every GTFS trip.
@@ -414,6 +415,9 @@ namespace Haven
                 bool foreground=Application.isFocused||liveParisQA;
                 s.power.Tick(data.now,foreground);
                 s.seine?.GaugeTick(data.now,foreground);
+            }else{
+                // A request started in play can complete while its status is visible.
+                s.power?.Tick(data.now,false);
             }
             if(s.transit!=null){
                 var observations=s.testRailTime.HasValue?null:s.pulse.service;
@@ -451,7 +455,7 @@ namespace Haven
             var data=s.data;
             float dt=Min(.1f,Time.unscaledDeltaTime);
             if(!liveParisQA&&FinderKeys()){s.pan=false;}
-            else if(!liveParisQA&&s.Layers&&s.layers.typing){
+            else if(!liveParisQA&&!s.health.open&&s.Layers&&s.layers.typing){
                 var layers=s.layers;
                 foreach(char c in Input.inputString){
                     if(c=='\r'||c=='\n'){layers.typing=false;break;}
@@ -460,7 +464,7 @@ namespace Haven
                     layers.Filter();
                 }
                 if(Input.GetKeyDown(KeyCode.Escape)||Input.GetMouseButtonDown(0))layers.typing=false;
-            }else if(!liveParisQA&&s.Transit&&s.transit.busInput){
+            }else if(!liveParisQA&&!s.health.open&&s.Transit&&s.transit.busInput){
                 var transit=s.transit;
                 foreach(char c in Input.inputString){
                     if(c=='\r'||c=='\n'){transit.busInput=false;break;}
@@ -473,6 +477,7 @@ namespace Haven
             }else if(!liveParisQA){
                 if(Input.GetKeyDown(KeyCode.Escape)){
                     if(hideUI)hideUI=false;
+                    else if(s.health.open)s.health.open=false;
                     else if(s.Layers&&s.layers.selected!=null)s.layers.selected=null;
                     else if(s.Layers&&s.layers.active!=null)s.layers.Clear();
                     else if(s.Bikes&&(s.velib.selected!=null||s.velib.station>=0))s.velib.Clear();

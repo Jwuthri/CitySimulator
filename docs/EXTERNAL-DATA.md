@@ -10,7 +10,7 @@ Use this guide to trace a value on screen back to its source. It covers the eigh
 | --- | --- | --- |
 | An aircraft moving now | Unity requests recent aircraft fixes from adsb.lol and reads each position’s timestamp. | A measured position with short extrapolation. Aircraft disappear when the fix expires. |
 | A train moving now | The helper downloads a GTFS timetable. Unity interpolates between calls and can match some operator updates. | Generally a scheduled position. Check the service label for exceptions. |
-| A busy Paris street | Unity requests the matching hour **seven Paris calendar days earlier**, then fills missing sections from a reference week. | Observed volume and occupancy, simulated vehicles, lanes and speeds. Current closure reports arrive separately. |
+| A busy Paris street | Unity requests the matching hour **seven Paris calendar days earlier**, tries weeks two to four if that hour is absent and fills gaps from the archive. | Observed volume and occupancy, simulated vehicles, lanes and speeds. Current closure reports arrive separately. |
 | Riders in a playable Métro carriage | Offline importers fit passenger demand to public counts and timetables. The simulation assigns seats and standing room. | Game passengers. The operator does not report this carriage’s current load. |
 | A crime alert | The game schedules fictional reports using annual police statistics already in the app. | **Recorded** shows official district counts. **Simulated alerts** uses the game clock. Neither supplies live incident locations. |
 
@@ -22,6 +22,16 @@ Most data reaches the app in one of three ways.
 2. **Background update.** The Mac build packages [ParisData](../Tools/Maps/build_updater.sh), a standalone helper. Unity starts it with a seed directory and a writable cache. [live_update.py](../Tools/Maps/live_update.py) dispatches the Paris, world, district and short-interval jobs. The player reads completed files. No Python installation is needed to play.
 3. **Direct request.** Unity’s [ParisFeed](../Assets/Scripts/LiveParis/ParisFeeds.cs) downloads an observation or requested page, decodes and validates it, then publishes the result. Some channels also record a compressed replay sample. A changing animation alone says nothing about the source’s age.
 
+### Reading Data health
+
+Select the **Paris clock ›** in the playable city or **Data health** in the live viewer. The [panel](../Assets/Scripts/LiveParis/DataHealth.cs) reads the active session once per second while open. It preserves the selected activity, including feeds that refresh only in the Boats or Drains view. The regular viewer pauses playable Paris. Replay has its own coverage indicators.
+
+- **Observations** shows report times when available. A recent download can contain expired observations. “Fetched” measures retrieval age when the publisher supplies no usable time. A station network can have missing or late reports even when its newest report is current.
+- **Models & events** uses the applicable forecast interval for models and the file receipt for calendars. A future event date tells you when it takes place. It cannot indicate how recently the listing was checked. Next checks are estimates subject to focus, active tabs, helper wake-ups, rate limits and backoff.
+- **Stored data** shows update dates, coverage and archive use. A current update date can accompany an old operator schedule. A replacement marked **Ready** waits for the activity to close or the city to reopen.
+
+Use the [public probe](DATA-HEALTH-CLI.md) to check endpoints independently of the player. See [Paris source tests and credential setup](PARIS-FRESHNESS.md), [bulk importer repairs and limitations](PROVIDER-REPAIRS.md) and [playable effects](PARIS-DATA-GAMEPLAY.md). The probe and the player's local session can give different readings.
+
 ## City coverage
 
 The number is the map ID used in filenames and cache paths. All eight have an offline city, airport weather, aircraft and local history. IDs 5–11 also have district surveys and the short-interval helper. See [station IDs, data links and road coverage](../Assets/Scripts/LiveParis/README.md#coverage-by-map) and [operator matching rules](../Assets/Scripts/LiveParis/README.md#live-transit-and-events).
@@ -32,8 +42,8 @@ The number is the map ID used in filenames and cache paths. All eight have an of
 | 6 San Francisco | SFMTA Muni and BART schedules, BART real-time predictions and advisories. Union Square uses this city’s feeds. | Bay Wheels, CHP logs (3 min), SFMTA parking meters and sessions, street sweeping, trees and MLB Giants home games. |
 | 7 New York | MTA subway, Manhattan buses and NYC Ferry schedules. Subway Now service estimates and Times Square arrivals derived from MTA data. | Citi Bike, NYC DOT closures (hourly) and historical counts, TLC yellow taxi trips and zones, MTA hourly entries, mapped sidewalks and selected Manhattan event permits. |
 | 8 London | Greater London GTFS via the GB feed splitter. TfL line status and Oxford Circus arrivals. | Santander Cycles, TfL road disruptions (3 min), DfT annual flows, NUMBAT, cycling infrastructure and cultural venues. |
-| 9 Tokyo | Toei rail schedules, reported stations, line information and delay estimates via ODPT. Partial rail coverage. | Docomo Bike Share, MLIT/JARTIC counts (5 min, about 20 min behind), MLIT station use, Tokyo Station indoor plans and PLATEAU buildings. |
-| 10 Barcelona | FGC and TRAM schedules. FGC positions and status. | Bicing, municipal traffic sections and states, street trees, beach reports and Meteocat rainfall. |
+| 9 Tokyo | Toei rail and bus schedules, reported stations, line information and delay estimates via ODPT. Partial rail coverage. | Docomo Bike Share, MLIT/JARTIC counts (5 min, about 20 min behind), MLIT station use, Tokyo Station indoor plans and PLATEAU buildings. |
+| 10 Barcelona | FGC and TRAM schedules plus AMB and TMB buses. FGC positions and status. | Bicing, municipal traffic sections and states, street trees, beach reports and Meteocat rainfall. |
 | 11 Dubai | RTA schedule via Dubai Pulse conversion, archived weekday when out of date. Optional GTFS-RT. | Careem Bike, Salik time and toll assumptions, KHDA school statistics and Dubai Land Department projects. No default road incident feed or drainage map. |
 | 12 Amsterdam | Schiphol and Rotterdam weather, aircraft and recorded history. No world timetable, bike inventory or district/pulse jobs. | Installed points of interest, Waternet drainage and Schiphol rain. |
 
@@ -62,7 +72,7 @@ The simulation reads the files below from the installed Regions folder. Refreshi
 | `ParisMobility.json` | [Mobility import](../Tools/Maps/README.md#playable-demand-and-psglorient-replay) joins INSEE 2022 flows, commune and arrondissement polygons, IDFM surface validations, timetable connections, PSG fixtures and Paris road counters. | Commuter destinations, passenger transfers, surface demand and event-related road pressure. |
 | `ParisSeason.json` | [Season calibration](../Tools/Maps/README.md#paris-season-calibration) uses dated PSG fixtures and attendance, controls, traffic counts, IDFM line data, city works, selected RATP notices, Open-Meteo archive and Orly visibility via Iowa Environmental Mesonet. | Retrospective match effects, weather adjustments, scheduled restrictions and service demand. This archive is distinct from the satellite file `Season5.bin` and the current event calendar. |
 | `ParisUtilities.bin` | [Utility import](../Tools/Maps/paris_utilities.py) combines Enedis infrastructure and demand, Base Adresse Nationale, OSM via Geofabrik, 2025 RTE regional profiles, 2024 Apur/Eau de Paris water totals and reservoir references. | Demand allocation and inferred directions and flows. Current regional MW can scale the model. Seine height is independent of drinking-water demand. |
-| [ParisCrime.json](../Assets/StreamingAssets/Regions/ParisCrime.json) | [Importer](../Tools/Maps/paris_crime.py) extracts eight complete series from the [SSMSI municipal release](https://www.data.gouv.fr/datasets/bases-statistiques-communale-departementale-et-regionale-de-la-delinquance-enregistree-par-la-police-et-la-gendarmerie-nationales), checks the departmental totals and joins [Paris polygons](https://opendata.paris.fr/explore/dataset/arrondissements/) by INSEE code. | 320 counts across 20 districts and two years. Each series keeps its own unit. Only burglary, unarmed robbery and criminal damage generate [simulated reports](../Assets/Scripts/LiveParis/README.md#paris-crime-map). Those reports do not dispatch police or close streets. |
+| [ParisCrime.json](../Assets/StreamingAssets/Regions/ParisCrime.json) | [Importer](../Tools/Maps/paris_crime.py) extracts eight complete series from the [SSMSI municipal release](https://www.data.gouv.fr/datasets/bases-statistiques-communale-departementale-et-regionale-de-la-delinquance-enregistree-par-la-police-et-la-gendarmerie-nationales), checks the departmental totals and joins [Paris polygons](https://opendata.paris.fr/explore/dataset/arrondissements/) by INSEE code. | 320 counts across 20 districts and two years. Each series keeps its own unit. Only burglary, unarmed robbery and criminal damage generate [simulated reports](../Assets/Scripts/LiveParis/README.md#paris-crime-map). During the day, fictional reports from the previous hour can influence patrol destinations for staffed, connected stations. Reports never automatically close streets. |
 
 ## Background updates
 
@@ -109,10 +119,10 @@ These are target intervals under normal conditions. Focus, activity, provider ba
 | --- | --- | --- |
 | [NOAA Aviation Weather](../Assets/Scripts/LiveParis/ParisWeather.cs) | Airport METAR JSON every 10 min while focused. A 48-hour request plus three overlapping historical windows. | Nearest eligible reports in station priority order, up to 90 min old at the selected time. City weather and surface effects are inferred. |
 | [adsb.lol](../Assets/Scripts/LiveParis/ParisFeeds.cs) | JSON within 65 nautical miles, first fix then normally 20 s while focused. Local budget slows after 360 requests and stops at 480 per UTC day. | Up to 30 s of extrapolation. Drop fixes older than 100 s. No invented flights to fill coverage gaps. |
-| [Paris Data road counters](../Assets/Scripts/LiveParis/ParisData.cs) | Request JSON on entry and at an hour change using the previous week’s hour-ending timestamp. Retry failures every 15 min. | Match by directed section. Use the same weekday/hour of the loaded archive for missing readings. The bundled week is 7–13 December 2026. No valid source means no measured value. |
-| Paris road events, Bison Futé and cycle works | City JSON every 5 min, national DATEX II XML every 3 min, cycling works JSON every 30 min while focused. | Discard after 20, 15 and 120 min respectively. Apply published time windows. Only matching reports affect routing or bike estimates. |
+| [Paris Data road counters](../Assets/Scripts/LiveParis/ParisData.cs) | Request JSON on entry and at an hour change using the previous week’s hour-ending timestamp. For an empty or skipped hour, query weeks two to four in one request. Retry failures every 15 min. | Match by directed section. Prefer the nearest usable week, keeping a newer archived value when available. Use the same weekday/hour of the loaded archive for missing readings. The bundled week is 7–13 December 2026. No valid source means no measured value. |
+| Paris road events, Bison Futé and cycle works | City JSON every 5 min, national DATEX II XML every 3 min, cycling works JSON every 30 min while focused. | Reject national bulletins more than 30 min from now. Discard after 20, 15 and 120 min since receipt respectively. Apply published time windows. Only matching reports affect routing or bike estimates. |
 | [Other road feeds](../Assets/Scripts/LiveParis/LiveLocation.cs) | CHP XML and TfL JSON every 3 min, NYC DOT hourly, MLIT/JARTIC every 5 min. | Expire after 10 min for SF/London, 2 h for NYC and 15 min for Tokyo. Permit windows and traffic counts have different meanings from incidents. |
-| [Vélib’ GBFS and CityBikes](../Assets/Scripts/LiveParis/ParisVelib.cs) | Station counts every 62 s in Paris or 90 s on maps 6–11 while focused. Paris mirror every 180 s on failure or stall. | Infer possible trips from samples 30–180 s apart. Reject stale live inventories after 195 s. Mirror data can show docks for under 420 s and never supplies trips. |
+| [Vélib’ GBFS and CityBikes](../Assets/Scripts/LiveParis/ParisVelib.cs) | Station counts every 62 s in Paris or 90 s on maps 6–11 while focused. Paris mirror every 180 s on failure or stall. | Infer possible trips from samples 30–180 s apart. Reject stale live inventories after 195 s. Paris checks individual station report times too. Mirror data can show docks for under 420 s and never supplies trips. |
 | [RTE éCO2mix via ODRÉ](../Assets/Scripts/LiveParis/ParisPower.cs) | Hourly in focused playable Paris. Read complete Île-de-France demand and exchange rows. | Readings older than 3 h are stale. A built-in time profile supplies the network model. |
 | [Hub’Eau Austerlitz](../Assets/Scripts/LiveParis/SeineGauge.cs) | Every 10 min in focused playable Paris or the focused Boats view outside preview and replay. Pair height and discharge at one timestamp. | Hide pairs older than 2 h. Height is relative to gauge zero. The helper also requests a separate height series for replay. |
 | [Batobus](../Assets/Scripts/LiveParis/ParisSeine.cs) | Parse HTML countdowns every 90 s from 09:54 to 21:45 Paris time in focused Boats outside replay, preview and automated QA. | Adjust a matching scheduled estimate by up to 8 min. Return to schedule when stale. No vessel tracking. |
@@ -124,7 +134,9 @@ These are target intervals under normal conditions. Focus, activity, provider ba
 
 | Snapshot | Minimum age | Input and interpretation |
 | --- | --- | --- |
-| `service.json` | 55 s | GTFS-Realtime protobuf or provider JSON for the operators above. New York uses Subway Now estimates derived from MTA data. Match supported line or train identifiers. Service observations expire after 3 min. Schedules can still run. |
+| `service.json` | 55 s | GTFS-Realtime protobuf or provider JSON for the operators above. New York uses Subway Now estimates derived from MTA data. Match supported line or train identifiers. Service observations expire 3 min after receipt. Paris checks each feed header within 10 min of the request, reports missing providers and retains the last snapshot on total failure. Schedules can still run. |
+| `localweather.json` | 15 min | Paris only. Open-Meteo 15-minute model at 48.859° N, 2.326° E. Data health shows precipitation and temperature for the latest eligible interval up to 15 min old. This estimate never supplies a measured rain interval. |
+| `vigilance.json` | 15 min | Paris only. [Vigicrues IF5 RSS](https://www.vigicrues.gouv.fr/territoire/rss?CdEntVigiCru=IF5) supplies a published colour for the Seine à Paris reach. Data health shows the dated bulletin for up to 24 h. It does not generate game floods or issue safety advice. |
 | `sunlight.json`, `atmosphere.json` | 1 h, 3 h | Open-Meteo hourly cloud, radiation and gust forecasts, plus CAMS PM2.5, PM10, dust and optical depth. The game samples one city location and estimates local appearance. |
 | `level.json` | 10 min on 5–8, 1 h on 9–11 | Hub’Eau at Austerlitz, NOAA Tides and Currents at SF and The Battery, Environment Agency Tower Pier in London. Open-Meteo Marine modeled sea level for Tokyo, Barcelona and Dubai. Vertical references differ. |
 | `swell.json` | 1 h | Open-Meteo Marine waves, swell and currents at one offshore point for SF, NYC, Tokyo, Barcelona and Dubai. |
@@ -140,7 +152,7 @@ A public listing can change playable crowd estimates, road pressure, transfers a
 
 ### Paris Open data
 
-[ParisLayers.json](../Assets/StreamingAssets/Regions/ParisLayers.json) is an index of datasets. Each entry carries the host, dataset ID, publisher, licence, catalogue date and available query fields. The bundled snapshot covers 12 portals and **4,068 entries**. Of these, **1,599** support a map query, including 1,361 with nearby results during the import. The remaining 2,469 entries are catalogue links. Portals can mirror one another. These totals count catalogue entries. A single dataset can contain many observations.
+[ParisLayers.json](../Assets/StreamingAssets/Regions/ParisLayers.json) is an index of datasets. Each entry carries the host, dataset ID, publisher, licence, catalogue date and available query fields. The bundled snapshot covers 12 portals and **4,068 entries**. Of these, **1,622** support a map query, including 1,382 with nearby results. The remaining 2,446 entries include 20 failed probes and 2,426 directory links. The 2 January 2027 repair restored 23 queries. Existing caches can use these field definitions immediately for matching entries with older or equal catalogue dates. Portals can mirror one another. These totals count catalogue entries. A single dataset can contain many observations.
 
 1. [The importer](../Tools/Maps/live_layers.py) pages through Huwise / OpenDataSoft metadata at `/api/explore/v2.1/catalog/datasets` and tests spatial and licence eligibility. The [portal breakdown](../Assets/Scripts/LiveParis/README.md#coverage-of-the-installed-index-on-29-december-2026) identifies the originals.
 2. [ParisLayers.cs](../Assets/Scripts/LiveParis/ParisLayers.cs) searches the local index. Selecting a mappable entry, **Search here** or **Next 100** requests a page from `https://{host}/api/explore/v2.1/catalog/datasets/{id}/records`. The publisher receives the in-game map centre, a 10 km radius, field selection and page offset. The search text and device location stay out of the request.
@@ -171,6 +183,8 @@ The installed baseline lives in `Tidehaven.app/Contents/Resources/Data/Streaming
 
 ## Checking a release
 
+For online checks, run [check-data-health.py](DATA-HEALTH-CLI.md). For player verification, use the signed Mac build with `./Tools/mac.sh play --no-build --foreground -liveParisQA -mappedWalkQA -dataHealthQA -liveMapTest 5 -logFile "$PWD/Build/health.log"`. Change 5 to another city ID through 12. Add `-parisGameQA` on map 5 to check the playable clock and return path. The test visits each tab, selects sources, saves screenshots next to the log and exits.
+
 - Compare the [region manifest](../Assets/StreamingAssets/Regions/regions.json), [installed files](../Assets/StreamingAssets/Regions) and [source notices](../Assets/StreamingAssets/Regions/NOTICE.txt) with the app’s Regions folder. Check that `Contents/Helpers/ParisData` is present. The helper is built by [build_updater.sh](../Tools/Maps/build_updater.sh).
 - When adding a source, check the importer, the helper’s due interval, the Unity reader’s expiry and the visible label. Update the [README summary](../README.md#external-data), this reference and the [endpoint guide](../Assets/Scripts/LiveParis/README.md). Record any new attribution alongside the shipped data.
 - Run these checks from the project root with the [updater dependencies](../Tools/Maps/updater-requirements.txt). The first six use installed files or test fixtures. The last compares the crime extract to the inputs in `Build/inputs/ParisCrime/`. Use `--fetch --check` on first use to retrieve the pinned sources and verify them against the installed extract.
@@ -179,6 +193,10 @@ The installed baseline lives in `Tidehaven.app/Contents/Resources/Data/Streaming
 python3 -B Tools/check-live-cities.py
 python3 -B Tools/check-live-district.py
 python3 -B Tools/check-live-pulse.py
+python3 -B Tools/Maps/check_paris_freshness.py
+python3 -B Tools/Maps/check_mainline_gaps.py
+python3 -B Tools/check-paris-provider-repairs.py
+python3 -B Tools/test-data-health.py
 python3 -B Tools/Maps/check_live_update.py
 python3 -B Tools/check-paris-events.py
 python3 -B Tools/Maps/check_drainage.py

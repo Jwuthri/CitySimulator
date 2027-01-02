@@ -203,11 +203,17 @@ The [external data reference](docs/EXTERNAL-DATA.md) lists the providers, input 
 | **On demand** | Paris **Open data** pins | Searching the catalogue is local. Selecting a layer or requesting another page sends a spatial query to its publisher. [Catalogue and queries](docs/EXTERNAL-DATA.md#on-demand-and-optional-inputs) |
 | **Simulated** | Individual journeys, passenger loads, flood depths and the crime alert feed | Game rules use the inputs above. Changing every frame does not make a value a live observation. |
 
+### Checking data health
+
+Select the **Paris clock ›** during play or **Data health** at the bottom of any live map. Select a row to see observation and retrieval times, scheduled coverage, errors or fallback behavior. **Models & events** shows forecast hours and calendar downloads. **Stored data** shows local editions. **Close** returns to the same activity. In Paris, **Back to game** resumes play.
+
+For a repeatable eight-city check, run [the public feed checker](docs/DATA-HEALTH-CLI.md). It writes a searchable HTML report plus CSV and JSON with timestamps and next steps. See [Paris source checks](docs/PARIS-FRESHNESS.md), [provider repairs](docs/PROVIDER-REPAIRS.md) and [how the data affects play](docs/PARIS-DATA-GAMEPLAY.md).
+
 ### Reading the Paris layers
 
-- **Traffic** requests the same weekday and hour seven days ago. Missing sections fall back to an archived week. Active road notices are a separate feed.
+- **Traffic** requests the same weekday and hour seven days ago. If the entire hour is missing, the game tries the nearest matching hour two to four weeks earlier. Remaining gaps use the archive. Active road notices are a separate feed.
 - The **Métro** viewer and **All feeds → Transit** use refreshed operator schedules. The playable railway, passenger demand and commuter network have their own [installed data](docs/EXTERNAL-DATA.md#playable-paris).
-- **Crime → Recorded** compares official 2024 and 2025 figures for eight categories across all 20 arrondissements. **Simulated alerts** creates district-level reports on the game clock. The app has no live police dispatch feed.
+- **Crime → Recorded** compares official 2024 and 2025 figures for eight categories across all 20 arrondissements. **Simulated alerts** creates district-level reports on the game clock that can guide staffed patrols. The app has no live police dispatch feed.
 - **Replay** can use up to seven days of locally recorded observations. Coverage depends on what the player received. A first visit can have gaps.
 
 The Mac app includes the updater. Normal use requires no Python installation. See [storage and troubleshooting](docs/EXTERNAL-DATA.md#storage-and-recovery) for cache paths, update logs and offline behavior.

@@ -73,6 +73,7 @@ def valid(folder, job, row):
 
 
 def service(job, work, out, today):
+    missed = {}
     if job=="transit":
         import live_transit as feed
         import check_live_transit as check
@@ -89,7 +90,7 @@ def service(job, work, out, today):
         for name,url in feed.SOURCES.items():
             dest=work/name
             try:
-                subprocess.run(["/usr/bin/curl","-fsSL","--max-time","150","--retry","1","-o",str(dest),url],check=True)
+                subprocess.run(["/usr/bin/curl","-fsSL","--user-agent","Tidehaven local map viewer/1.0","--max-time","150","--retry","1","-o",str(dest),url],check=True)
             except subprocess.CalledProcessError:
                 if name!="tracks.geojson":
                     raise
@@ -98,14 +99,14 @@ def service(job, work, out, today):
                 shutil.copyfile(Path(__file__).with_name(name),dest)
         check.OUT=out/"ParisMainline.bin"
         with zipfile.ZipFile(work/"sncf.zip") as sncf, zipfile.ZipFile(work/"eurostar.zip") as euro:
-            feed.compile_feed(sncf,euro,check.OUT)
-        check.verify()
+            missed = feed.compile_feed(sncf,euro,check.OUT)
+        check.verify(missed)
     with gzip.open(check.OUT) as f:
         magic, day, a, b=struct.unpack("<4siBB",f.read(10))
     epoch=dt.datetime.strptime(str(day),"%Y%m%d").date()
     if not epoch+dt.timedelta(days=a)<=today<=epoch+dt.timedelta(days=b):
         raise ValueError("No scheduled coverage today")
-    return str(epoch+dt.timedelta(days=b))
+    return str(epoch+dt.timedelta(days=b)) + (f" · {len(missed)} omitted" if missed else "")
 
 
 def counts(work,out,today):
@@ -121,11 +122,17 @@ def counts(work,out,today):
     return str(start)
 
 
-def layers(work,out,old):
+def layers(work,out,old,seed):
     import live_layers as feed
     feed.CACHE=work
     feed.OUT=out/"ParisLayers.json"
     cached={(r["host"],r["id"]):r for r in json.loads((old/feed.OUT.name).read_bytes())["layers"]}
+    # An existing cache may predate newly verified spatial queries in the app.
+    if old!=seed:
+        for item in json.loads((seed/feed.OUT.name).read_bytes())["layers"]:
+            key=(item["host"],item["id"])
+            if item.get("rechecked") and "point" in item and "point" not in cached.get(key,{}):
+                cached[key]=item
     feed.download()
     rows=feed.compile_index()
     if len(rows)<len(cached)*.75:
@@ -187,13 +194,13 @@ def compile_job(job, work, out, old, seed, today):
     if job=="counts":
         return counts(work,out,today)
     if job=="boats":
-        from update_boats import refresh
+        from update_boats import refresh, summary
         file=old/"ParisBoats.json"
         data=refresh(today,json.loads(file.read_bytes())["days"] if file.exists() else [])
         write_json(out/file.name,data)
-        return str(3-len(data["missing"]))+"/3 operators"
+        return summary(data,today)
     if job=="layers":
-        return layers(work,out,old)
+        return layers(work,out,old,seed)
     if job=="footfall":
         from live_footfall import compile_profiles
         return compile_profiles(work,out,today)

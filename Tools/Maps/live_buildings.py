@@ -1,30 +1,38 @@
 """Read only the metadata and intersecting columns of Overture building tiles."""
 from regions import cache, out, regions
-import json,math,requests,threading,time,sys
+import json,math,sys
+import overture_catalog
 from concurrent.futures import ThreadPoolExecutor
 import pyarrow.parquet as pq
 import pyarrow.fs as fs
 import numpy as np
 edition="2026-12-16.0"
-base='https://stac.overturemaps.org/'+edition+'/buildings/building/'
 root=cache/'LiveAtlas'/edition
 root.mkdir(parents=True,exist_ok=True)
-tls=threading.local()
-def item(url):
-    dest=root/url.split('/')[-1]
-    if not dest.exists():
-        if not hasattr(tls,'s'):tls.s=requests.Session()
-        for retry in range(3):
-            try:
-                r=tls.s.get(url,timeout=20);r.raise_for_status()
-                dest.write_text(json.dumps(r.json()))
-                break
-            except requests.RequestException:time.sleep(2**retry)
-    return json.loads(dest.read_text())
 def index():
-    links=item(base+'collection.json')['links']
-    with ThreadPoolExecutor(4) as pool:
-        return list(pool.map(item,[q['href'] for q in links if q['rel']=='item']))
+    # Preserve the pinned STAC edition for offline rebuilds when complete.
+    old=root/'collection.json'
+    if old.exists():
+        items=[root/link['href'].split('/')[-1] for link in json.loads(old.read_bytes())['links']
+               if link['rel']=='item']
+        if items and all(p.is_file() for p in items):
+            return [json.loads(p.read_bytes()) for p in items]
+    cached=root/'s3-index.json'
+    if cached.exists():
+        return json.loads(cached.read_bytes())
+    items=overture_catalog.partitions('buildings',edition)
+    # building_names.py also reads the per-partition JSON by numeric ID.
+    for item in items:
+        file=root/(item['id']+'.json')
+        if not file.exists():
+            tmp=file.with_suffix('.part')
+            tmp.write_text(json.dumps(item))
+            tmp.replace(file)
+    temp=cached.with_suffix('.part')
+    temp.write_text(json.dumps(items))
+    temp.replace(cached)
+    return items
+
 def intersects(bb,a,b,x,y):
     return bb[0]<x and bb[1]<y and bb[2]>a and bb[3]>b
 def box(i):

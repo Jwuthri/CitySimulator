@@ -104,7 +104,7 @@ def mouches(page, today):
 
 def pdf_days(text,today):
     result={}
-    text=plain(text)
+    text=re.sub(r'(?<=\d)infos pratiques',' infos pratiques',plain(text))
     periods=list(DATES.finditer(text))
     for i,period in enumerate(periods):
         first,last=dates(period)
@@ -142,8 +142,8 @@ def parisiens(today):
             if (urlparse(url).hostname=='www.bateauxparisiens.com' and url.startswith('https://')
                 and 'horaire' in url.lower() and url.lower().endswith('.pdf')):
                 urls.append(url)
-    except requests.RequestException:
-        pass
+    except requests.RequestException as exc:
+        print('Bateaux Parisiens season page unavailable',exc)
     for url in dict.fromkeys(urls[:3]+[PDF]):
         try:
             r=requests.get(url,timeout=25)
@@ -175,3 +175,17 @@ def refresh(today, previous):
     if len(missing)==3:
         raise ValueError('No usable boat calendar')
     return dict(days=list(by_day.values()),missing=missing)
+
+
+def summary(data,today):
+    missing=data['missing']
+    text=f'{3-len(missing)}/3 operators'
+    for line in missing:
+        if any(day['line']==line and day['date']==today.isoformat() for day in data['days']):
+            status='cached'
+        elif line==2 and dt.date(2026,11,2)<=today<=dt.date(2027,3,25):
+            status='winter table'
+        else:
+            status='estimate'
+        text+=' · '+('Batobus','Mouches','Parisiens')[line]+' '+status
+    return text

@@ -18,7 +18,39 @@ namespace Haven
         static List<Household> Homes(CitySim sim)=>Enumerable.Range(0,sim.Homes.Households).Select(i=>sim.Homes.At(i)).ToList();
         static double Mean(IEnumerable<int> values)=>values.DefaultIfEmpty().Average();
 
+        internal static void Instruction(){
+            var r=new Operations{Kind=Kind.School,Enrollment=24,TurnedAway=13,
+                Crew=new Workforce{Hired=1,Output=88},Today=new OperatingTotals{Attendance=24}};
+            var tile=new Tile{kind=Kind.School,level=1};
+            var d=new SchoolDay(tile,r);
+            Check(d.Delivered==21&&d.Short==3&&d.waiting==13,"231 lesson deficit");
+            tile.connected=tile.water=tile.power=true;
+            var outSick=r;outSick.Crew.Output=0;outSick.Crew.Absent=1;
+            var absent=new SchoolDay(tile,outSick);
+            Check(absent.staffed==d.staffed&&absent.Delivered==0&&absent.Advice(tile,outSick.Crew).Contains("Absent"),"232 measured teacher loss");
+            var c=new Citizen{Age=17,School=1,Work=-1};
+            for(int i=0;i<8;i++)c.Career.Complete(c,SchoolDay.Share(r));
+            Check(c.Career.SchoolDays==8&&c.Career.InstructionUnits==7*Career.Unit,"236 fractional lessons");
+            r.Today.Attendance=18;d=new SchoolDay(tile,r);
+            Check(d.Delivered==18&&d.Care==6&&d.Short==0,"232 medical absence");
+            c.Career.Complete(c,SchoolDay.Share(r));c.ClinicAddress=4;c.Career.Complete(c,SchoolDay.Share(r));
+            Check(c.Career.SchoolDays==9&&c.Career.FullLessons==8,"236 absent");
+            r.Today.Attendance=0;
+            Check(new SchoolDay(tile,r).Rate=="—"&&SchoolDay.Share(r)==0,"231 no pupils");
+            var legacy=JsonUtility.FromJson<Career>("{\"SchoolDays\":300}");
+            Check(legacy.EntryCredit==10&&legacy.RatedDays==0,"236 legacy");
+            c.Career=new Career{SchoolDays=30,RatedDays=30,LostLessonUnits=1};
+            c.Career.Assign(Kind.Shops,18,1);
+            Check(c.Career.SchoolCredit==0,"236 no premature credit");
+            c.Work=1;c.Age=18;c.Career.Level=1;c.Career.Practice=352;
+            Check(!c.Promotable,"237 below merit");
+            c.Career.SchoolDays=33;
+            Check(c.Promotable,"237 reached merit");
+            c.Career.PlayerContract=true;
+            Check(!c.Promotable,"237 manual contract");
+        }
         public static void Verify(){
+            Instruction();
             Rents(28);Rents(18);
             Upgrade();
             Newcomers();

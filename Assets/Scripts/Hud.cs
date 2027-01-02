@@ -293,6 +293,7 @@ namespace Haven
                 bool bar=CityBarVisible;
                 if(bar)CityBar();else Header();
                 ParisBar();QuayReturn();
+                if(!Designing&&!InteriorBar)ComparisonReturn();
                 StarCelebration();
                 EventNotice();
                 if(tourPlan==null&&!venueActive)JourneyStrip();

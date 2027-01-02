@@ -364,7 +364,7 @@ namespace Haven
             var matching = ScheduleHiring(new EmploymentJob
             {
                 Offers=regionalOffers,Quotes=propertyQuotes,
-                Pickups=pickups,Waste=refuse,Families=families, Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites, Pending = pendingAssignments,
+                Discharged=discharged,Pickups=pickups,Waste=refuse,Families=families, Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites, Pending = pendingAssignments,
                 Employers = employers, ClinicQueue=clinicQueue, HiringLimits = queue, Networks = networks, Day = day, Size = size, Population = population,
                 Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads, Advance = advance, Outreach = State.Outreach,
                 Keep = opening && resumed
@@ -475,6 +475,7 @@ namespace Haven
             if(reports.IsCreated)reports.Dispose();
             if(deliveries.IsCreated)deliveries.Dispose();
             if(firmNews.IsCreated)firmNews.Dispose();
+            if(discharged.IsCreated)discharged.Dispose();
             DisposeSocial();
             DisposeZones();
             DisposeCommutes();

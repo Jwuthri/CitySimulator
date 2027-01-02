@@ -47,7 +47,7 @@ namespace Haven
         }
         void RestoreStreet(StreetReading[] saved){
             searchJobs=null;resumeJob=-1;
-            schoolFocus=-1;renewalSites.Clear();renewalPage=0;streetReadings.Clear();watchMap=formSchool=showPinned=false;watchMode=watchIndex=watchMetric=0;
+            schoolFocus=returnSchool=-1;streetPupil=0;renewalSites.Clear();renewalPage=0;streetReadings.Clear();watchMap=formSchool=showPinned=false;watchMode=watchIndex=watchMetric=0;
             if(saved==null)return;
             foreach(var r in saved){
                 if(r==null||(uint)r.id>=Count||r.day<0||r.day>wallet.Day||Watched(r.id)>=0)continue;

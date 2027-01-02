@@ -11,7 +11,7 @@ namespace Haven
         // Outside the shared list, where other panels are being added. Everything
         // from Panel.New up is a dialog that stops the city, so this goes below it.
         const Panel BusinessesPanel=(Panel)(-1);
-        struct FirmLine { internal int lot; internal string name,about,value; internal Color tint; }
+        struct FirmLine { internal int lot; internal ClosedFirm closure; internal string name,about,value; internal Color tint; }
         static readonly string[] FirmLists={"Largest","Top profit","Growing","In trouble","New","Closed"};
         const int FirmRows=8,FirmsListed=48;
         int firmList,firmPage,firmLot=-1,firmsDay=-1,firmsShown=-1,firmPageLot=-1,firmPageRevision=-1;
@@ -23,13 +23,13 @@ namespace Haven
 
         void OpenBusinesses(int list=0){
             if(panel!=BusinessesPanel)Open(BusinessesPanel);
-            firmList=list;firmPage=0;firmLot=-1;
+            firmList=list;firmPage=0;firmLot=-1;tradeDetail=false;closureView=null;
         }
         // The page keeps the building selected, so its other panels are one click away.
         void ShowBusiness(int lot){
             InspectLot(lot);
             if(selected<0||!Catalog.Business(sim.Report(selected).Kind))return;
-            firmLot=selected;panel=BusinessesPanel;
+            firmLot=selected;panel=BusinessesPanel;tradeDetail=false;closureView=null;
         }
         static float Fit(string s,float width,float most)=>Clamp(width/(Max(1,s.Length)*.56f),11,most);
         static string OfOrders(int share)=>(share/1000f).ToString(share<10000?"0.0":"0")+"%";
@@ -37,7 +37,7 @@ namespace Haven
 
         void ReadFirms(){
             // The figures change with the monthly books and the weekly review.
-            int day=firmList>=4?wallet.Day:wallet.Day/7;
+            int day=firmList==3?sim.Revision:firmList>=4?wallet.Day:wallet.Day/7;
             if(firmsCity==sim&&firmsDay==day&&firmsShown==firmList)return;
             firmsCity=sim;firmsDay=day;firmsShown=firmList;
             firmLines.Clear();
@@ -48,7 +48,7 @@ namespace Haven
             if(firmList==5){
                 foreach(var f in wallet.ClosedFirms??System.Array.Empty<ClosedFirm>()){
                     if(firmLines.Count==FirmsListed)break;
-                    firmLines.Add(new FirmLine{lot=f.Lot,name=f.Name,about=(f.Branch?"Branch":f.Trade)+"   ·   "+f.Jobs+(f.Jobs==1?" job lost":" jobs lost"),value="Day "+f.Day,tint=Muted});
+                    firmLines.Add(new FirmLine{lot=f.Lot,closure=f,name=f.Name,about=(f.Branch?"Branch":f.Trade)+"   ·   "+f.Jobs+(f.Jobs==1?" job lost":" jobs lost"),value="Day "+f.Day,tint=Muted});
                 }
                 return;
             }
@@ -63,9 +63,25 @@ namespace Haven
                     Add(opened[i].lot,sim.Report(opened[i].lot).Branch?"Branch":null,"Day "+opened[i].day,Mint);
                 return;
             }
+            if(firmList==3){
+                // The loss can be at a branch even when the chain is profitable.
+                var troubled=new List<(int lot,int score,int weeks)>();
+                for(int i=0;i<sim.BuildingCount;i++){
+                    int lot=sim.BuildingId(i);
+                    var r=sim.Report(lot);
+                    if(Catalog.Business(r.Kind)&&r.Troubled)troubled.Add((lot,r.TradingScore,r.LossWeeks));
+                }
+                troubled.Sort((a,b)=>a.score!=b.score?a.score.CompareTo(b.score):
+                    a.weeks!=b.weeks?b.weeks.CompareTo(a.weeks):a.lot.CompareTo(b.lot));
+                foreach(var entry in troubled){
+                    var r=sim.Report(entry.lot);
+                    Add(entry.lot,r.TradingState,Money(r.Capital),r.CashRisk?Rose:Gold);
+                    if(firmLines.Count==FirmsListed)break;
+                }
+                return;
+            }
             var firms=sim.Firms();
             if(firmList==2)firms.RemoveAll(f=>f.Growth<=0);
-            if(firmList==3)firms.RemoveAll(f=>!f.Losing);
             long Rank(FirmRow f)=>firmList switch{0=>f.Staff,1=>f.Profit,2=>f.Growth,_=>-f.Profit};
             firms.Sort((a,b)=>Rank(a)!=Rank(b)?Rank(b).CompareTo(Rank(a)):a.Lot.CompareTo(b.Lot));
             for(int i=0;i<firms.Count&&i<FirmsListed;i++){
@@ -78,6 +94,7 @@ namespace Haven
         void BusinessPanel(float x,float y){
             Card(R(x,y,351,580));
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
+            if(closureView.HasValue){ClosurePage(x+22,y,closureView.Value);return;}
             if(firmLot>=0){BusinessPage(x+22,y);return;}
             Txt(R(x+22,y+13,265,37),"Businesses",18,White,true);
             x+=22;y+=63;
@@ -86,7 +103,7 @@ namespace Haven
             ReadFirms();
             y+=84;
             Txt(R(x,y,306,22),firmList switch{0=>"By people employed",1=>"Profit last month",2=>"Sales against the month before",
-                3=>"Losing money, with last month's result",4=>"Opened in the last 90 days",_=>"The premises are to let or have a new firm"},13,Muted);
+                3=>"At-risk addresses   ·   cash remaining",4=>"Opened in the last 90 days",_=>"The premises are to let or have a new firm"},13,Muted);
             y+=27;
             if(firmLines.Count==0)Txt(R(x,y+90,306,30),firmList==3?"No business is in trouble":"None yet",14,Muted,false,1);
             int pages=Max(1,(firmLines.Count+FirmRows-1)/FirmRows);
@@ -99,7 +116,11 @@ namespace Haven
                 Txt(R(x+2,y+k*45+22,218,18),f.about,Fit(f.about,218,12),Muted);
                 Txt(R(x+216,y+k*45+2,90,39),f.value,Fit(f.value,90,14),f.tint,true,2);
                 if(Action(r,"Visit "+f.name)){
-                    if(Catalog.Business(sim.Report(f.lot).Kind))ShowBusiness(f.lot);else InspectLot(f.lot);
+                    if(firmList==5)closureView=f.closure;
+                    else if(Catalog.Business(sim.Report(f.lot).Kind)){
+                        ShowBusiness(f.lot);
+                        if(firmList==3&&firmLot==f.lot)StartReview();
+                    }else InspectLot(f.lot);
                     GoToLot(f.lot);return;
                 }
             }
@@ -136,6 +157,13 @@ namespace Haven
             var r=sim.Report(firmLot);
             if(!Catalog.Business(r.Kind)){firmLot=-1;return;}
             ReadBusiness(firmLot);
+            if(tradeDetail){
+                if(!r.Bankrupt&&reviewIdentity.Same(EmployerClose.At(firmLot,tiles[firmLot],r))){
+                    TradeReview(x,y,r);return;
+                }
+                tradeDetail=false;
+                if(!r.Bankrupt){firmLot=-1;Notify("Tenant changed. Choose the new firm.");return;}
+            }
             var f=firmCard;float bottom=y+530;
             Txt(R(x,y+13,270,37),f.State==FirmState.ToLet?"Premises to let":f.Name,Fit(f.Name,270,18),White,true);
             y+=56;
@@ -155,13 +183,21 @@ namespace Haven
                 bool refused=tiles[firmLot].declineCause==Viability.NoTenant;
                 Head(r.Lease!=0?"Taken":refused?"No tenant yet":"Next tenant");
                 if(r.Lease!=0)Pair("Branch of",sim.Business(r.Lease-1).Name,Mint);
-                Pair(refused?"Next viewing":"From","Day "+r.ClosedUntil,Mint);
-                Txt(R(x,y+6,306,44),refused?r.Barred(tiles[firmLot].level,wallet.Day)?"Two firms failed here within a year. Nobody will take this much space again.":
-                    "Not enough staff, customers or power for a firm this size.":"A new firm moves in if the area can support one.",13,Muted);
-                y+=56;
+                Pair("Next viewing","Day "+r.ClosedUntil,Mint);
+                Txt(R(x,y+3,306,24),refused?r.ViewingNote:"Subject to a successful viewing",13,Muted);
+                y+=30;
+                foreach(var prior in wallet.ClosedFirms??System.Array.Empty<ClosedFirm>()){
+                    if(prior.Lot!=firmLot||prior.Day!=r.FailedDay)continue;
+                    if(HudLink(R(x,y,306,28),"Former staff and recovery  ›",Mint))closureView=prior;
+                    y+=30;break;
+                }
             }else{
                 Txt(R(x,y,190,24),f.Trade,14,Pearl);
                 Txt(R(x+150,y,156,24),StateName(f.State),14,StateTint(f.State),true,2);y+=25;
+                if(HudLink(R(x,y,306,26),r.TradingState+"   ·   Review costs and pay  ›",r.Troubled?Gold:Mint)){
+                    StartReview();return;
+                }
+                y+=26;
                 Pair("Owner",firmOwner);
                 Pair("Here since",f.Age<0?"Before records":"Day "+r.Opened+"   ·   "+f.Age+(f.Age==1?" day":" days"));
                 Pair("Team",r.Crew.Hired+" / "+r.Crew.Positions,r.Crew.Vacancies*5>r.Crew.Positions?Gold:White);

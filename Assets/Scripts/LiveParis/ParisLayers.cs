@@ -17,7 +17,7 @@ namespace Haven
         [Serializable] sealed class Index {public Layer[] layers;}
         [Serializable] internal sealed class Layer
         {
-            public string host,id,title,publisher,license,date,theme,alias,point;
+            public string host,id,title,publisher,license,date,theme,alias,point,rechecked;
             public string[] keys,labels;
             public bool nearby;
             [NonSerialized] internal string search;
@@ -50,8 +50,20 @@ namespace Haven
         internal bool typing,all,nearby;
         internal int page,offset,total;
         internal Vector3 origin;
-        internal ParisLayers(string directory){
+        internal ParisLayers(string directory,string seed){
             catalog=JsonUtility.FromJson<Index>(File.ReadAllText(Path.Combine(directory,"ParisLayers.json"))).layers;
+            // Upgrade only recovered links in older catalogues, including offline
+            // users. Preserve the player's edition, mapped queries and metadata.
+            if(directory!=seed){
+                var updates=new Dictionary<(string,string),Layer>();
+                foreach(var layer in JsonUtility.FromJson<Index>(File.ReadAllText(Path.Combine(seed,"ParisLayers.json"))).layers)
+                    if(layer.Mapped&&!string.IsNullOrEmpty(layer.rechecked))updates[(layer.host,layer.id)]=layer;
+                foreach(var row in catalog){
+                    if(row.Mapped||!updates.TryGetValue((row.host,row.id),out var layer))continue;
+                    if(string.CompareOrdinal(row.date,layer.date)>0)continue;
+                    row.keys=layer.keys;row.labels=layer.labels;row.point=layer.point;row.nearby=layer.nearby;
+                }
+            }
             foreach(var l in catalog)l.search=Fold($"{l.title} {l.alias} {l.theme} {l.id} {l.host} {l.publisher}");
             Filter();
         }

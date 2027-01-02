@@ -11,6 +11,25 @@ import live_pulse as pulse
 from google.transit import gtfs_realtime_pb2 as rt
 
 class PulseTest(unittest.TestCase):
+    def test_seine_publication(self):
+        item="""<rss><channel><item><title>Seine à Paris : jaune</title>
+        <description>Seine à Paris (IF5)</description><pubDate>Thu, 01 Jan 1970 02:00:00 +0100</pubDate>
+        </item></channel></rss>"""
+        with patch.object(pulse,'now',return_value=4000),patch.object(pulse,'request') as request:
+            request.return_value.content=item.encode()
+            doc=pulse.paris_river_bulletin(5)
+            self.assertEqual(doc['observed'],3600)
+            self.assertEqual(doc['rows'],[dict(at=3600,text='Yellow')])
+            for bad in [item.replace('IF5','IF2'),item.replace('jaune','inconnu'),item.replace('02:','03:')]:
+                request.return_value.content=bad.encode()
+                with self.assertRaises(ValueError):pulse.paris_river_bulletin(5)
+    def test_paris_model(self):
+        h=dict(time=[900,1800],precipitation=[0,2],temperature_2m=[3,4])
+        forecast=dict(minutely_15=h,minutely_15_units=dict(temperature_2m='°C',precipitation='mm'))
+        with patch.object(pulse,'now',return_value=1200),patch.object(pulse,'get',return_value=forecast):
+            self.assertEqual(pulse.paris_quarter_hour(5)['rows'][0],dict(at=900,value=0,temperature=3))
+            h['precipitation'][0]=None
+            with self.assertRaises(ValueError):pulse.paris_quarter_hour(5)
     def test_missing_hours(self):
         with patch.object(pulse,'get',return_value={'hourly':{'time':[1,2,3],'pm2_5':[0,None,11],
                   'pm10':[3,5,20],'aerosol_optical_depth':[None,None,.63],'dust':[0,2,None]}}):
@@ -54,7 +73,8 @@ class PulseTest(unittest.TestCase):
             self.assertEqual(before,path.read_bytes())
             self.assertEqual(set(folder.iterdir()),{path})
     def test_paris_trip_date_and_cancellation(self):
-        entity=rt.FeedEntity(id='fixture')
+        feed=rt.FeedMessage(header=rt.FeedHeader(gtfs_realtime_version='2.0',timestamp=pulse.now()))
+        entity=feed.entity.add(id='fixture')
         u=entity.trip_update
         u.trip.trip_id='OCESN6180F123'
         u.trip.start_date='20261114'
@@ -62,7 +82,7 @@ class PulseTest(unittest.TestCase):
         call.stop_id='StopPoint:OCETGV INOUI-87686006'
         call.arrival.time=pulse.now()+120
         call.arrival.delay=240
-        with patch.dict(os.environ,{},clear=True),patch.object(pulse,'gtfs',return_value=[entity]):
+        with patch.dict(os.environ,{},clear=True),patch.object(pulse,'gtfs_message',return_value=feed):
             update=pulse.service(5)
             self.assertEqual(update['adjust'][0]['train'],6180)
             self.assertEqual(update['adjust'][0]['day'],20261114)

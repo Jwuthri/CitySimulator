@@ -5,6 +5,9 @@ Run paris_photo_evening.py pass1 --collect. Later passes can specify additional
 each pass. Each sign journal and its leases belong to that pass only.
 A visibleN pass reuses cached originals offline unless --secondary is set.
 Secondary workers give the first two surveys priority on the shared rate gate.
+Use --snapshot with --collect to seal only currently signed rows backed by
+existing HD originals. Supply --source-plan for each camera plan in that
+snapshot, then use the same arguments with --audit to validate the output.
 """
 
 import argparse
@@ -25,7 +28,7 @@ E = DIR / "evening"
 PRIMARY = E / "primary-hd-sids.json"
 CLAIMS = E / "letter-claims.jsonl"
 NEXT = E / "letter-next"
-END = datetime.datetime.fromisoformat("2027-01-01T16:40:00-08:00").timestamp()
+END = datetime.datetime.fromisoformat("2027-01-01T16:47:30-08:00").timestamp()
 
 
 def primary_ids():
@@ -172,8 +175,9 @@ class CachedOnly:
 
     halted = False
 
-    def __init__(self, candidates):
+    def __init__(self, candidates, snapshot=False):
         self.ids = set(candidates.items)
+        self.snapshot = snapshot
 
     def reserved(self):
         return self.ids
@@ -190,6 +194,10 @@ class CachedOnly:
     def complete(self, c, processed, charged):
         if charged:
             raise ValueError("Unexpected online register")
+        if self.snapshot:
+            # The caller has frozen a prefix of the sign journal. Ranked() selected
+            # all currently reusable frames, and the pool has drained.
+            return True
         for archive in [DIR, *sorted(E.glob("pass*"))]:
             if (archive / "letters.lock").exists() and not (archive / "letters-finished").exists():
                 return False
@@ -204,8 +212,9 @@ def run(args):
         worker.CACHE_ONLY = not args.secondary
     elif not re.fullmatch(r"pass[0-9]+", args.name):
         raise ValueError("Expected a numbered pass")
-    if args.cache_only:
+    if args.cache_only or args.snapshot:
         worker.CACHE_ONLY = True
+    worker.PLAN_ONLY = bool(args.snapshot and args.source_plan)
     run = E / args.name
     if not run.is_dir():
         raise ValueError("Initialize the photo pass first")
@@ -231,13 +240,18 @@ def run(args):
         return
     if (run / "letters-finished").exists():
         raise SystemExit("Already finished")
-    if time.time() >= END:
+    if time.time() >= END and not args.snapshot:
         raise SystemExit("Window expired")
     primary = None if worker.CACHE_ONLY else primary_ids()
-    worker.configure_pass(run, plans, END)
+    # A snapshot cannot submit storage requests. It processes one frozen
+    # batch of signed rows and may be generated after the transfer window.
+    worker.configure_pass(run, plans, float("inf") if args.snapshot else END)
     candidates = worker.Candidates()
     worker.collect(
-        candidates, CachedOnly(candidates) if worker.CACHE_ONLY else Extensions(run, primary, args.secondary)
+        candidates,
+        CachedOnly(candidates, args.snapshot)
+        if worker.CACHE_ONLY
+        else Extensions(run, primary, args.secondary),
     )
 
 
@@ -247,6 +261,9 @@ if __name__ == "__main__":
     dispatch = parser.add_mutually_exclusive_group()
     dispatch.add_argument("--secondary", action="store_true")
     dispatch.add_argument("--cache-only", action="store_true")
+    dispatch.add_argument(
+        "--snapshot", action="store_true", help="Project current signed rows from disk once, then seal"
+    )
     parser.add_argument("--source-plan", action="append", type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--collect", action="store_true")

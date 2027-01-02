@@ -65,7 +65,7 @@ namespace Haven
             t.land=tiles[id].land;t.metroMask=tiles[id].metroMask;
             if(Zoned(t.kind))t.level=0;
             else t.build=Catalog.Duration(t);
-            sim.TrackQueue(pinnedFacility,id,t,ServiceGroup(t,draft),(int)(localTime*60));
+            sim.TrackQueue(pinnedFacility,id,t,ServiceGroup(t,draft),(int)(localTime*60),cost);
             tiles[id]=t;ParcelBook.For(tiles).Add(tiles,p);
             if(Zoned(t.kind))TrackBlock(edit);
             if(remedyLot>=0&&t.kind==remedyKind)TrackResponse(id);

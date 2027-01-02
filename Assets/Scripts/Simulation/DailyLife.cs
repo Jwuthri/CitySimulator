@@ -164,6 +164,7 @@ namespace Haven
         public NativeArray<Network> Networks;
         public NativeArray<int> Employers, Counters, HiringLimits, Pending, Offers, ClinicQueue;
         public NativeList<Pickup> Pickups;
+        public NativeList<int2> Discharged;
         public NativeArray<long> Waste;
         [ReadOnly] public NativeArray<int> Buildings;
         public int OldCount, Day, Size;
@@ -229,6 +230,7 @@ namespace Haven
 
         public void Execute()
         {
+            Discharged.Clear();
             if(Opening){OpenLots();return;}
             int count = 0, next = Counters[2];
             if(!Stable)KeepCrews();
@@ -252,7 +254,7 @@ namespace Haven
                         c = Old[previous++];
                         if(Advance){
                             bool leaving=c.PlansResignation(Day);
-                            c.Career.Complete(c);
+                            c.Career.SettleDay(c,Reports);
                             if(leaving && !Closed(c.Work) &&
                                 Reports.TryGetValue(c.Work,out var employer)){
                                 employer.Resignations++;
@@ -293,7 +295,10 @@ namespace Haven
                     // Bankruptcy displaces the whole crew. Give them two days to
                     // find a new contract, including on a fixed municipal grid.
                     if((uint)c.Work<(uint)Map.Length && HiringLimits[c.Work]==-1 &&
-                        c.Age>=18 && c.Age<65 && Closed(c.Work))c.Career.SearchDay=Day+2;
+                        c.Age>=18 && c.Age<65 && Closed(c.Work)){
+                        if(Advance)Discharged.Add(new int2(c.Work,c.Id));
+                        c.Career.SearchDay=Day+2;
+                    }
                     if(c.Age>=65)c.ParisTrip=0;
                     if(!Keep)c.RegionalJob=c.ParisTrip;
                     if(c.RegionalJob!=0)c.Work=-1;

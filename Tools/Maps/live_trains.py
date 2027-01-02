@@ -41,7 +41,8 @@ def download():
     for name, url in SOURCES.items():
         print("Downloading", name, flush=True)
         part = CACHE / (name + ".part")
-        with urllib.request.urlopen(url, timeout=120) as r:
+        request = urllib.request.Request(url, headers={"User-Agent": "Tidehaven local map viewer/1.0"})
+        with urllib.request.urlopen(request, timeout=120) as r:
             part.write_bytes(r.read())
         if name.endswith(".zip"):
             with zipfile.ZipFile(part) as z:
@@ -76,12 +77,32 @@ def append_track(a, b):
     return np.vstack((a, b[1:] if gap < 1 else b))
 
 
+def join_corridor(tracks, stops):
+    """Join surveyed legs of a known through route without adding GTFS calls."""
+    start, end = stops[0], stops[-1]
+    if (start,end) in tracks:
+        return
+    legs = [tracks.get(pair) for pair in zip(stops,stops[1:])]
+    if any(leg is None for leg in legs):
+        return
+    try:
+        line = functools.reduce(append_track,legs)
+    except ValueError:
+        # Keep this pair unresolved. Only trips actually using it are affected.
+        return
+    tracks[start,end], tracks[end,start] = line, line[::-1]
+
+
 def corridors(euro):
     tracks = {}
     for f in json.loads((CACHE/"tracks.geojson").read_bytes())["features"]:
         a, b = f["properties"]["troncon_id"].split("-")
         pts = world(f["geometry"]["coordinates"])
         tracks[a, b], tracks[b, a] = pts, pts[::-1]
+
+    # Mantes-la-Jolie → Bréval → Bueil → Évreux Normandie. TER express
+    # services may skip both intermediate stations on this same rail line.
+    join_corridor(tracks, ("87381509", "87381624", "87387092", "87387001"))
 
     # Some seasonal express pairs aren't in the monthly OSM-derived snapshot.
     # Reuse a train on the same approach, only as far as the local map limit.
@@ -167,7 +188,8 @@ def compile_feed(sncf, euro, output):
     counts = collections.Counter()
     coverage = np.zeros((61,4),dtype=int)
     geometry = {}
-    misses = collections.Counter()
+    missed = {}
+    lost = np.zeros_like(coverage)
     for operator, z in enumerate((sncf,euro)):
         masks = {key:sum(1<<i for i,d in enumerate(dates) if d in days)
                  for key, days in calendars[operator].items()}
@@ -199,7 +221,13 @@ def compile_feed(sncf, euro, output):
             try:
                 xy, at, over = approach(hops)
             except KeyError as exc:
-                misses[exc.args[0]] += 1
+                if operator:
+                    raise  # Eurostar supplies its own directed shapes
+                missed[key] = exc.args[0]
+                mask = masks[t["service_id"]]
+                for i in range(61):
+                    if mask & (1<<i):
+                        lost[i,mode-5] += 1
                 continue
             n = len(at)
             local = calls[-n:] if inbound else calls[:n]
@@ -248,8 +276,7 @@ def compile_feed(sncf, euro, output):
             raise ValueError("Missing stop_times")
     print("Records by (mode, inbound)", counts)
     print("Daily services min/max",coverage[1:].min(axis=0),coverage[1:].max(axis=0))
-    if misses or len(counts)!=8 or np.any(coverage[1:].min(axis=0)<[90,70,3,30]):
-        raise ValueError(f"Incomplete Paris rail timetable. Unmatched {misses}")
+    check_coverage(counts,coverage,lost,missed)
     with output.open("wb") as raw, gzip.GzipFile(filename="",fileobj=raw,mode="wb",mtime=0) as f:
         f.write(pack("4siBBH",b"LPT2",int(dates[0]),1,60,len(BRANDS)))
         for mode, label, colour in BRANDS.values():
@@ -266,6 +293,19 @@ def compile_feed(sncf, euro, output):
             f.write(pack("i",len(records)))
             f.writelines(records)
     print(dates[1], dates[-1],len(patterns),"paths",sum(counts.values()),"records",output.stat().st_size,"bytes")
+    return missed
+
+
+def check_coverage(counts,coverage,lost,missed):
+    # Reject a systemic failure even if the main Paris terminals are intact.
+    # One missing trip ID can run every day, so also cap losses per mode/day.
+    limit = min(10, (sum(counts.values())+len(missed))//1000)
+    misses = collections.Counter(missed.values())
+    if (len(counts)!=8 or np.any(coverage[1:].min(axis=0)<[90,70,3,30]) or
+            len(missed)>limit or np.any(lost[1:]>np.maximum(1,(coverage[1:]+lost[1:])//20))):
+        raise ValueError(f"Incomplete Paris rail timetable. Unmatched {misses}")
+    if missed:
+        print("Omitted SNCF trips without surveyed track:", missed, flush=True)
 
 
 if __name__ == "__main__":

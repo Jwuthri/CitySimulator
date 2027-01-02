@@ -98,7 +98,10 @@ def main(args):
     seen=set()
     stats=collections.Counter()
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool, journal.open('a') as stream:
-        while time.time()<END-900:
+        while time.time()<END-args.drain_seconds:
+            # A producer can append its last images while we are remeasuring.
+            # Take one final full read after its completion marker is visible.
+            closed_at_start=all((r/'luna/photos-finished').exists() for r in args.root)
             tasks=list(candidates(args.root,sites,heights,closed,seen))
             print('evaluating',len(tasks),'visible portions')
             for item in pool.map(remeasure,tasks):
@@ -116,7 +119,7 @@ def main(args):
                 closed.add(rec['key'])
                 stats[rec['extent']]+=1
             print(datetime.datetime.now().isoformat(timespec='seconds'),dict(stats))
-            if not args.follow or (out/'stop').exists() or all((r/'luna/photos-finished').exists() for r in args.root):break
+            if not args.follow or (out/'stop').exists() or closed_at_start:break
             time.sleep(75)
     for kind in ('luna','signs','review'):
         (out/kind).mkdir(exist_ok=True)
@@ -129,4 +132,6 @@ if __name__=='__main__':
     p.add_argument('root',type=Path,nargs='+')
     p.add_argument('--exclude',action='append',default=[],type=Path)
     p.add_argument('--follow',action='store_true')
+    p.add_argument('--drain-seconds',type=int,choices=(240,360,600,900),default=900,
+                   help='Reserve time for the remaining Codex queue before the fixed cutoff')
     main(p.parse_args())

@@ -1,9 +1,11 @@
 """Capture automatic Panoramax poses in the single official Mac build."""
 import argparse
+from contextlib import closing
 import os
 import json
 from pathlib import Path
 import re
+import select
 import subprocess
 import time
 
@@ -130,17 +132,47 @@ def install_package(folder):
     check_package(folder,APP/'Contents/Resources/Data/StreamingAssets/Regions')
 
 
+def player_slot(lock,pid):
+    # Publish the complete shlock-format PID atomically. A hard link never
+    # replaces an existing owner, even when several waiters wake together.
+    # Delegate stale-lock detection to shlock, as Tools/mac.sh does.
+    ticket=lock.with_name(lock.name+'.'+pid)
+    ticket.write_text(pid+'\n')
+    try:
+        try:
+            os.link(ticket,lock)
+            return True
+        except FileExistsError:
+            return subprocess.call(['/usr/bin/shlock','-p',pid,'-f',str(lock)])==0
+    finally:
+        ticket.unlink(missing_ok=True)
+
+
 def pair(folder,installed=False,build=False,render=True,include_shops=False):
     # Keep the assembly constant across both sides, using the same gate as
     # Tools/mac.sh. Never replace an active build, benchmark or open game.
     lock=ROOT/'Build/.tidehaven-exclusive.lock'
     pid=str(os.getpid())
     while True:
-        if not (ROOT/'Build/.tidehaven-editor.lock').exists() and subprocess.run(
-                ['pgrep','-x','Tidehaven'],stdout=subprocess.DEVNULL).returncode==1:
-            if subprocess.call(['/usr/bin/shlock','-p',pid,'-f',str(lock)])==0:
+        if player_slot(lock,pid):
+            if not (ROOT/'Build/.tidehaven-editor.lock').exists() and subprocess.run(
+                    ['pgrep','-x','Tidehaven'],stdout=subprocess.DEVNULL).returncode==1:
                 break
-        time.sleep(.35)
+            if lock.exists() and lock.read_text().strip()==pid:
+                lock.unlink()
+            time.sleep(.35)
+            continue
+        # Wake alongside the other player QA queues when the current run
+        # releases the app. Polling can miss every gap between such runs.
+        try:
+            with lock.open() as gate, closing(select.kqueue()) as queue:
+                event=select.kevent(gate.fileno(), filter=select.KQ_FILTER_VNODE,
+                    flags=select.KQ_EV_ADD|select.KQ_EV_ONESHOT,
+                    fflags=select.KQ_NOTE_DELETE|select.KQ_NOTE_RENAME)
+                queue.control([event],0,0)
+                if lock.exists():queue.control(None,1,10)
+        except FileNotFoundError:
+            pass
     try:
         if build:
             install_package(folder)

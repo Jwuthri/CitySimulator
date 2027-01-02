@@ -55,9 +55,9 @@ namespace Haven
         internal static int Hour(DateTimeOffset time)=>(((int)time.DayOfWeek+6)%7)*24+time.Hour;
         // Match the start of the hour on the Paris clock, then request the
         // counter's UTC end stamp. A change of clocks can shift the UTC hour.
-        internal static DateTimeOffset? LastWeekEnd(DateTimeOffset utc){
+        internal static DateTimeOffset? LastWeekEnd(DateTimeOffset utc,int weeks=1){
             var local=Local(utc);
-            DateTime target=local.Date.AddDays(-7).AddHours(local.Hour);
+            DateTime target=local.Date.AddDays(-7*weeks).AddHours(local.Hour);
             // Prefer the current offset if last week's 02:00 occurred twice.
             var start=new DateTimeOffset(target,local.Offset);
             if(Local(start).DateTime!=target){
@@ -96,7 +96,7 @@ namespace Haven
         }
         internal readonly ParisReading[] week=new ParisReading[168];
         internal ParisReading current;
-        internal bool fromLastWeek;
+        internal bool fromLastWeek,fromComparable;
         internal ParisIncident impact;
         internal float FreeKmh=>name.StartsWith("BP ")||name.StartsWith("AI ")||name.StartsWith("SI ")?50:30;
         internal bool Closed=>impact?.kind=="Closure";
@@ -164,10 +164,10 @@ namespace Haven
         internal const string CycleURL=BaseURL+"chantiers-perturbants/exports/json?select=identifiant,voie,statut,impact_circulation_detail,geo_point_2d,date_debut,date_fin";
         internal const string CityURL=BaseURL+"circulation_evenement/exports/json";
         internal const string RoadURL="https://tipi.bison-fute.gouv.fr/bison-fute-ouvert/publicationsDIR/Evenementiel-DIR/grt/RRN/content.xml";
-        internal static string CountURL(DateTimeOffset end){
-            var stamp=end.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'",CultureInfo.InvariantCulture);
+        internal static string CountURL(DateTimeOffset[] ends){
+            var filter=string.Join(" or ",ends.Select(end=>"t_1h=date'"+end.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'",CultureInfo.InvariantCulture)+"'"));
             return BaseURL+"comptages-routiers-permanents/exports/json?select=iu_ac%2Cq%2Ck%2Cetat_trafic%2Cetat_barre%2Ct_1h&where="+
-                Uri.EscapeDataString($"t_1h=date'{stamp}' and q is not null and k is not null");
+                Uri.EscapeDataString($"({filter}) and q is not null and k is not null");
         }
         static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
         static bool Time(string value,out DateTimeOffset time)=>DateTimeOffset.TryParse(value,Inv,DateTimeStyles.AssumeUniversal,out time);
@@ -198,16 +198,20 @@ namespace Haven
             if(!raw.TrimStart().StartsWith("["))throw new InvalidDataException("Expected an array");
             return "{\"rows\":"+raw+"}";
         }
-        internal static Dictionary<int,ParisReading> Traffic(string raw,DateTimeOffset end){
+        internal static Dictionary<int,ParisReading> Traffic(string raw,DateTimeOffset[] ends,out DateTimeOffset end){
+            end=default;
             var data=new Dictionary<int,ParisReading>();
+            // Responses can be unordered. Keep a single most recent valid survey
+            // so the label and all its directed road sections share one date.
             foreach(var r in JsonUtility.FromJson<Counts>(Wrap(raw)).rows){
-                if(!int.TryParse(r.iu_ac,out int id)||!Time(r.t_1h,out var t)||end!=t||
+                if(!int.TryParse(r.iu_ac,out int id)||!Time(r.t_1h,out var t)||t<end||Array.IndexOf(ends,t)<0||
                     r.etat_barre!="Ouvert"||!(r.q>=0&&r.q<=15000&&r.k>=0&&r.k<=100))continue;
                 int level=r.etat_trafic switch {"Fluide"=>0,"Pré-saturé"=>1,"Saturé"=>2,"Bloqué"=>3,_=>-1};
                 var reading=new ParisReading(RoundToInt(r.q),r.k,level);
-                if(reading.Valid)data[id]=reading;
+                if(!reading.Valid)continue;
+                if(t>end){end=t;data.Clear();}
+                data[id]=reading;
             }
-            if(data.Count==0)throw new InvalidDataException("No readings yet");
             return data;
         }
         internal static List<ParisIncident> City(string raw){
@@ -289,7 +293,7 @@ namespace Haven
             var doc=XDocument.Load(input).Root;
             if(!Time(Field(doc,"publicationTime"),out published)&&!Time(Field(doc,"subscriptionStartTime"),out published))
                 throw new InvalidDataException("Road bulletin has no date");
-            if(Math.Abs((now-published).TotalMinutes)>30)throw new InvalidDataException("Road bulletin expired");
+            if(Math.Abs((now-published).TotalMinutes)>30)return null; // publish the timestamp only
             var result=new List<ParisIncident>();
             foreach(var situation in doc.Descendants().Where(x=>x.Name.LocalName=="situation")){
                 if(Field(situation,"informationStatus") is "test" or "exercise")continue;

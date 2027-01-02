@@ -100,7 +100,9 @@ def landmarks(size, u, v, cost, xy, workers):
     order = np.argsort(key)
     starts = np.r_[0, np.flatnonzero(np.diff(key[order])) + 1]
     ij = order[starts]
-    graph = csr_matrix((np.minimum.reduceat(cost[order], starts), (u[ij], v[ij])), shape=(size, size))
+    graph = csr_matrix(
+        (np.minimum.reduceat(cost[order], starts), (u[ij], v[ij])), shape=(size, size)
+    )
     _, labels = connected_components(graph, connection="strong")
     main = labels == np.argmax(np.bincount(labels))
     pts = xy[main]
@@ -121,8 +123,29 @@ def landmarks(size, u, v, cost, xy, workers):
     return main, np.ascontiguousarray(bounds.T)
 
 
+def headings(r):
+    """Approach and exit bearings from the first and last geometry segments."""
+    step = np.sign(r.end - r.begin)
+    first = project(r.xy[r.begin + step] - r.xy[r.begin])
+    last = project(r.xy[r.end] - r.xy[r.end - step])
+    return np.column_stack(
+        (np.arctan2(first[:, 1], first[:, 0]), np.arctan2(last[:, 1], last[:, 0]))
+    ).astype("f4")
+
+
+@njit(cache=True)
+def turn_delay(bearings, e, f):
+    # Seconds of additional route cost, clockwise from north in right-hand traffic.
+    delta = (bearings[f, 0] - bearings[e, 1] + np.pi) % (2 * np.pi) - np.pi
+    if abs(delta) < np.pi / 5:
+        return 0.0
+    if abs(delta) > 5 * np.pi / 6:
+        return 30.0
+    return 5.0 if delta > 0 else 13.0
+
+
 @njit(cache=True, nogil=True)
-def _search(src, dst, adj, idx, cost, forbid, invalid, bounds, pairs, limit):
+def _search(src, dst, adj, idx, cost, forbid, invalid, bounds, pairs, limit, bearings=None):
     # Distances and predecessors are keyed by incoming arc so a banned turn
     # doesn't discard a legal alternative approach to that junction.
     dist = np.full(len(dst), np.inf)
@@ -160,6 +183,8 @@ def _search(src, dst, adj, idx, cost, forbid, invalid, bounds, pairs, limit):
                 if e != -1 and src[e] == v and adj[u + 1] - adj[u] > 1:
                     continue
                 new = base + cost[f]
+                if bearings is not None and e != -1 and adj[u + 1] - adj[u] > 1:
+                    new += turn_delay(bearings, e, f)
                 if new >= dist[f] or new > limit:
                     continue
                 allowed = True
@@ -187,7 +212,8 @@ def _search(src, dst, adj, idx, cost, forbid, invalid, bounds, pairs, limit):
 
 
 class Router:
-    def __init__(self, r, workers=12, bus=False, cost=None):
+    def __init__(self, r, workers=12, bus=False, cost=None, movements=False):
+        self.bearings = headings(r) if movements else None
         self.workers = workers
         self.r = r
         cost = r.cost.copy() if cost is None else cost
@@ -225,7 +251,9 @@ class Router:
         print(f"Routing {len(unique):,} distinct street pairs", flush=True)
         with ThreadPoolExecutor(self.workers) as pool:
             chunks = np.array_split(unique, self.workers)
-            results = list(pool.map(lambda q: _search(*self.args, q, self.limit), chunks))
+            results = list(
+                pool.map(lambda q: _search(*self.args, q, self.limit, self.bearings), chunks)
+            )
         paths, idx, found = zip(*results)
         return {
             "path": np.concatenate(paths),

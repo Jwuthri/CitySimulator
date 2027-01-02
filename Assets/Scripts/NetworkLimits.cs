@@ -103,6 +103,7 @@ namespace Haven
             }
             goalDistance=Min(225,Max(130,goalDistance));goalTilt=Max(60,goalTilt);
         }
+        int educationView=1;
         void OutcomeCard(float x,float y,int id){
             var s=sim.Stats;
             bool school=layer==Layer.Education;
@@ -121,6 +122,13 @@ namespace Haven
                     $"{report.Today.Starts} visits   ·   {report.AverageWait} min mean wait",13,White);
                 if(Button(R(x,y+142,284,32),t.jobs<Catalog.Posts(t)?"Find staff gap  ›":"Locate facility  ›"))FocusLimit(id);
             }else Txt(R(x,y+96,284,23),school?"No completed school":"No completed clinic",14,Gold);
+            if(school){
+                Txt(R(x,y+182,284,21),$"{sim.CityLessons().outside:N0} children outside reach",13,Muted);
+                for(int i=0;i<3;i++)if(Button(R(x+96*i,y+205,92,32),i==0?"Reach":i==1?"Staff":"Lessons",educationView==i)){
+                    educationView=i;plainLayer[(int)layer]=i==0;columnsDirty=true;markedObservation=-1;RefreshMap();
+                }
+                return;
+            }
             Txt(R(x,y+182,284,21),"CITYWIDE   /   WORK AND TRAVEL",11,Muted,true);
             void Insight(float left,Layer mode,string label){
                 if(!Button(R(left,y+205,138,32),label))return;

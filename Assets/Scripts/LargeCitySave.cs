@@ -55,6 +55,9 @@ namespace Haven
                 b.Field(ref r.Career.Lessons);b.Field(ref r.Career.SearchDay);b.Field(ref r.Career.CompanyRaise);
                 b.Field(ref r.Career.PlayerContract);b.Field(ref r.Career.Level);b.Field(ref r.Career.LayoffDay);
                 b.Field(ref r.Career.FormerJob);b.Field(ref r.Career.Looked);
+                if(b.values.Length==Batch*33){
+                    b.Field(ref r.Career.RatedDays);b.Field(ref r.Career.LostLessonUnits);
+                }
             }
             static void Transfer(ref Columns b,ref HouseholdRecord r){
                 b.Field(ref r.Id);b.Field(ref r.Home);b.Field(ref r.FirstSlot);
@@ -129,7 +132,7 @@ namespace Haven
             // THB2 splits long tables into independently compressed ranges.
             // Keep the THB1 record layout. Offsets follow from the header so a
             // corrupt file cannot direct two workers to the same destination.
-            const int ChunkMagic=0x32424854;
+            const int ChunkMagic=0x32424854,SchoolMagic=0x33424854; // THB2, THB3
             const int RecordsPerPart=Batch*16;
             const int JsonPerPart=2048;
             static readonly ParallelOptions Parts=new ParallelOptions{MaxDegreeOfParallelism=Math.Min(12,Math.Max(1,Environment.ProcessorCount-2))};
@@ -147,7 +150,7 @@ namespace Haven
                 }
             }
             // Each operation owns a disjoint range of a preallocated table.
-            static Action<Stream>[] Ranges(CityState city,Tile[] tiles,Action<Stream> metadata=null){
+            static Action<Stream>[] Ranges(CityState city,Tile[] tiles,bool learning,Action<Stream> metadata=null){
                 var parts=new System.Collections.Generic.List<Action<Stream>>();
                 if(metadata!=null)parts.Add(metadata);
                 void Split(int length,int step,Action<Stream,int,int> process){
@@ -156,7 +159,7 @@ namespace Haven
                         parts.Add(s=>process(s,first,count));
                     }
                 }
-                Split(city.Citizens.Length,RecordsPerPart,(s,a,n)=>Range(s,city.Citizens,31,Transfer,a,n));
+                Split(city.Citizens.Length,RecordsPerPart,(s,a,n)=>Range(s,city.Citizens,learning?33:31,Transfer,a,n));
                 Split(city.Accounts.Length,RecordsPerPart,(s,a,n)=>Range(s,city.Accounts,28,Transfer,a,n));
                 Split(city.Families.Length,RecordsPerPart,(s,a,n)=>Range(s,city.Families,10,Transfer,a,n));
                 Split(city.Bonds.Length,RecordsPerPart,(s,a,n)=>Range(s,city.Bonds,9,Transfer,a,n));
@@ -230,7 +233,8 @@ namespace Haven
                 if(bytes.Length!=length)throw new EndOfStreamException();
                 return bytes;
             }
-            internal static void Write(Stream output,Snapshot snapshot){
+            internal static void Write(Stream output,Snapshot snapshot)=>WritePartsVersion(output,snapshot,true);
+            internal static void WritePartsVersion(Stream output,Snapshot snapshot,bool learning){
                 if(!BitConverter.IsLittleEndian)throw new PlatformNotSupportedException();
                 var city=snapshot.state.Copy();
                 city.Citizens??=Array.Empty<CitizenRecord>();city.Accounts??=Array.Empty<HouseholdRecord>();
@@ -238,7 +242,7 @@ namespace Haven
                 city.Businesses??=Array.Empty<Operations>();city.Properties??=Array.Empty<PropertyRecord>();
                 var tiles=snapshot.tiles??Array.Empty<Tile>();
                 using var writer=new BinaryWriter(output,Encoding.UTF8,true);
-                writer.Write(ChunkMagic);
+                writer.Write(learning?SchoolMagic:ChunkMagic);
                 foreach(int n in new[]{city.Citizens.Length,city.Accounts.Length,city.Families.Length,city.Bonds.Length,
                     tiles.Length,city.Businesses.Length,city.Properties.Length}){
                     if(n>MaxRows)throw new InvalidDataException("Too many records");
@@ -250,12 +254,12 @@ namespace Haven
                 shell.state.Businesses=null;shell.state.Properties=null;
                 // The shell is independent of the tables. Compress it with
                 // the first window, preserving the same order on disk.
-                WriteParts(writer,Ranges(city,tiles,s=>{
+                WriteParts(writer,Ranges(city,tiles,learning,s=>{
                     using var text=new StreamWriter(s,new UTF8Encoding(false),65536,true);
                     text.Write(JsonUtility.ToJson(shell));
                 }));
             }
-            static Snapshot ReadParts(BinaryReader input){
+            static Snapshot ReadParts(BinaryReader input,bool learning){
                 var n=new int[7];
                 long expected=1;
                 for(int i=0;i<n.Length;i++){
@@ -275,7 +279,7 @@ namespace Haven
                 city.Citizens=new CitizenRecord[n[0]];city.Accounts=new HouseholdRecord[n[1]];
                 city.Families=new FamilyMember[n[2]];city.Bonds=new SocialBond[n[3]];
                 result.tiles=new Tile[n[4]];city.Businesses=new Operations[n[5]];city.Properties=new PropertyRecord[n[6]];
-                var work=Ranges(city,result.tiles);
+                var work=Ranges(city,result.tiles,learning);
                 const int window=24;
                 for(int first=0;first<work.Length;first+=window){
                     var buffers=new byte[Math.Min(window,work.Length-first)][];
@@ -320,7 +324,7 @@ namespace Haven
                 if(!BitConverter.IsLittleEndian)throw new PlatformNotSupportedException();
                 using var reader=new BinaryReader(file,Encoding.UTF8,true);
                 int version=reader.ReadInt32();
-                if(version==ChunkMagic)return ReadParts(reader);
+                if(version==ChunkMagic||version==SchoolMagic)return ReadParts(reader,version==SchoolMagic);
                 if(version!=Magic)throw new InvalidDataException("Unrecognized city save");
                 var parts=new byte[5][];
                 for(int i=0;i<parts.Length;i++){

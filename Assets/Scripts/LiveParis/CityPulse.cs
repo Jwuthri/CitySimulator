@@ -14,7 +14,7 @@ namespace Haven
         [Serializable] internal sealed class Row {
             public long at,until;
             public float direction,period,current,heading,swell;
-            public float value,dust,optical,coarse,low,mid,high,direct,diffuse,gust;
+            public float value,temperature,dust,optical,coarse,low,mid,high,direct,diffuse,gust;
             public string text,source,kind,line,link;
             public double[] route;
             public bool area,historical;
@@ -26,7 +26,7 @@ namespace Haven
             [NonSerialized] internal Vector3 point;
         }
         [Serializable] internal sealed class Sheet {
-            public long received;
+            public long received,observed;
             public string source;
             public Row[] rows,adjust;
             public string[] alerts;
@@ -46,6 +46,13 @@ namespace Haven
         readonly string seed;
         readonly Texture2D texture,relief,heat;
         Sheet roads,pastRoads,lastRoads;
+        internal Sheet Source(string name)=>name switch{
+            "vigilance"=>vigilance,"localweather"=>localWeather,
+            "service"=>live,"swell"=>sea,"level"=>level,"atmosphere"=>atmosphere,
+            "sunlight"=>sunlight,"beaches"=>beaches,"roadstate"=>roads,
+            "agenda" when !city.Paris=>agenda,_=>calendar.Source(name)
+        };
+        internal double NextCheck=>refresh;
         long roadStamp;
         internal bool district;
         internal void Terrain(float range,Vector3 center=default){
@@ -59,7 +66,7 @@ namespace Haven
         Process worker;
         double refresh,read,districtCheck;
         bool waiting;
-        Sheet sea,beaches;
+        Sheet sea,beaches,vigilance,localWeather;
         internal Row waves;
         internal Vector4 waveState;
         Sheet sunlight,atmosphere,level,agenda,live,recorded;
@@ -161,6 +168,7 @@ namespace Haven
                 if(city.id is 6 or 7 or 9 or 10 or 11)Load("swell",ref sea);
                 Load("sunlight",ref sunlight);Load("service",ref live);
                 if(city.Paris){
+                    Load("vigilance",ref vigilance);Load("localweather",ref localWeather);
                     calendar.Read(history.folder,now);
                     if(calendarRevision!=calendar.revision){
                         calendarRevision=calendar.revision;

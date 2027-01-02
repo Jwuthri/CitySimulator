@@ -161,7 +161,7 @@ namespace Haven {
             for(int day=0;day<85;day++){sim.Step();if(day%15==0)yield return null;}
             var trial=wallet.schoolTrial;
             Check(wallet.clinicTrial.days==30,"53 clinic day 30");
-            Check(trial.queue!=null&&trial.days==30&&trial.help+trial.other+trial.waiting+trial.gone==trial.queue.Length,"53 queue "+trial.queue?.Length+" helped "+trial.help+" days "+trial.days);
+            Check(trial.queue!=null&&trial.days>=30&&trial.study.month.Count==trial.study.initial&&trial.help+trial.other+trial.waiting+trial.gone==trial.queue.Length,"53 queue "+trial.queue?.Length+" helped "+trial.help+" days "+trial.days);
             Open(Panel.Goals);reportTab=1;showJournal=resultsOpen=true;yield return photo("Nine53");
             PickTool(0);int a=Index(50,59),b=Index(51,59);
             tiles[a]=tiles[b]=tiles[school];tiles[a].serviceCut=100;tiles[b].serviceCut=40;tiles[school].serviceCut=0;sim.Refresh();

@@ -117,6 +117,11 @@ def main():
     groups={r['id_line']:r['id_groupoflines'] for r in read('../ParisMobility/groups.raw')}
     agencies,patterns=schedule(groups,lines)
     data=dict(patterns=patterns,groups=calibration(agencies,lines))
+    if "--observations" in sys.argv:
+        from paris_bus_observations import fit
+        coverage=fit(data,lines,CACHE)
+        if not any(coverage):raise ValueError("No eligible APC days or GPS segments")
+        print("Measured groups and segments",coverage)
     print('groups',len(set(p['group'] for p in patterns)),'patterns',len(patterns),'trips',sum(len(p['departures']) for p in patterns))
     assert len(patterns)>200
     (OUT/'ParisBusDay.json').write_text(json.dumps(data,separators=(',',':')))

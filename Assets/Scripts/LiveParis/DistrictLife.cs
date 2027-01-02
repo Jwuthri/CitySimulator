@@ -52,7 +52,16 @@ namespace Haven
             return .01f*Lerp(Lerp(V(j),V(j+2),x-(int)x),Lerp(V(j+512),V(j+514),x-(int)x),z-(int)z);
         }
         internal Vector3 Raised(Vector3 p){p.y+=Height(p)*scale-CutDepth(p);return p;}
+        internal readonly string surveyFolder;
+        internal void WriteCoachRules(BinaryWriter writer){
+            foreach(var rule in rules){writer.Write(rule.way);writer.Write(rule.allowed);}
+            foreach(var pair in turns){
+                writer.Write(pair.Key);writer.Write(pair.Value.Count);
+                foreach(int turn in pair.Value)writer.Write(turn);
+            }
+        }
         internal DistrictLife(string seed,string root,RealRegion region,byte[] lights){
+            surveyFolder=seed;
             city=region.world;
             graph=MappedStreets.For(region);
             heavy=new HeavyRoads(region,this,graph);

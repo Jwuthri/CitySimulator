@@ -98,6 +98,7 @@ namespace Haven
             reports=new NativeHashMap<int,Operations>(256,Allocator.Persistent);
             deliveries=new NativeList<Delivery>(256,Allocator.Persistent);
             firmNews=new NativeList<int>(256,Allocator.Persistent);
+            discharged=new NativeList<int2>(32,Allocator.Persistent);
             if(State.Businesses!=null)foreach(var r in State.Businesses)
                 if((uint)r.Lot<map.Length){
                     var saved=r;

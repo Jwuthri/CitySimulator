@@ -127,6 +127,16 @@ root="$HOME/Library/Application Support/Harbor Works/Tidehaven/LiveParis/World/1
 "$app/Helpers/ParisData" "$root" "$app/Resources/Data/StreamingAssets/Regions" --world 10 --refresh-transit
 ```
 
+The New York coach graph ships as `Assets/StreamingAssets/Regions/Coach7.bin`. It carries directed road links and poses independently of trip times. Rebuild it after a geometry or restriction change. Bump `SurveyVersion` in `CoachSurvey.cs` if the steering or clearance algorithm changes. Run the following after building the player with the new code or data.
+
+```sh
+mkdir -p Build/CoachSurvey
+cp Tools/Maps/heavy_sites.csv Build/CoachSurvey/
+./Tools/mac.sh play --no-build --foreground -liveMapTest 7 -liveParisQA -streetQA -heavyQA -logFile "$PWD/Build/CoachSurvey/flight.log" -exportCoachSurvey "$PWD/Build/CoachSurvey"
+```
+
+Check that the log contains `Street audit passed city=7` with zero timetable misses and contacts. Copy the resulting `Coach7.bin` to the Regions folder and run `python3 Tools/check-live-cities.py`. Rebuild and repeat the audit without the export flag. Verify `Coach survey loaded 7` and compare the per-route distances in `coach-fit.csv`. Changed data can invalidate the survey and safely trigger a slower sequential graph build.
+
 The offline checks validate packed timetable sizes, dates, trip masks, stop offsets, duplicate station keys, route indices, point categories, atlas headers and pedestrian day profiles. In-game checks exercise the selector, feed parsing, 3D street view, regional view, replay and restoration. Use `./Tools/mac.sh play --no-build --foreground -liveParisQA` for Paris or add `-liveMapTest 10` for Barcelona. Give each test a separate log path with `-logFile` to keep the screenshots alongside its log.
 
 ## Live city surveys and network updates
@@ -268,3 +278,32 @@ The player loads `ParisSeason.json`. For the paired replay use the same Lorient 
 - [IDFM](https://prim.iledefrance-mobilites.fr/fr/jeux-de-donnees/validations-reseau-surface-nombre-validations-par-jour-2eme-trimestre) operator, network and line codes are recorded in `bus-audit.json`. Group identifiers join to the existing service inventories. For long weekends use a bounded blend with typical Saturdays, requiring five later non-match observations and a median above 45% of the spring reference before using later data. Missing codes do not establish cancellations. The three tests exclude day-specific validations. Quarter-level hourly profiles may still contain those days.
 - [Open-Meteo historical weather](https://open-meteo.com/en/docs/historical-weather-api) supplies Paris hourly precipitation, temperature and wind. [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/request/download.phtml) supplies LFPO visibility in Q2, converted from miles to kilometres. Missing visibility contributes no penalty. Outside the archive, use the corresponding month's mean hourly conditions. Effects on walking, bus demand, commuter bicycle cost, passing vehicle speed and road pressure are bounded assumptions.
 - [Paris circulation notices](https://opendata.paris.fr/explore/dataset/circulation_evenement/) supply known construction points and start/end times. This snapshot omits expired notices that the city had already removed. Bus detours use proximity to stops and an estimated daily capacity penalty. The [RATP weekend bulletin](https://www.bonjour-ratp.fr/actualites/articles/bulletin-travaux-2-mai/) and [May Day notice](https://www.bonjour-ratp.fr/actualites/articles/iv-travaux-1ermai-2026/) supply selected restrictions. Service loss uses line and approximate catchment, preserving existing reservations. The M3 replacement demand is a proxy on nearby services. This is not a complete historical vehicle or closure archive.
+
+### Bus service on 2 May 2026
+
+After ParisMobility and ParisSeason, run the following from the project root.
+
+```sh
+uv run --with shapely python Tools/Maps/paris_bus.py --fetch
+uv run --with shapely python Tools/check-paris-bus-data.py
+```
+
+The compiler caches the [30 April GTFS](https://transport.data.gouv.fr/resources/80921), IDFM bus lanes, Q1 daily validations and Q2 unassigned validations by operator. Keep the 2026 extracts in Build/inputs/ParisBus because the quarterly endpoints roll over. The check rebuilds the trip patterns and refits after removing all three evaluation dates. The service calendar includes overnight departures from 1 May. Stop offsets are pattern medians. Lane proximity uses three samples on each straight segment and does not establish actual right of way.
+
+Build and launch the paired Lorient command above with out=Build/ParisEvents/LorientBus. Score using the same archived LorientSeason baseline.
+
+```sh
+python3 Tools/check-paris-replay.py "$out"
+python3 Tools/check-paris-buses.py "$out" Build/ParisEvents/LorientSeason
+```
+
+The physical comparison uses daily.csv. The separate reporting model in labels.csv estimates which validations would retain their line ID after the operator change. Agency links 1095/543, 1096/541 and 1094/544 are inferred. Each retention estimate is the geometric mean of named shares on 1 and 3 May across that concession, including routes outside the playable area. No unknown validations are added to a measured line. The reporting model uses hindsight and cannot validate physical ridership. The benchmark includes all 136 previously matched IDs. busloads.csv samples the scheduled fleet on the hour and includes whole routes beyond the street grid.
+
+#### Optional bus observation import
+
+Use complete operator exports in Build/inputs/ParisBus. Normalize local dates to YYYY-MM-DD. Supply provenance in source. Group is the IDFM group ID. Only Saturdays before 2 May 2026 enter the fit.
+
+* apc.csv uses date,source,group,complete,boardings. One daily whole-line total per group with complete=1. Three or more complete Saturdays replace the Saturday factor with the median divided by baseline demand. Do not use ticket validations as passenger counts.
+* avl.csv uses date,source,group,direction,trip,x,z,next_x,next_z,departure_s,arrival_s. Match GPS observations to consecutive GTFS stops first. Use their integer coordinates from paris_bus.point, direction 0 or 1, and actual departure and following arrival in seconds from local midnight. At least three observations replace a segment's reference running time. The player still simulates additional traffic and dwell. Raw device traces require operator-specific preprocessing.
+
+Run the bus compiler and data check above with --observations on both commands, then rebuild the player. Without this flag the compiler uses the original inputs. Test the importer with python3 Tools/check-paris-observations.py. Synthetic records never enter the player.

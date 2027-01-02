@@ -131,9 +131,9 @@ namespace Haven
                         if(diverted+again==0)continue;
                         if(diverted>0&&alternative.network==-2)alternative=Alternative(i,j);
                         int ride=TransferGroup(alternative,diverted,time);
+                        int last=t.stops.Length-1;
+                        int dest=Min(j+3,j<last?last:2*last)%n;
                         if(ride<diverted){
-                            int last=t.stops.Length-1;
-                            int dest=Min(j+3,j<last?last:2*last)%n;
                             var e=sim.Region.entries;
                             ride+=sim.mobility.Connect(e.Hub(a,j),e.Hub(a,dest),time,diverted-ride);
                         }
@@ -143,7 +143,7 @@ namespace Haven
                         int cars=(remaining+k/n%3)/3;
                         int walk=remaining-cars;
                         int start=CeilToInt(time);
-                        if(remaining>0)sim.mobility.Divert(At(t,j),start,cars,walk);
+                        if(remaining>0)sim.mobility.Divert(At(t,j),start,cars,walk,goal:At(t,dest));
                         for(int m=start;m<Min(start+10,1440);m++){
                             counts[m].retry+=again;counts[m].transit+=ride;
                             counts[m].road+=cars;counts[m].walk+=walk;
@@ -189,28 +189,33 @@ namespace Haven
 
     internal sealed partial class ParisMobility
     {
-        readonly List<(Vector3 at,int road,int walk)>[] diversions=new List<(Vector3,int,int)>[1440];
+        readonly List<(Vector3 at,int road,int walk,Vector3? goal)>[] diversions=new List<(Vector3,int,int,Vector3?)>[1440];
         internal int DailyPickups,DailyWalks;
         internal void ResetDiversions(){
             DailyPickups=DailyWalks=0;ResetConnections();
             foreach(var row in diversions)row?.Clear();
             minute=-1;
         }
-        internal void Divert(Vector3 at,int start,int road,int walk,bool fromBus=false){
+        internal void Divert(Vector3 at,int start,int road,int walk,bool fromBus=false,Vector3? goal=null){
             if(!fromBus){DailyPickups+=road;DailyWalks+=walk;}
             for(int m=start;m<Min(1440,start+10);m++)
-                (diversions[m]??=new List<(Vector3,int,int)>()).Add((at,road,walk));
+                (diversions[m]??=new List<(Vector3,int,int,Vector3?)>()).Add((at,road,walk,goal));
         }
         internal int RoadSwitches,WalkSwitches;
         internal readonly Dictionary<int,int> pickupTraffic=new();
         void ApplyDiversions(int now){
             RoadSwitches=WalkSwitches=0;
             pickupTraffic.Clear();
+            StationPressure(now);
+            BikeSwitches=0;
+            bikeChoices.Reset();
             if((uint)now>=1440||diversions[now]==null)return;
             foreach(var d in diversions[now]){
-                RoadSwitches+=d.road;WalkSwitches+=d.walk;
-                if(d.road>0){
-                    int pressure=Min(18,CeilToInt(d.road*.65f));
+                int bikes=d.goal.HasValue?bikeChoices.Take(d.at,d.goal.Value,d.road):0;
+                int cars=d.road-bikes;
+                BikeSwitches+=bikes;RoadSwitches+=cars;WalkSwitches+=d.walk;
+                if(cars>0){
+                    int pressure=Min(18,CeilToInt(cars*.65f));
                     Add(d.at,260,pressure,0,pickupTraffic);
                     hotspots.Add((d.at,pressure,pressure));
                 }
@@ -221,6 +226,8 @@ namespace Haven
         // streets within the 300 m catchment plus the 202 m camera radius.
         internal bool HasWalkers(Vector3 focus){
             if(active>0||NearSurface(focus))return true;
+            if(AffectedTrains>0)foreach(var train in disruptions)
+                if(minute>=train.start&&minute<train.end&&(train.station-focus).sqrMagnitude<602*602)return true;
             if(WalkSwitches==0||(uint)minute>=1440||diversions[minute]==null)return false;
             foreach(var d in diversions[minute])
                 if(d.walk>0&&(d.at-focus).sqrMagnitude<502*502)return true;

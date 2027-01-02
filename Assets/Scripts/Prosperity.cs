@@ -11,9 +11,9 @@ namespace Haven
         public int months,first,second,last,priorCash,cash;
         // Midpoints of the three base wages, rounded to the nearest $100.
         // Require two subsequent settlements across a threshold.
+        internal static int Band(int wage)=>wage<3600?0:wage<6100?1:2;
         internal int Crossing{
             get{
-                int Band(int wage)=>wage<3600?0:wage<6100?1:2;
                 if(months<3)return 0;
                 int start=Band(first);
                 return Band(second)>start&&Band(last)>start?1:Band(second)<start&&Band(last)<start?-1:0;

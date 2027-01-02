@@ -83,6 +83,34 @@ def refresh(i,folder,name,func,seconds):
         os.replace(f.name,path)
         print(i,name,len(doc.get('rows',[])),flush=True)
     except Exception as exc:print(i,name,type(exc).__name__,str(exc)[:85] if not isinstance(exc,requests.RequestException) else '',flush=True)
+def paris_river_bulletin(i):
+    # Only publish the dated, named reach. This is separate from the station
+    # measurements and from any simulated flooding or evacuation.
+    import xml.etree.ElementTree as ET
+    from email.utils import parsedate_to_datetime
+    raw=request('https://www.vigicrues.gouv.fr/territoire/rss?CdEntVigiCru=IF5').content
+    if len(raw)>256000 or b'<!DOCTYPE' in raw.upper():raise ValueError('Invalid bulletin')
+    for item in ET.fromstring(raw).findall('./channel/item'):
+        m=re.fullmatch(r'Seine à Paris\s*:\s*(vert|jaune|orange|rouge)',item.findtext('title','').strip())
+        if not m or '(IF5)' not in item.findtext('description',''):continue
+        published=parsedate_to_datetime(item.findtext('pubDate',''))
+        if published.tzinfo is None or published.timestamp()>now()+60:raise ValueError('Invalid publication time')
+        t=int(published.timestamp())
+        color=dict(vert='Green',jaune='Yellow',orange='Orange',rouge='Red')[m[1]]
+        return dict(source='Vigicrues · Seine à Paris IF5',observed=t,rows=[dict(at=t,text=color)])
+    raise ValueError('Missing Seine à Paris IF5 bulletin')
+
+def paris_quarter_hour(i):
+    data=get('https://api.open-meteo.com/v1/forecast',latitude=48.859,longitude=2.326,
+             minutely_15='precipitation,temperature_2m',past_minutely_15=2,forecast_minutely_15=5,timeformat='unixtime')
+    units=data['minutely_15_units']
+    if units['precipitation']!='mm' or units['temperature_2m']!='°C':raise ValueError('Unexpected units')
+    h=data['minutely_15']
+    rows=[dict(at=t,value=mm,temperature=temp) for t,mm,temp in zip(h['time'],h['precipitation'],h['temperature_2m'],strict=True)
+          if mm is not None and temp is not None and 0<=mm<=300 and -60<=temp<=60]
+    if not any(0<=now()-r['at']<=900 for r in rows):raise ValueError('Missing current interval')
+    return dict(source='Open-Meteo · Central Paris',rows=sorted(rows,key=lambda r:r['at']))
+
 def barcelona(i):
     src='https://www.bcn.cat/transit/dades/dadestrams.dat'
     rows=[]
@@ -98,7 +126,8 @@ def run(i,folder):
     jobs=[('sunlight',sunlight,3600),('service',service,55),('agenda',events,10800),('atmosphere',air,10800),('level',water,600 if i<=8 else 3600)]
     if i==5:
         jobs.extend([('stadiums',paris_events.stadiums,21600),('civic',paris_events.civic,900),
-                     ('idfm',paris_events.idfm,300)])
+                     ('idfm',paris_events.idfm,300),('vigilance',paris_river_bulletin,900),
+                     ('localweather',paris_quarter_hour,900)])
     if i in (6,7,9,10,11):jobs.append(('swell',swell,3600))
     if i==10:jobs.extend([('roadstate',barcelona,260),('beaches',strand,1800)])
     with ThreadPoolExecutor(4) as pool:
@@ -168,11 +197,62 @@ def events(i):
         try:f()
         except Exception as exc:print(i,'events',type(exc).__name__,flush=True)
     return dict(source='Local calendar',rows=sorted(rows,key=lambda r:r['at']))
-def gtfs(url):
+def gtfs_message(url):
     from google.transit import gtfs_realtime_pb2
-    feed=gtfs_realtime_pb2.FeedMessage.FromString(request(url).content)
+    return gtfs_realtime_pb2.FeedMessage.FromString(request(url).content)
+def gtfs(url):
+    feed=gtfs_message(url)
     if feed.header.timestamp and abs(now()-feed.header.timestamp)>600:raise ValueError('stale')
     return feed.entity
+
+def paris_service(custom,operations,bulletins,rows,alerts,adjust):
+    # Fetch independently, then parse in stable order. Never expose a custom
+    # URL (which can contain credentials) in status, logs or error messages.
+    base='https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-'
+    feeds=[('sncf-trip-updates',base+'trip-updates',[operations]),
+           ('sncf-service-alerts',base+'service-alerts',[bulletins])]
+    if custom:
+        feeds.append(('custom',custom,[operations,bulletins]))
+    sources=[]
+    with ThreadPoolExecutor(3) as pool:
+        jobs=[(name,pool.submit(gtfs_message,url),readers) for name,url,readers in feeds]
+        for name,job,readers in jobs:
+            status=dict(id=name,observed=0,error='')
+            sources.append(status)
+            before=len(rows),len(alerts),len(adjust)
+            try:
+                feed=job.result()
+                t=feed.header.timestamp
+                if not feed.IsInitialized() or t>2**63-1:
+                    status['error']='invalid'
+                elif not t:
+                    status['error']='missing-timestamp'
+                else:
+                    status['observed']=t
+                    age=now()-t
+                    if abs(age)>600:
+                        status['error']='stale' if age>0 else 'future'
+                    else:
+                        for read in readers:read(feed.entity)
+            except Exception as exc:
+                status['error']=type(exc).__name__
+            if status['error']:
+                del rows[before[0]:],alerts[before[1]:],adjust[before[2]:]
+                print(5,'transit',name,status['error'],flush=True)
+    failed=[s['id'] for s in sources if s['error']]
+    if len(failed)==len(sources):return None  # Let the last good file expire.
+    # Existing game readers display source and partial without parsing sources.
+    source='SNCF'
+    if all(s['error'] for s in sources[:2]):
+        source='GTFS-RT · SNCF unavailable'
+    else:
+        if custom and 'custom' not in failed:source+=' + GTFS-RT'
+        missing={'sncf-trip-updates':'trips','sncf-service-alerts':'alerts','custom':'custom'}
+        if failed:source+=' · '+', '.join(missing[key] for key in failed)+' unavailable'
+    return dict(source=source,rows=sorted(rows,key=lambda q:q['at'])[:180],
+                alerts=alerts[:40],adjust=adjust,partial=bool(failed),failed=failed,sources=sources,
+                observed=max(s['observed'] for s in sources if not s['error']))
+
 def toei_stations():
     # Public station centroids locate the reported segment origin, never GPS.
     from pathlib import Path
@@ -190,8 +270,8 @@ def service(i):
         if start-30<=t<start+3600:rows.append(dict(text=name,at=t,lat=a,lon=b))
     def change(line,delay=0,cancel=False,day=0,train=0):
         if -60<=delay<=10800:adjust.append(dict(text=line,delay=delay,cancel=cancel,day=day,train=train))
-    def bulletins(url):
-        for e in gtfs(url):
+    def bulletins(entities):
+        for e in entities:
             if not e.HasField('alert'):continue
             a=e.alert
             if a.active_period and not any(p.start<=start and (not p.end or start<p.end) for p in a.active_period):continue
@@ -200,9 +280,9 @@ def service(i):
             text=sorted(text,key=lambda v:0 if v.language=='en' else 1 if v.language=='fr' else 2)
             if i==5 and not re.search('Paris|Lyon Paris|Montparnasse|Bercy|Austerlitz|Saint.Lazare',text[0].text,re.I):continue
             note(text[0].text)
-    def operations(url):
+    def operations(entities):
         stops={'M16':('Embarcadero',37.7927,-122.397),'M20':('Montgomery',37.7892,-122.4016),'M30':('Powell',37.7846,-122.4073),'M40':('Civic Center',37.7794,-122.4138),'M50':('16th St',37.7652,-122.4198),'M60':('24th St',37.7524,-122.4185)}
-        for e in gtfs(url):
+        for e in entities:
             if e.HasField('vehicle'):
                 v=e.vehicle;p=v.position
                 if v.timestamp and abs(start-v.timestamp)<150 and near(i,p.latitude,p.longitude):
@@ -270,14 +350,14 @@ def service(i):
             if not p or not near(i,p['lat'],p['lon']):continue
             if v.get('en_hora')=='False':note(v['lin']+' · off schedule')
             eta(v['lin']+' → '+v['desti']+' · reported',start,p['lat'],p['lon'])
-    sncf='https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-'
-    bart='https://api.bart.gov/gtfsrt/'
-    tasks={5:[lambda:operations(sncf+'trip-updates'),lambda:bulletins(sncf+'service-alerts')],
-           6:[lambda:operations(bart+'tripupdate.aspx'),lambda:bulletins(bart+'alerts.aspx')],
-           7:[ny,times],8:[tube,oxford],9:[toei,toei_info],10:[fgc],11:[]}[i]
     custom=os.environ.get(f'TIDEHAVEN_GTFS_RT_{i}')
-    if custom and custom.startswith('https://'):
-        tasks.extend([lambda:operations(custom),lambda:bulletins(custom)])
+    if custom and not custom.startswith('https://'):custom=None
+    if i==5:return paris_service(custom,operations,bulletins,rows,alerts,adjust)
+    bart='https://api.bart.gov/gtfsrt/'
+    tasks={6:[lambda:operations(gtfs(bart+'tripupdate.aspx')),lambda:bulletins(gtfs(bart+'alerts.aspx'))],
+           7:[ny,times],8:[tube,oxford],9:[toei,toei_info],10:[fgc],11:[]}[i]
+    if custom:
+        tasks.extend([lambda:operations(gtfs(custom)),lambda:bulletins(gtfs(custom))])
         source+=' + GTFS-RT'
     def attempt(f):
         try:f();success.append(True)
