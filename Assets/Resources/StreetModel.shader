@@ -23,6 +23,7 @@ Properties {
     [HideInInspector] _DoorPivot ("Door hinges", Vector)=(0,0,0,0)
     [HideInInspector] _Boot ("Tailgate hinge", Vector)=(0,0,0,0)
     [HideInInspector] _Windscreen ("Glass bounds", Vector)=(0,0,0,0)
+    _Axles ("Rear, front, half track", Vector)=(-1.3,1.3,.75,0)
     _HalfTrack ("Front axle half width", Float)=0.8
     _KitLayer ("Fleet atlas", Float)=0
     _BodyLayer ("Body pigment", Float)=0
@@ -88,6 +89,7 @@ SubShader {
         float t=(frac(beat)-onset)*period;
         return smoothstep(-.062,.0,t)*(1-smoothstep(.017,.143,t));
     }
+    float4 _Axles;
     float _Height, _Kind, _Studio, _Delivery, _KitLayer, _HalfTrack;
     UNITY_DECLARE_TEX2DARRAY(_CityKits);
     UNITY_DECLARE_TEX2DARRAY(_KitDetails);
@@ -600,6 +602,13 @@ SubShader {
             v.normal.yz=mul(lid,v.normal.yz);
             v.tangent.yz=mul(lid,v.tangent.yz);
         }
+        // The scanned treads are slightly eccentric. Restore the rolling
+        // radius outside the rim so spin cannot open a gap every revolution.
+        if(_ReliefScale>0 && _Studio<.5 && part.x>0 && _KitLayer<.5 && _HalfTrack>0 && _Axles.w>0){
+            float2 radial=v.vertex.yz-part.xy;
+            float r=max(.0001,length(radial));
+            v.vertex.yz=part.xy+radial*lerp(1.,part.x/r,saturate((r/part.x-.74)/.12));
+        }
         bool rear=state.w==5||state.w==6;
         UNITY_BRANCH if((rear||state.w==2||state.w==3) && part.y==(state.w==2||state.w==5?1:-1)*(rear?5:4)){
             float2 anchor=float2(sign(part.y)*_DoorPivot.x,rear?-.297:_DoorPivot.y);
@@ -654,6 +663,16 @@ SubShader {
     #else
     void pose(inout appdata_full v,out float2 action){action=0;}
     #endif
+    #include "VehicleGrade.cginc"
+    void gradeVehicle(inout appdata_full v){
+        #ifdef HAVEN_CAR
+        if(_ReliefScale<=0||_Studio>.5)return;
+        float3 part=v.texcoord1.xyz;
+        float track=_KitLayer>.5?abs(part.z):_Axles.z;
+        float2 wheel=part.x>0?float2(sign(v.vertex.x)*track,part.y):float2(0,0);
+        fitWheels(v.vertex,v.normal,_Axles.xyz,wheel);
+        #endif
+    }
     ENDCG
     Pass {
         Tags { "LightMode"="ForwardBase" }
@@ -744,7 +763,7 @@ SubShader {
             #ifdef HAVEN_RIG
             o.bindPos=v.vertex.xyz;
             #endif
-            float2 motion;pose(v,motion);
+            float2 motion;pose(v,motion);gradeVehicle(v);
             o.pos=liveClip(mul(unity_ObjectToWorld,v.vertex).xyz);
             o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
             o.uv=v.texcoord.xy;
@@ -1280,7 +1299,7 @@ SubShader {
         struct output { V2F_SHADOW_CASTER; };
         output vert(appdata_full v){
             UNITY_SETUP_INSTANCE_ID(v);
-            float2 ignored;pose(v,ignored);
+            float2 ignored;pose(v,ignored);gradeVehicle(v);
             liveCaster(v.vertex);
             output o;
             TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)

@@ -1,7 +1,7 @@
 #ifndef HAVEN_RELIEF_INCLUDED
 #define HAVEN_RELIEF_INCLUDED
 sampler2D _LiveRelief;
-float _ReliefScale;
+float _ReliefScale,_TerrainDatum;
 int _MouthCount;
 float4 _MouthAxes[4],_MouthWidths[4];
 float tunnelDrop(float3 p){
@@ -20,8 +20,12 @@ float liveRise(float3 p){
     float drop=tunnelDrop(p);
     if(_ReliefScale<=0)return -drop;
     float2 uv=(p.xz+8)/8192;
-    if(any(uv<0)||any(uv>1))return 0;
-    return tex2Dlod(_LiveRelief,float4(uv,0,0)).r*_ReliefScale-drop;
+
+    return tex2Dlod(_LiveRelief,float4(uv,0,0)).r*_ReliefScale-_TerrainDatum-drop;
+}
+float3 surveyNormal(float3 p){
+    float3 a=float3(3,0,0),b=a.zyx;
+    return normalize(float3(liveRise(p-a)-liveRise(p+a),6,liveRise(p-b)-liveRise(p+b)));
 }
 float4 liveClip(float3 p){
     p.y+=liveRise(p);

@@ -123,7 +123,8 @@ namespace Haven
             var model=Proposal(draft,out int cost,out string error);
             Icon((int)model.kind,x+27,y+24,20,Palette((int)model.kind));
             Txt(R(x+48,y+5,255,38),(Catalog.Depot(model)?"Bus depot":Names[(int)model.kind])+"   ·   "+(model.parcel.Active?model.LandSize:$"{draft.Width*16} × {draft.Depth*16} m"),17,White,true);
-            if(LotTab(R(x+300,y+8,122,33),paintingRow&&keepShell?"Redesign":"Edit wings",false,"Move and resize the building in 3D")){if(paintingRow)keepShell=false;ToggleSite();return;}
+            WholeBuildingBar(x+250,y-48,false);
+            if(!draftWings.HandDrawn&&LotTab(R(x+300,y+8,122,33),paintingRow&&keepShell?"Redesign":"Edit wings",false,"Move and resize the building in 3D")){if(paintingRow)keepShell=false;ToggleSite();return;}
             if(Sym(R(x+430,y+8,34,32),24,"Discard plan")){FinishPlan(false);return;}
             x+=16;
 
@@ -185,7 +186,7 @@ namespace Haven
                 BaySection(prior,revised);
             }
             if(!Placing && !CanEdit(selected)){Close();return;}
-            if(!Placing && DraftParcel?.Envelope(DesignTile)!=null){
+            if(!Placing && !draftWings.HandDrawn && DraftParcel?.Envelope(DesignTile)!=null){
                 LotCard(R(22,353,300,66));
                 if(LotTab(R(33,358,134,28),"Keep walls",keepShell))keepShell=true;
                 if(LotTab(R(171,358,140,28),"Redesign",!keepShell))keepShell=false;
@@ -199,7 +200,8 @@ namespace Haven
                 CopyLot(tiles[selected],true);return;
             }
             float tabX=x+(copy?130:48),tabWidth=copy?83:124;
-            if(LotTab(R(tabX,y+13,tabWidth,33),"Edit wings",!paintSite,"Resize buildings and change floors")&&paintSite){ToggleSite();return;}
+            if(paintSite)WholeBuildingBar(x-230,y+4,false);
+            if(!draftWings.HandDrawn&&LotTab(R(tabX,y+13,tabWidth,33),"Edit wings",!paintSite,"Resize buildings and change floors")&&paintSite){ToggleSite();return;}
             if(LotTab(R(tabX+tabWidth,y+13,tabWidth,33),"Paint site",paintSite,"Edit parking, surfaces and planting")&&!paintSite){ToggleSite();return;}
             if(Sym(R(x+299,y+10,38,38),24,"Discard changes")){
                 if(Placing)FinishPlan(false);else DiscardRenovation();

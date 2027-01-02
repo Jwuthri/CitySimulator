@@ -1,4 +1,4 @@
-"""python -m citysim.streets build | calibrate | accuracy | forecast | reconstruct | movements | operations | compare"""
+"""python -m citysim.streets build | calibrate | accuracy | forecast | reconstruct | movements | operations | diagnose | mobility | compare"""
 
 import argparse
 from pathlib import Path
@@ -47,7 +47,25 @@ def main():
         help="Model junctions, restrictions, deliveries and closures on withheld streets",
     )
     operations.add_argument("--offline", action="store_true")
+    diagnosis = commands.add_parser(
+        "diagnose", help="Audit non-ring Paris errors and replay two experiments"
+    )
+    diagnosis.add_argument("--offline", action="store_true")
+    mobility = commands.add_parser(
+        "mobility", help="Test driver routes and export the Paris morning forecast"
+    )
+    mobility.add_argument("--offline", action="store_true")
     args = parser.parse_args()
+    if args.command == "mobility":
+        from .calibration.mobility import run as mobility_test
+
+        mobility_test(args.offline)
+        return
+    if args.command == "diagnose":
+        from .calibration.diagnosis import run as diagnose
+
+        diagnose(args.offline)
+        return
     if args.command == "operations":
         from .calibration.operations import run as replay_operations
 

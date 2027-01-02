@@ -7,6 +7,52 @@ namespace Haven
 {
     public sealed partial class Mayor
     {
+        static void PromiseTrials(Action<bool,string> verify){
+            const int size=16,home=7*size+8;
+            for(int trial=0;trial<4;trial++){
+                var cells=new Tile[size*size];
+                for(int j=3;j<13;j++)cells[8*size+j].kind=Kind.Road;
+                for(int j=-1;j<=1;j++)cells[home+j]=new Tile{kind=Kind.Homes,mapped=true,level=4,people=12};
+                using var town=new CitySim(cells,size);
+                for(int i=0;i<3;i++)town.Step();
+                var ledger=town.State;
+                int initial=ledger.Money;
+                bool street=trial!=1;
+                verify(ledger.letter.issue==LetterTopic.Park&&town.MakePromise(street)&&
+                    ledger.Money==initial-(street?300:100)&&!town.MakePromise(false),"stake charged once "+trial);
+                var saved=JsonUtility.FromJson<ResidentLetter>(JsonUtility.ToJson(ledger.letter));
+                verify(saved.Pledged&&saved.due==ledger.Day+(street?45:30)&&saved.otherB==ledger.letter.otherB,"saved deadline "+trial);
+                if(trial==2){
+                    for(int j=0;j<45;j++)town.Step();
+                    verify(ledger.promisesLost==1&&ledger.promiseChange==-300&&!town.MakePromise(true),"missed deadline");
+                    continue;
+                }
+                if(trial==3){
+                    verify(!town.PassLetter(),"committed request cannot be dismissed");
+                    ledger.letter.author=int.MaxValue;town.Step();
+                    verify(ledger.promisesLost==1&&ledger.letter.author==0,"writer gone");continue;
+                }
+                cells[home-2]=new Tile{kind=Kind.Park,level=1};town.Refresh();
+                for(int i=0;i<4;i++)town.Step();
+                verify(ledger.letter.clearDays==4,"four days covered "+trial);
+                cells[home-2]=default;town.Refresh();town.Step();
+                verify(ledger.letter.clearDays==0,"outage resets progress "+trial);
+                cells[home-2]=new Tile{kind=Kind.Park,level=1};town.Refresh();
+                for(int i=0;i<8;i++)town.Step();
+                verify(ledger.promisesKept==1&&ledger.promiseChange==(street?650:220)&&ledger.lettersResolved==1,"one payout "+trial);
+                if(trial==0){
+                    for(int i=-1;i<=1;i++){
+                        ref var t=ref cells[home+i];
+                        t.mapped=false;t.distress=12;t.coverage.y=0;t.income=3;
+                    }
+                    int chance=town.TheftChance(home,out _,out var neglected);
+                    verify(chance>0&&neglected==3,"cluster of neglected homes");
+                    cells[home].coverage.y=Catalog.ServiceDemand(cells[home],Kind.Police);
+                    verify(town.TheftChance(home,out _,out _)==0,"police coverage protects street");
+                }
+            }
+        }
+
         // Runs in the isolated diagnostic city. Use the actual placement,
         // inspection and undo paths, including synthetic IMGUI clicks.
         IEnumerator PlanningFlight(Func<string,IEnumerator> photo){
@@ -20,6 +66,141 @@ namespace Haven
                 PlaceCamera();view.Rebuild(true);noticeEnd=0;
             }
             Close();SetSpeed(0);cycle=false;clock=10.5f;localTime=7.92f;
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-compactHomesQA")>=0){
+                PickTool(0);
+                for(int resident=0;sim.TryScheduled(resident,out var worker,out var member);resident++){
+                    if(worker.Work<0||worker.Salary<=0)continue;
+                    ShowPerson(worker.Home,member);break;
+                }
+                Check(panel==Panel.Person,"resident record");
+                yield return photo("StreetResident");
+                Begin(false);Close();SetSpeed(0);PickTool(1);design[1]=0;
+                anchor=Index(43,58);hover=Index(61,58);Commit();anchor=-1;
+                PickTool(2);preferredSize[2]=default;design[2]=1;lotSettings[2]=LotRules.Preset(1);
+                rowLots=followRoad=true;paintLots=false;
+                anchor=Index(46,59);hover=Index(53,59);
+                clock=localTime=10.5f;view.zoneBuildings=true;
+                foreach(bool large in new[]{true,false}){
+                    largePlots[2]=large;Preview();Pose(Index(50,59),50,126);
+                    var ids=new System.Collections.Generic.HashSet<int>();
+                    int frontageMetres=0;
+                    foreach(var lot in frontParcels){ids.Add(lot.address);frontageMetres+=lot.FrontMetres;}
+                    Debug.Log($"Home survey {large} {ids.Count} lots, {frontageMetres} m, {problem} {frontageStop}");
+                    Check(problem==null&&ids.Count==frontParcels.Count&&frontageMetres==128,"continuous row with unique addresses");
+                    if(!large)Check(ids.Count>=11&&frontParcels.Exists(p=>p.FrontMetres<12),"narrow houses");
+                    yield return photo(large?"FullSizeStreet":"CompactStreet");
+                }
+                if(Array.IndexOf(Environment.GetCommandLineArgs(),"-livedStreetQA")>=0){
+                    var homes=frontParcels.ToArray();
+                    Commit();anchor=-1;PickTool(0);Close();
+                    Check(homes.Length==13&&ParcelBook.For(tiles).sites.Count==homes.Length,"same street purchased");
+                    // Connect a small service and employment centre off the end of the street.
+                    tiles[Index(42,58)]=new Tile{kind=Kind.Power,level=1};
+                    tiles[Index(43,57)]=new Tile{kind=Kind.Water,level=1};
+                    // A small initial labor pool must staff the depot as well as the utilities.
+                    int depot=Index(49,57);
+                    tiles[depot]=new Tile{kind=Kind.Waste,level=1};
+                    tiles[Index(57,57)]=new Tile{kind=Kind.Shops,level=1,design=1};
+                    sim.Refresh();
+                    int occupied=0,people=0;
+                    for(int d=0;d<120;d++){
+                        sim.Step();occupied=people=0;
+                        foreach(var h in homes){
+                            var t=tiles[h.address];
+                            if(t.level>0&&t.build==0&&t.people>0){occupied++;people+=t.people;}
+                        }
+                        if(d>=35&&occupied==homes.Length)break;
+                        if(d%10==0)yield return null;
+                    }
+                    Debug.Log($"Lived street day {wallet.Day}, {occupied}/{homes.Length} occupied, {people} residents");
+                    foreach(var h in homes){
+                        var t=tiles[h.address];
+                        Debug.Log($"Home {h.address} at {h.fit.Center}, {h.FrontMetres}m, level {t.level}, build {t.build}, people {t.people}, water {t.water}, power {t.power}, shell {h.Envelope(t)!=null}");
+                    }
+                    Check(occupied>=10&&people>0,"occupied homes");
+                    passengers.Plan(FastRouteRevision);traffic.Refresh();view.Changed();
+                    hideUI=true;skyMode=0;cycle=false;clock=localTime=15.75f;
+                    void Look(float x,float z,float y,float yaw,float pitch,float range){
+                        focus=goal=Pos(50,58)+new Vector3(x,y,z);
+                        tilt=goalTilt=pitch;angle=goalAngle=yaw;distance=goalDistance=range;
+                        PlaceCamera();view.Rebuild(true);noticeEnd=0;
+                    }
+                    Look(-8,16,4,-21,50,126);yield return photo("LivedRow");
+                    Look(6,12,3,-29,16,34);yield return photo("LivedFront");
+                    Look(6,23,1,153,41,35);yield return photo("LivedGardens");
+                    Look(-34,14,3,25,22,38);yield return photo("LivedWest");
+                    Look(-32,22,1,204,45,33);yield return photo("LivedWestGarden");
+                    hideUI=false;
+                    Debug.Log($"Promise offer {wallet.letter.signature} {wallet.letter.issue} {wallet.letter.author}");
+                    OpenCharter(1);yield return photo("StreetPledge");
+                    Close();
+                    if(sim.MakePromise(true)){
+                        Look(-8,16,4,-21,50,126);
+                        yield return photo("StreetTargets");
+                        OpenCharter(1);yield return photo("StreetAccepted");Close();
+                    }
+                    int garages=0;
+                    foreach(var h in homes)if(tiles[h.address].garageArea>0)garages++;
+                    Debug.Log($"Street garages {garages}/{homes.Length}");
+                    Check(garages<=2,"narrow frontage kept for living space");
+                    int watched=homes[8].address;
+                    void Weeks(int days){
+                        for(int j=0;j<days;j++){
+                            sim.Step();
+                            var b=tiles[watched];
+                            if(wallet.Day%7==0){
+                                int residents=0;
+                                foreach(var h in homes)residents+=tiles[h.address].people;
+                                Debug.Log($"Block day {wallet.Day}, score {b.blockWeeks}, cause {b.blockCause}, value {b.value}, mood {b.mood}, park {b.park}, waste {b.refuse}, power {b.power}, street residents {residents}, crew {tiles[depot].jobs}, coverage {b.coverage.x}");
+                            }
+                        }
+                        passengers.Plan(FastRouteRevision);traffic.Refresh();view.Changed();
+                        Look(6,12,3,-29,16,34);
+                    }
+                    hideUI=true;
+                    Debug.Log($"Initial score {tiles[watched].blockWeeks}, crew {tiles[depot].jobs}, backlog {tiles[watched].refuse}");
+                    Check(tiles[watched].blockWeeks==0,"healthy baseline");
+                    tiles[Index(42,58)]=default;sim.Refresh();
+                    Weeks(21);
+                    Check(tiles[watched].blockWeeks==-3,"sustained decline");
+                    yield return photo("BlockDecline");
+                    tiles[Index(42,58)]=new Tile{kind=Kind.Power,level=1};
+                    sim.Refresh();
+                    Weeks(14);
+                    Check(tiles[watched].blockWeeks<0&&tiles[watched].blockWeeks>-3,"gradual recovery");
+                    yield return photo("BlockRepair");
+                    Weeks(14);
+                    Check(tiles[watched].blockWeeks==0&&!tiles[watched].park,"utility repair alone stabilizes the block");
+                    tiles[Index(50,57)]=new Tile{kind=Kind.Park,level=1};
+                    sim.Refresh();
+                    Weeks(21);
+                    Check(tiles[watched].blockWeeks==3,"thriving after investment");
+                    var restored=JsonUtility.FromJson<Tile>(JsonUtility.ToJson(tiles[watched]));
+                    Check(restored.blockWeeks==3&&restored.blockCause==5,"block score survives tile serialization");
+                    sim.Refresh();Check(tiles[watched].blockWeeks==3,"inspection does not advance the block");
+                    yield return photo("BlockRenewed");
+                    hideUI=false;InspectLot(watched);addressTab=0;
+                    yield return photo("BlockReport");Close();
+                    tiles[depot]=default;sim.Refresh();Weeks(14);
+                    int fee=BlockPickup(watched),budget=wallet.Money;
+                    Check(fee>0&&tiles[watched].blockCause==2,"missed pickups spread to neighboring homes");
+                    InspectLot(watched);yield return photo("BlockCleanup");Close();
+                    Check(OrderPickup(watched,fee)&&wallet.Money==budget-fee&&tiles[watched].refuse==0&&
+                          !OrderPickup(watched,fee),"one cleanup fee and no duplicate payment");
+                    sim.Step();
+                    Check(tiles[watched].refuse>0,"cleanup does not replace regular service");
+                    PromiseTrials(Check);
+                    Debug.Log("Planning finished");yield break;
+                }
+                PickTool(1);design[1]=0;
+                anchor=Index(50,54);hover=Index(50,57);Commit();anchor=-1;
+                int junction=Index(50,58);
+                Check(Junction.Rule(tiles[junction].junction,2)==RoadSign.Stop&&
+                      Junction.Rule(tiles[junction].junction,1)==RoadSign.Priority,"side street stops");
+                UndoEdit();
+                Check(tiles[junction].junction==0&&tiles[Index(50,57)].kind!=Kind.Road,"undo restores through street");
+                Debug.Log("Planning finished");yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-parcelToolsQA")>=0){
                 yield return ParcelToolsFlight(photo,Check);yield break;
             }
@@ -583,6 +764,7 @@ namespace Haven
             }
             hideUI=false;skyMode=0;
             Begin(false);Close();SetSpeed(0);PickTool(1);design[1]=0;
+            CheckRoadDrag(Check);
             anchor=Index(43,58);hover=Index(61,58);Commit();anchor=-1;
             PickTool(2);rowLots=followRoad=paintLots=false;preferredSize[2]=default;
             design[2]=1;lotSettings[2]=LotRules.Preset(1);hover=Index(50,59);Preview();

@@ -144,14 +144,15 @@ namespace Haven
             float score=float.MaxValue;
             for(int i=0;i<Count;i++){
                 ref StreetActor a=ref Items[i];
-                var to=a.Center-ray.origin;
+                var local=ray;local.origin-=Vector3.up*CityGrade.Rise(a.Center);
+                var to=a.Center-local.origin;
                 float depth=Vector3.Dot(to,ray.direction);
                 if(depth<0)continue;
                 float tolerance=Min(a.Person?1.04f:1.35f,depth*.011f);
                 if(a.Kind==StreetKind.Train)tolerance=0;
                 if((to-ray.direction*depth).sqrMagnitude>(a.Person?4f:a.Vehicle?16f:100f))continue;
-                bool precise=a.Hit(ray,0,out float hit);
-                if(!precise&&!a.Hit(ray,tolerance,out hit))continue;
+                bool precise=a.Hit(local,0,out float hit);
+                if(!precise&&!a.Hit(local,tolerance,out hit))continue;
                 float rank=hit+(precise?0:Min(3,depth*.045f));
                 if(rank>=score)continue;
                 score=rank;target=a;distance=hit;

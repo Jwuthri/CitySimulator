@@ -101,7 +101,7 @@ namespace Haven
             }
             geo.Clear();
             var paint=Geo.C(line.colour);
-            if(line.mode==ParisTransit.Bus)BusArt.Coach(geo,0,1,line.name,paint);
+            if(line.mode==ParisTransit.Bus)item=BusArt.CoachMesh(geo,0,1,line.name,paint);
             else if(line.mode>=ParisTransit.Tram)
                 ParisRollingStock.Build(geo,line,cab);
             else{
@@ -118,7 +118,8 @@ namespace Haven
                     geo.Box(1.49f*side,1.07f,z,.024f,.16f,.66f,Geo.C(0xe4edea));
                 }
             }
-            item=geo.Bake();item.name="Paris • "+line.Label;item.UploadMeshData(true);
+            if(line.mode!=ParisTransit.Bus)item=geo.Bake();
+            item.name="Paris • "+line.Label;item.UploadMeshData(true);
             models.Add((line,cab),item);
             return item;
         }

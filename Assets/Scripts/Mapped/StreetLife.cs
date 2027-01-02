@@ -205,9 +205,15 @@ namespace Haven
         // A park can span several hundred metres in just two triangles.
         // Subdivide the cap near the same cuts used by the street and
         // ground meshes so the grass cannot form a lid over an entrance.
-        static void LawnTriangle(Geo g,RealRegion region,Vector3 a,Vector3 b,Vector3 c,Color32 tint){
+        // The NYC survey also contains block-long sidewalk triangles. Keep
+        // pedestrian surfaces finer than lawns, including along narrow edges.
+        internal static void SidewalkTriangle(Geo g,Vector3 a,Vector3 b,Vector3 c,Color32 tint){
+            GroundTriangle(g,GeometryRegion,a,b,c,tint,16f);
+        }
+        static void GroundTriangle(Geo g,RealRegion region,Vector3 a,Vector3 b,Vector3 c,Color32 tint,float maxEdgeSquared=100f){
             float ab=(a-b).sqrMagnitude,bc=(b-c).sqrMagnitude,ca=(c-a).sqrMagnitude;
-            if(Max(ab,Max(bc,ca))<3.6f||!region.TouchesCut(a,b,c)){
+            float longest=Max(ab,Max(bc,ca));
+            if(region==null||longest<3.6f||((region.grade==null||longest<=maxEdgeSquared)&&!region.TouchesCut(a,b,c))){
                 if(Vector3.Cross(b-a,c-a).y<0)g.Tri(a,c,b,tint);
                 else g.Tri(a,b,c,tint);
                 return;
@@ -215,8 +221,8 @@ namespace Haven
             if(bc>ab&&bc>=ca)(a,b,c)=(b,c,a);
             else if(ca>ab&&ca>bc)(a,b,c)=(c,a,b);
             var mid=(a+b)*.5f;
-            LawnTriangle(g,region,a,mid,c,tint);
-            LawnTriangle(g,region,mid,b,c,tint);
+            GroundTriangle(g,region,a,mid,c,tint,maxEdgeSquared);
+            GroundTriangle(g,region,mid,b,c,tint,maxEdgeSquared);
         }
         static void Garden(Geo g,MapFeature f,int lod,uint seed)
         {
@@ -226,12 +232,12 @@ namespace Haven
             float elevation=.039f+seed%7*.001f;
             var tint=Surface(Grasses[seed%Grasses.Length],Lawn);
             var region=GeometryRegion;
-            bool split=false;
+            bool split=region?.grade!=null;
             if(region!=null)for(int j=2;j<triangles.Length&&!split;j+=3)
                 split=region.TouchesCut(p[triangles[j-2]],p[triangles[j-1]],p[triangles[j]]);
             if(!split)g.SurveyCap(f,elevation,tint,false);
             else for(int j=2;j<triangles.Length;j+=3)
-                LawnTriangle(g,region,At(p[triangles[j-2]],elevation),At(p[triangles[j-1]],elevation),
+                GroundTriangle(g,region,At(p[triangles[j-2]],elevation),At(p[triangles[j-1]],elevation),
                     At(p[triangles[j]],elevation),tint);
             float area=0;
             for(int j=2;j<triangles.Length;j+=3)
@@ -458,6 +464,48 @@ namespace Haven
             =>(city==5||city==10||city==9?11.6f:14.8f)+(width<5.6f?7:0);
         internal static float FirstTree(uint seed)=>4.2f+(seed%23)*.15f;
 
+        // A single wide quad cuts across a crown or a change of camber.
+        // Split across the lanes where its centre or diagonal misses the DEM.
+        static void RoadPatch(Geo g,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color32 color,byte[] dem,int lo=0,int hi=8){
+            if(dem!=null&&hi-lo>1){
+                var p=(a+d)*.5f;var q=(b+c)*.5f;
+                float h=CityGrade.Sample(dem,a),k=CityGrade.Sample(dem,c);
+                // Catch crests and dips along the street before splitting
+                // across it. Keep the second half's dash origin in metres.
+                if(lo==0&&hi==8&&(q-p).sqrMagnitude>.25f){
+                    var l=(a+b)*.5f;var r=(d+c)*.5f;
+                    if(Abs(h+CityGrade.Sample(dem,b)-2*CityGrade.Sample(dem,l))>.012f||
+                       Abs(k+CityGrade.Sample(dem,d)-2*CityGrade.Sample(dem,r))>.012f||
+                       Abs(CityGrade.Sample(dem,p)+CityGrade.Sample(dem,q)-2*CityGrade.Sample(dem,(p+q)*.5f))>.012f){
+                        float length=(q-p).magnitude;
+                        if(color.r!=0)color.r=(byte)Max(1,RoundToInt(length));
+                        RoadPatch(g,a,l,r,d,color,dem);
+                        color.g=(byte)RoundToInt(Repeat(color.g/255f+length/12,1)*255);
+                        RoadPatch(g,l,b,c,r,color,dem);
+                        return;
+                    }
+                }
+                if(Abs(h+k-2*CityGrade.Sample(dem,(p+q)*.5f))>.014f||
+                   Abs(h+CityGrade.Sample(dem,d)-2*CityGrade.Sample(dem,p))>.014f||
+                   Abs(k+CityGrade.Sample(dem,b)-2*CityGrade.Sample(dem,q))>.014f){
+                    int mid=(lo+hi)/2;
+                    RoadPatch(g,a,b,q,p,color,dem,lo,mid);
+                    RoadPatch(g,p,q,c,d,color,dem,mid,hi);
+                    return;
+                }
+            }
+            if(lo==0&&hi==8){Patch(g,a,b,c,d,color);return;}
+            // On short patches blue normally holds one repeat or 240+surface.
+            // Use its spare range for interior eighths, leaving the dash phase intact.
+            Color32 Corner(int x,int y){
+                var v=color;
+                v.a+=(byte)(2*y+(x==8?1:0));
+                if(x>0&&x<8)v.b=(byte)(16*x+Max(0,color.b-240));
+                return v;
+            }
+            g.Quad(a,b,c,d,Corner(lo,0),Corner(lo,1),Corner(hi,1),Corner(hi,0));
+        }
+
         static void Line(Geo g,MapFeature f,int city,int lod,uint seed,float start=-1,float end=0)
         {
             bool path=f.type==5,rail=f.type==4,bridge=f.height>.001f;
@@ -525,8 +573,30 @@ namespace Haven
                     previous=dir;
                     continue;
                 }
-                if(lod==Far || path)
-                    g.Quad(al,bl,br,ar,path ? Surface(shade,Path):C(shade));
+                var roadGrid=lod==Close&&!path&&!rail&&!bridge?GeometryRegion?.grade:null;
+                float spacingM=roadGrid!=null?2:GeometryRegion?.grade==null?120:lod==Far?10:5;
+                if(lod==Far || path){
+                    int parts=Max(1,CeilToInt(length/spacingM));
+                    for(int k=0;k<parts;k++){
+                        float u=k/(float)parts,v=(k+1f)/parts;
+                        var l=Vector3.Lerp(al,bl,u);var r=Vector3.Lerp(ar,br,u);
+                        var ll=Vector3.Lerp(al,bl,v);var rr=Vector3.Lerp(ar,br,v);
+                        var dem=GeometryRegion?.grade;
+                        float dh=CityGrade.Sample(dem,ll)-CityGrade.Sample(dem,l);
+                        if(path&&!bridge&&lod==Close&&width<=3.2f&&Abs(dh)>.19f*length/parts&&length/parts>1){
+                            // Inferred stair on steep narrow footways only.
+                            int n=Clamp(RoundToInt(Abs(dh)/.16f),2,24);
+                            for(int step=0;step<n;step++){
+                                var a0=Vector3.Lerp(l,ll,step/(float)n);var b0=Vector3.Lerp(r,rr,step/(float)n);
+                                var a1=Vector3.Lerp(l,ll,(step+1f)/n);var b1=Vector3.Lerp(r,rr,(step+1f)/n);
+                                var lift=Vector3.up*Abs(dh/n);
+                                if(dh>0){g.Quad(a0,a0+lift,b0+lift,b0,Stone);a0+=lift;b0+=lift;}
+                                else{g.Quad(b1,b1+lift,a1+lift,a1,Stone);a1+=lift;b1+=lift;}
+                                g.Quad(a0,a1,b1,b0,Surface(shade,Path));
+                            }
+                        }else g.Quad(l,ll,rr,r,path ? Surface(shade,Path):C(shade));
+                    }
+                }
                 else
                 {
                     // Red encodes segment length in half metres. Long lines
@@ -544,10 +614,10 @@ namespace Haven
                     // car and the two-metre pavement grid underneath.
                     int cuts=!bridge&&length>2&&GeometryRegion?.AtCut((a+b)*.5f)==true?CeilToInt(length/2):1;
                     var masks=GeometryRegion?.atlas?.life?.PaintMasks(f,j)??f.clearPaint?[j];
-                    if(cuts==1&&masks==null)Patch(g,al,bl,br,ar,packed);
+                    if(cuts==1&&masks==null&&length<=spacingM)RoadPatch(g,al,bl,br,ar,packed,roadGrid);
                     else{
                         void Slice(float from,float to,bool blank){
-                            int count=CeilToInt((to-from)/(cuts==1?120f:2f));
+                            int count=CeilToInt((to-from)/(cuts==1?spacingM:2f));
                             for(int part=0;part<count;part++){
                                 float x=Lerp(from,to,part/(float)count),z=Lerp(from,to,(part+1f)/count);
                                 float t=x/length,u=z/length;
@@ -555,8 +625,8 @@ namespace Haven
                                 piece.r=blank?(byte)0:(byte)Max(1,RoundToInt((z-x)*2));
                                 piece.g=(byte)RoundToInt(Repeat((travelled+x)/6,1)*255);
                                 if(piece.b<240)piece.b=1;
-                                Patch(g,Vector3.Lerp(al,bl,t),Vector3.Lerp(al,bl,u),
-                                    Vector3.Lerp(ar,br,u),Vector3.Lerp(ar,br,t),piece);
+                                RoadPatch(g,Vector3.Lerp(al,bl,t),Vector3.Lerp(al,bl,u),
+                                    Vector3.Lerp(ar,br,u),Vector3.Lerp(ar,br,t),piece,roadGrid);
                             }
                         }
                         float startAt=0;
@@ -614,8 +684,15 @@ namespace Haven
                         var ql=b-n1*(half+1.34f)+drop;
                         var pr=a+n0*(half+1.34f)+drop;
                         var qr=b+n1*(half+1.34f)+drop;
-                        g.Quad(pl,ql,bl+drop,al+drop,Surface(0xc7bca7,Path));
-                        g.Quad(ar+drop,br+drop,qr,pr,Surface(0xc7bca7,Path));
+                        // The pavement edge follows the same vertical curvature as the road.
+                        int runs=Max(1,CeilToInt(length/(GeometryRegion?.grade==null?spacingM:2f)));
+                        for(int k=0;k<runs;k++){
+                            float u=k/(float)runs,v=(k+1f)/runs;
+                            Pavement(g,Vector3.Lerp(pl,ql,u),Vector3.Lerp(pl,ql,v),
+                                Vector3.Lerp(al,bl,v)+drop,Vector3.Lerp(al,bl,u)+drop,Surface(0xc7bca7,Path),GeometryRegion?.grade);
+                            Pavement(g,Vector3.Lerp(ar,br,u)+drop,Vector3.Lerp(ar,br,v)+drop,
+                                Vector3.Lerp(pr,qr,v),Vector3.Lerp(pr,qr,u),Surface(0xc7bca7,Path),GeometryRegion?.grade);
+                        }
                     }
 
                     while(marker<travelled+length)

@@ -319,29 +319,30 @@ namespace Haven
             }
             int Depth(int j)=>MetreSize?fixedMetres[tool].y:SmallPlots?SmallStreetSize(seed+j*71).y:
                 AutoSize?LotTarget(seed+j*71).y*Size:plan.Depth*Size;
+            float minimum=(MetreSize&&plan.kind==Kind.Homes||SmallPlots&&CompactHomeFrontage)?7.99f:11;
             float span=Span(0);
             int dir=run.direction;
             float requested=run.origin-dir*span*.5f;
             float usable=Min(span,run.Length);
-            bool dots=DotStroke&&Abs(run.target-run.origin)>=11;
+            bool dots=DotStroke&&Abs(run.target-run.origin)>=minimum;
             float edge=joined||dots?run.origin:run.Snap(book,Clamp(requested,dir>0?0:usable,dir>0?run.Length-usable:run.Length));
             for(int j=0;j<(singleBend?1:FollowLimit)&&frontParcels.Count<FollowLimit;j++){
                 span=Span(j);
                 if(dots){
                     float left=Abs(run.target-edge);
-                    if(left<11)break;
-                    if(singleBend||AutoSize&&left<span+11)span=Min(left,96);
+                    if(left<minimum)break;
+                    if(singleBend||AutoSize&&left<span+minimum)span=Min(left,96);
                 }
                 float next=Clamp(edge+dir*span,0,run.Length);
                 if((joined||dots||MetreSize&&j>0)&&(next-run.target)*dir>0)next=run.target;
                 if(!AutoSize&&Abs(next-edge)+.01f<span){
                     frontageStop=$"Need {span:0.#} m · {Abs(next-edge):0.#} m left on bend";break;
                 }
-                if(Abs(next-edge)<(MetreSize&&plan.kind==Kind.Homes?7.99f:11)){frontageStop="End of usable frontage";break;}
+                if(Abs(next-edge)<minimum){frontageStop="End of usable frontage";break;}
                 if(j>0&&(run.target-(edge+next)*.5f)*dir<-.42f*span)break;
                 CurveParcel site=null;
                 int targetDepth=Depth(j)*100;
-                for(float width=Abs(next-edge);width>=(MetreSize&&plan.kind==Kind.Homes?7.99f:11)&&site==null;width-=4){
+                for(float width=Abs(next-edge);width>=minimum&&site==null;width-=ZoneStep){
                     next=edge+dir*width;
                     for(int depth=targetDepth;depth>=1200;depth-=200){
                     var candidate=run.Slice(tiles,edge,next,depth);

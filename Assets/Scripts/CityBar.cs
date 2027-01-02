@@ -259,7 +259,7 @@ namespace Haven
                     int id=BarGroups[menu][i];
                     var tint=menu==ZoneMenu?ZoneTints[i]:Gold;
                     if(id==lastTool[menu])Fill(R(r.x+27,r.yMax-5,r.width-54,2),tint,1);
-                    if(BarButton(r,ToolIcon(id),id==1?"Straight":Names[id],id==tool,
+                    if(BarButton(r,ToolIcon(id),id==1?"Draw":Names[id],id==tool,
                         id==12?"Public parking and garages":id==CurveTool?"Draw a curve   [R]":Hints[id])){
                         PickTool(id);
                         if(menu==ZoneMenu)ZoneMode(0);

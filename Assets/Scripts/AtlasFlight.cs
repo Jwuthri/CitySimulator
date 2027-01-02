@@ -165,6 +165,7 @@ namespace Haven
             }
             const int subway=0,train=RailNetwork.Modes;
             Debug.Log("Atlas QA starts");
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-hillsQA")>=0){yield return HillFlight();yield break;}
             rate=0;yield return null;yield return null;
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-streetVisionQA")>=0){
                 yield return StreetVisionFlight();

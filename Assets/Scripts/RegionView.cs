@@ -38,6 +38,11 @@ namespace Haven
                 finish.SetTexture("_LawnMap",foliage.GetTexture("_Grass"));
             }
             if(surfaces){
+                // A long road can pass under the camera even if its owning
+                // district is still displaying a distant building mesh.
+                finish.SetFloat("_RoadSurvey",1);
+                finish.SetTexture("_Asphalt",surfaces.GetTexture("_Asphalt"));
+                finish.SetTexture("_Aggregate",surfaces.GetTexture("_Aggregate"));
                 streetFinish=new Material(finish);
                 streetFinish.EnableKeyword("URBAN_SURFACES");
                 streetFinish.SetTexture("_Fabric",Resources.Load<Texture2DArray>("Eastbank/fabric"));
@@ -252,6 +257,7 @@ namespace Haven
                             planesReady=true;
                         }
                         var bounds=new Bounds(new Vector3(x,180,z),new Vector3(span+96,448,span+96));
+                        bounds.center+=Vector3.up*CityGrade.Rise(bounds.center);
                         bool visible=GeometryUtility.TestPlanesAABB(visiblePlanes,bounds);
                         float priority=d2+(visible?0:far*far*2);
                         if(detail[i]!=0){
@@ -323,6 +329,9 @@ namespace Haven
             // Retain only small overview sources for grouping. Bound extra
             // CPU mesh data across active and parked districts together.
             bool readable=grouped!=null&&lod==3&&MeshBytes(m)<=readableLimit;
+            if(source.grade!=null){
+                var box=m.bounds;box.Expand(new Vector3(0,1050,0));m.bounds=box;
+            }
             m.UploadMeshData(!readable);
             grouped?.Split(i);
             uploads++;
@@ -341,6 +350,9 @@ namespace Haven
                 if(!staged){
                     var plantUpload=job==null?ready.plants.PrepareDistrict():job.plantUpload;
                     plantUpload.Write(plantsMesh);
+                }
+                if(source.grade!=null){
+                    var box=plantsMesh.bounds;box.Expand(new Vector3(0,1050,0));plantsMesh.bounds=box;
                 }
                 plantsMesh.UploadMeshData(true);
             }

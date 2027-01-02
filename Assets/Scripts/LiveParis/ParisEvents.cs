@@ -294,6 +294,8 @@ namespace Haven
                 foreach(var arc in data.arcs)if(arc.Closed&&!ParisWorld.Outside(arc.center))
                     closed.Add(MappedStreets.TileAt(arc.center));
             }
+            city.localParis?.AddPressure(pressure);
+            closed.UnionWith(emergencyBlocks);
             roads.EventClosures(closed);
         }
         void Add(Vector3 p,float radius,int amount,int closure,Dictionary<int,int> target=null,bool unmeasuredOnly=false){

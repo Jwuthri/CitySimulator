@@ -13,6 +13,7 @@ namespace Haven
         static string FlightText(ParisFlight p)=>p.feet.ToString("N0")+" ft   ·   "+RoundToInt(p.knots)+" kt   ·   "+RoundToInt(p.bearing)+"°";
         static string RoadTime(LiveParisSession s,ParisArc a){
             var data=s.data;
+            if(data.forecast!=null)return data.forecast.Label;
             var start=a.fromLastWeek||a.fromComparable?ParisGeo.Local(data.end.AddHours(-1)).DateTime:data.monday.AddHours(ParisGeo.Hour(data.local));
             return start.ToString("ddd d MMM yyyy  HH:mm",CultureInfo.InvariantCulture);
         }
@@ -87,7 +88,7 @@ namespace Haven
             Txt(R(x,H-50,Min(505,W-x-344),28),!s.Paris?s.Transit?s.place.operatorName+"   ·   "+
                 (s.transit.network.archive?"Archive":"Schedule")+"   ·   "+s.transit.network.serviceDate.ToString("d MMM yyyy"):
                 s.place.id==9?"MLIT Traffic API   ·   Estimates   ·   No MLIT endorsement":s.Bikes?"CityBikes   ·   "+s.place.bikes+"   ·   Estimated trips":"Estimated cars and pedestrians   ·   OpenStreetMap":s.Layers?"Open data   ·   "+(s.layers.active?.host??"Public catalogues"):s.Bikes?BikeCredit(s.velib):s.Boats?(s.riverPreview?"Seine   ·   Afternoon preview   ·   Estimated positions":s.seine.CanUseBoard?"Seine   ·   Batobus departure board + schedules":"Seine   ·   Operator schedules   ·   Estimated positions"):
-                s.Transit?TransitCredit(s.transit.network):data.measured+data.comparable>0?data.CounterLabel:
+                s.Transit?TransitCredit(s.transit.network):data.forecast!=null||data.measured+data.comparable>0?data.CounterLabel:
                 "Traffic archive   ·   Week of "+data.monday.ToString("dd MMM yyyy",CultureInfo.InvariantCulture)+
                 (data.counts.issue!=null?"   ·   "+data.counts.issue:data.counts.Busy?"   ·   Loading counters":""),
                 13,LiveMuted);
@@ -238,7 +239,7 @@ namespace Haven
                 Color32 tint;bool active;
                 if(s.tab==0){
                     var a=s.listed[j];
-                    text=a.name;note=a.Heading+"  ·  "+a.current.count.ToString("N0")+" veh/h   ·   "+(a.fromLastWeek?"Last week":a.fromComparable?data.comparableWeeks+" weeks ago":"Archive");
+                    text=a.name;note=a.Heading+"  ·  "+a.current.count.ToString("N0")+" veh/h   ·   "+(a.current.simulated?"Simulated":a.fromLastWeek?"Last week":a.fromComparable?data.comparableWeeks+" weeks ago":"Archive");
                     value=ParisFlow.Levels[a.Level];tint=Solid(ParisFlow.Paint[a.Level]);active=s.road==a;
                 }else if(s.tab==1){
                     var r=data.reports[j];
@@ -293,7 +294,8 @@ namespace Haven
                 extra=Date(report.from)+(report.until==DateTimeOffset.MaxValue?"   ·   End unknown":"   –   "+Date(report.until));
             }else if(road!=null&&road.current.Valid){
                 title=road.name;color=Solid(ParisFlow.Paint[road.Level]);source=RoadTime(s,road)+"   ·   1 h";
-                desc=$"{road.current.count:N0} vehicles/h    ·    {road.current.occupancy:F1}% occupancy    ·    {ParisFlow.Levels[road.current.level]}";
+                desc=road.current.simulated?$"{road.current.count:N0} simulated vehicles/h    ·    {road.current.delay:F1} s queue delay":
+                    $"{road.current.count:N0} vehicles/h    ·    {road.current.occupancy:F1}% occupancy    ·    {ParisFlow.Levels[road.current.level]}";
                 extra=(road.impact!=null?"Reported "+road.impact.kind.ToLowerInvariant()+"   ·   ":"")+"Modeled speed "+RoundToInt(ParisFlow.Speed(road)*3.6f)+" km/h   ·   Counter "+road.id;
             }else{
                 var bar=R(16,H-124,638,52);BlockInput(bar);Fill(bar,LiveSurface,9);

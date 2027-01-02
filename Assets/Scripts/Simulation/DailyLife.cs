@@ -143,6 +143,7 @@ namespace Haven
     internal partial struct EmploymentJob : IJob
     {
         [ReadOnly] public NativeArray<Citizen> Old;
+        [ReadOnly] public NativeArray<int> ParisDeaths;
         [ReadOnly] public NativeArray<PropertyQuote> Quotes;
         public FamilyBook Families;
         public NativeHashMap<int,Operations> Reports;
@@ -264,10 +265,11 @@ namespace Haven
                                 c.Career.SearchDay=Day+3;
                             }
                         }
-                        if(Advance && c.ClinicAddress>0){
+                        bool rescueFatal=Advance&&ParisDeaths.Length>0&&ParisDeaths.Contains(c.Id);
+                        if(rescueFatal||Advance && c.ClinicAddress>0){
                             var v=c.Visit;
                             int loss=v.Loss(1440)-v.Loss(0);
-                            if((v.Leave<=1440 || v.Start==Visit.Pending && v.Call<0) && v.Fatal(c.Id,c.Health,Day-1)){
+                            if(rescueFatal||(v.Leave<=1440 || v.Start==Visit.Pending && v.Call<0) && v.Fatal(c.Id,c.Health,Day-1)){
                                 if(Stable && c.Work>=0){
                                     var job=Map[c.Work];
                                     if(Catalog.Civic(job)||Catalog.Mixed(job))job.jobs--;else job.people--;
@@ -649,6 +651,8 @@ namespace Haven
                 if(incoming.RegionalJob!=0){
                     resident.Person.StartMinute=incoming.StartMinute;resident.Person.EndMinute=incoming.EndMinute;
                 }
+                // A responder may have treated this person since the last census.
+                resident.Person.Health = incoming.Health;
                 resident.Person.Age = incoming.Age;
                 if (unchanged && Sites[incoming.Home].ClinicAddress == 0) UpdateNeeds(ref resident.Person);
                 else PlanDay(ref resident.Person,ref resident.Transfer);

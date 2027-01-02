@@ -53,7 +53,12 @@ namespace Haven
             var court=new CourtPlan(finished,w,d);
             bool station=!t.parcel.Active&&Catalog.Response(t.kind);
             bool multi=!station&&!t.wings.Custom&&Architecture.CustomModel(t);
-            if(t.wings.Custom){
+            if(t.wings.HandDrawn){
+                main=default;
+                var areas=new SitePatches(t.wings.site,w,d);
+                while(areas.Next(SiteUse.Building,out var slab))
+                    if(slab.width*slab.height>main.width*main.height)main=slab;
+            }else if(t.wings.Custom){
                 int tallest=0;
                 for(int j=1;j<t.wings.Count;j++)
                     if(t.wings[j].floors>t.wings[tallest].floors)tallest=j;

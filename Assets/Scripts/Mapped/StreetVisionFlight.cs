@@ -4,6 +4,61 @@ using UnityEngine;
 
 namespace Haven {
     public sealed partial class HarborView {
+        // Two packed fallback slices, two photographic sign sheets and four
+        // pairs for the nearest walls. Only the latter are replaced on travel.
+        const int NearCount=4;
+        readonly int[] loadedWalls={-1,-1,-1,-1};
+        readonly Vector4[] streetPages=new Vector4[16];
+        void StreetPage(string dir,int file,int slot){
+            var stage=new Texture2D(1024,1024,TextureFormat.DXT1,true);
+            try{
+                stage.LoadRawTextureData(File.ReadAllBytes(Path.Combine(dir,$"{file}.bc1")));
+                stage.Apply(false,true);
+                Graphics.CopyTexture(stage,0,facades,slot);
+            }finally{Object.Destroy(stage);}
+        }
+        internal void StartStreetPages(string dir){
+            if(facades||!SystemInfo.SupportsTextureFormat(TextureFormat.DXT1))
+                throw new InvalidDataException("Street page pool unavailable");
+            facades=new Texture2DArray(1024,1024,4+2*NearCount,TextureFormat.DXT1,true){
+                name="Street pages",wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Trilinear,anisoLevel=4};
+            facades.Apply(false,true);
+            for(int i=0;i<4;i++)StreetPage(dir,i,i);
+            material.SetTexture("_Facades",facades);
+            if(urbanSurfaces)urbanSurfaces.SetTexture("_Facades",facades);
+            region?.BindPhotos(facades);
+            Shader.SetGlobalFloat("_StreetPaging",1);
+        }
+        internal int StreamStreetPages(string dir,StreetVision.Tile[] tiles,Vector3 eye){
+            // Plan against the nearest point on each frontage, independent of
+            // the target ID. Retain slices for walls shared by successive views.
+            var order=new int[tiles.Length];
+            var dist=new float[tiles.Length];
+            var pos=new Vector2(eye.x,eye.z);
+            for(int i=0;i<tiles.Length;i++){
+                var tile=tiles[i];var delta=tile.b-tile.a;
+                var point=tile.a+delta*Mathf.Clamp01(Vector2.Dot(pos-tile.a,delta)/delta.sqrMagnitude);
+                order[i]=i;dist[i]=(point-pos).sqrMagnitude;
+                streetPages[i]=new Vector4((i%4*256+4)/1024f,(i/4*256+4)/1024f,248/1024f,0);
+            }
+            System.Array.Sort(dist,order);
+            int count=0;
+            for(int j=0;j<NearCount;j++){
+                int id=order[j];
+                if(dist[j]>28*28)break;
+                int slot=System.Array.IndexOf(loadedWalls,id);
+                if(slot<0){
+                    slot=0;
+                    while(System.Array.IndexOf(order,loadedWalls[slot],0,NearCount)>=0)slot++;
+                    for(int k=0;k<2;k++)StreetPage(dir,4+2*id+k,4+2*slot+k);
+                    loadedWalls[slot]=id;count++;
+                }
+                streetPages[id]=new Vector4(0,0,1,4+2*slot);
+            }
+            Shader.SetGlobalVectorArray("_StreetPages",streetPages);
+            return count;
+        }
+        internal long StreetPhotoBytes()=>facades?UnityEngine.Profiling.Profiler.GetRuntimeMemorySizeLong(facades):0;
         // Photo slots are empty in a fresh survey. Never allocate over a saved edit.
         internal void StreetSurfaces(string dir,int pairs){
             if(facades||pairs*2>PhotoFacade.Capacity)throw new InvalidDataException("Material slots unavailable");
@@ -21,6 +76,17 @@ namespace Haven {
     }
 
     internal static partial class StreetVision {
+        // Published once before city workers start in a fresh QA player.
+        internal static volatile System.Collections.Generic.Dictionary<string,int> TrialSlots;
+        [System.Serializable]
+        internal sealed class Tile {
+            public string key;
+            public Vector2 a,b;
+            public int[] signs;
+            public int[] paints;
+        }
+        internal static Tile[] TrialTiles;
+        internal static bool FlatTrial;
         internal static volatile System.Action<string> RecordWall;
     }
     public sealed partial class Mayor {
@@ -33,12 +99,26 @@ namespace Haven {
         [System.Serializable]
         sealed class ParisStreetRoute {
             public ParisStreetShot[] shots;
+            public string[] walls;
+            public string materials;
+            public bool flat;
+            public bool timingOnly,stream;
+            public StreetVision.Tile[] tiles;
+            public StreetVision.WallFit[] fits;
+            public bool auditFaces;
         }
 
         // Replay the projection used to generate the reference photo. A label in
         // the index alone is insufficient -- confirm the mesh worker built it.
         IEnumerator CaptureParisStreets(string dir,RealRegion map){
-            var shots=JsonUtility.FromJson<ParisStreetRoute>(File.ReadAllText(Path.Combine(dir,"route.json"))).shots;
+            var route=JsonUtility.FromJson<ParisStreetRoute>(File.ReadAllText(Path.Combine(dir,"route.json")));
+            var shots=route.shots;
+            if(StreetVision.TrialSlots!=null){
+                double start=Time.realtimeSinceStartupAsDouble;
+                if(route.stream)view.StartStreetPages(route.materials);
+                else view.StreetSurfaces(route.materials,route.flat?route.walls.Length/2:route.walls.Length);
+                Debug.Log($"Trial upload ms={(Time.realtimeSinceStartupAsDouble-start)*1000:F2}");
+            }
             bool before=System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-noParisStreetVision")>=0;
             var built=new System.Collections.Concurrent.ConcurrentDictionary<string,byte>();
             if(!before&&map.surveyedStreets==null){
@@ -56,6 +136,12 @@ namespace Haven {
             var culture=System.Globalization.CultureInfo.InvariantCulture;
             Debug.Log($"Paris street FPS {Screen.width}x{Screen.height} GPU={SystemInfo.graphicsDeviceName} MSAA={QualitySettings.antiAliasing} sync={QualitySettings.vSyncCount} cap={Application.targetFrameRate} paced={paceFrames} rate={rate}");
             foreach(var pose in shots){
+                if(route.stream){
+                    double start=Time.realtimeSinceStartupAsDouble;
+                    int loads=view.StreamStreetPages(route.materials,route.tiles,pose.eye);
+                    Debug.Log($"Street pages {pose.key} loads={loads} ms={(Time.realtimeSinceStartupAsDouble-start)*1000:F3}");
+                }
+                clock=pose.key.EndsWith("-night",System.StringComparison.Ordinal)?22.5f:12.4f;
                 var q=Quaternion.LookRotation(pose.aim-pose.eye,Vector3.up);
                 int ready=0;
                 for(int j=0;j<650;j++){
@@ -84,6 +170,7 @@ namespace Haven {
                             Debug.LogError("Paris street frame mismatch "+pose.key);Application.Quit(1);yield break;
                         }
                     }
+                    Debug.Log($"Street memory {pose.key} allocated={UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong()} reserved={UnityEngine.Profiling.Profiler.GetTotalReservedMemoryLong()} textures={Texture.currentTextureMemory} array={view.StreetPhotoBytes()}");
                     for(int i=1;i<=frames;i++)
                         csv.Append(pose.key).Append(',').Append(i).Append(',')
                            .Append(((times[i]-times[i-1])*1000).ToString("F6",culture)).Append('\n');
@@ -92,13 +179,18 @@ namespace Haven {
                 cam.transform.SetPositionAndRotation(pose.eye,q);
                 cam.nearClipPlane=.11f;cam.fieldOfView=pose.fov;
                 yield return end;
-                var frame=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
-                CaptureFrame(frame);frame.Apply();
-                File.WriteAllBytes(Path.Combine(dir,"game-"+pose.key+".png"),frame.EncodeToPNG());
-                Destroy(frame);
+                if(!route.timingOnly){
+                    var frame=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
+                    CaptureFrame(frame);frame.Apply();
+                    File.WriteAllBytes(Path.Combine(dir,"game-"+pose.key+".png"),frame.EncodeToPNG());
+                    Destroy(frame);
+                }
                 Debug.Log($"Paris street capture {pose.key} {pose.site} {cam.transform.position} {cam.transform.eulerAngles} {cam.fieldOfView} ready={ready} built={built.Count}");
             }
             StreetVision.RecordWall=null;
+            if(StreetVision.TrialFaces!=null)
+                foreach(var pair in StreetVision.TrialFaces)
+                    Debug.Log($"Street geometry {pair.Key} faces={pair.Value} fitted={StreetVision.TrialFits!=null}");
             File.WriteAllText(Path.Combine(dir,"times.csv"),csv.ToString());
             Debug.Log($"Paris street survey finished {hits}/{shots.Length} built={built.Count}");
             Application.Quit();
@@ -185,6 +277,30 @@ namespace Haven {
                 catch(System.Exception ex){
                     Debug.LogError("StreetVision trial failed "+ex);Application.Quit(1);yield break;
                 }
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-streetMaterialPilot")>=0){
+                var route=JsonUtility.FromJson<ParisStreetRoute>(File.ReadAllText(Path.Combine(dir,"route.json")));
+                if(route.walls==null||route.walls.Length!=16||string.IsNullOrEmpty(route.materials))
+                    throw new InvalidDataException("Invalid pilot route");
+                var slots=new System.Collections.Generic.Dictionary<string,int>();
+                for(int i=0;i<route.walls.Length;i++)slots.Add(route.walls[i],i+1);
+                if(route.stream){
+                    if(route.tiles.Length!=route.walls.Length)throw new InvalidDataException("Missing wall pages");
+                    for(int i=0;i<route.tiles.Length;i++)
+                        if(route.tiles[i].key!=route.walls[i])throw new InvalidDataException("Wrong wall order");
+                    StreetVision.TrialTiles=route.tiles;
+                }
+                if(route.auditFaces){
+                    StreetVision.TrialFaces=new System.Collections.Concurrent.ConcurrentDictionary<string,int>();
+                    if(route.fits!=null&&route.fits.Length>0){
+                        if(route.fits.Length!=route.walls.Length)throw new InvalidDataException("Incomplete fits");
+                        for(int i=0;i<route.fits.Length;i++)
+                            if(route.fits[i].key!=route.walls[i])throw new InvalidDataException("Unmatched fit");
+                        StreetVision.TrialFits=route.fits;
+                    }
+                }
+                StreetVision.FlatTrial=route.flat;
+                StreetVision.TrialSlots=slots;
             }
             yield return LaunchRegion(5);
             rate=0;cycle=false;clock=12.4f;noticeEnd=0;Close();hideUI=true;

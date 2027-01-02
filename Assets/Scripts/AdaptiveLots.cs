@@ -19,7 +19,7 @@ namespace Haven
             if(SmallPlots){
                 // Off-street fallback only supports whole address cells.
                 var size=SmallStreetSize(id);
-                return new Vector2Int(RoundToInt(size.x/(float)Size),RoundToInt(size.y/(float)Size));
+                return new Vector2Int(Max(1,RoundToInt(size.x/(float)Size)),Max(1,RoundToInt(size.y/(float)Size)));
             }
             var k=(Kind)tool;
             int d=design[tool],floors=lotSettings[tool].minFloors;

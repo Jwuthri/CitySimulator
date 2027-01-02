@@ -63,8 +63,47 @@ namespace Haven
 
         public void Execute()
         {
+            // Sample yesterday’s completed lots before construction ticks.
+            // No reading depends on a neighbour’s new score or iteration order.
+            if(Advance&&Day%7==0)ReviewBlocks();
             UpdateNetworks();
             PriceGroups();
+        }
+
+        internal static bool SameBlock(in Tile t,in Tile n,int dx,int dz){
+            if(n.kind!=Kind.Homes||n.mapped||n.level<=0||n.build!=0||n.lotParent!=0)return false;
+            int u=dx*1600+n.parcel.x-t.parcel.x,v=dz*1600+n.parcel.z-t.parcel.z;
+            return math.abs(u)<=4000&&math.abs(v)<=4000&&u*u+v*v<=16000000;
+        }
+
+        void ReviewBlocks(){
+            for(int j=0;j<Counters[4];j++){
+                int id=Buildings[j];
+                var t=Map[id];
+                if(t.mapped||t.kind!=Kind.Homes||t.level<=0||t.build!=0)continue;
+                int broken=0,waste=0,vacant=0,homes=0,gardens=0,occupied=0;
+                int x=id%Size,z=id/Size;
+                for(int dz=-3;dz<=3;dz++)for(int dx=-3;dx<=3;dx++){
+                    if((uint)(x+dx)>=Size||(uint)(z+dz)>=Size)continue;
+                    var n=Map[id+dx+dz*Size];
+                    if(!SameBlock(t,n,dx,dz))continue;
+                    homes++;
+                    if(!n.connected||!n.water||!n.power)broken++;
+                    if(n.refuse>=math.max(7,n.people*3))waste++;
+                    if(n.condition.closed>0||n.people==0&&n.age>21)vacant++;
+                    if(n.people>0)occupied++;
+                    if(n.park)gardens++;
+                }
+                int threshold=math.max(2,(homes+2)/3);
+                int issue=homes<3?0:broken>=threshold?1:waste>=threshold?2:vacant>=threshold?3:
+                    gardens*2>=homes&&occupied*4>=homes*3&&broken==0&&waste==0?5:4;
+                t.blockCause=(byte)issue;
+                // Restoring essentials heals a block to neutral. Investment
+                // beyond that needs a lived-in street with shared green space.
+                int target=issue==5?3:issue>=1&&issue<=3?-3:0;
+                t.blockWeeks+=math.clamp(target-t.blockWeeks,-1,1);
+                Map[id]=t;
+            }
         }
 
         void UpdateNetworks(){

@@ -86,7 +86,7 @@ namespace Haven
             var planting=new System.Collections.Generic.List<PlantRecord>();
             for(int j=0;j<n;j++){
                 var grid=data.tiles[j].wings.site;
-                if(grid.Active&&!grid.planting.Equals(default(Unity.Mathematics.uint4x4)))
+                if(grid.Active&&grid.HasDetail)
                     planting.Add(new PlantRecord{index=j,cells=grid.planting,species=grid.species});
             }
             if(planting.Count>0)data.planting=planting.ToArray();

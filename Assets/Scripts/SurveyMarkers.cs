@@ -55,21 +55,24 @@ namespace Haven
             int size=Clamp(RoundToInt(distance/10),3,70);
             int center=reviewingRow||hover<0?Index(Clamp(RoundToInt(focus.x/Size),0,N-1),Clamp(RoundToInt(focus.z/Size),0,N-1)):hover;
             int heading=RoundToInt(angle/3),pitch=RoundToInt(tilt/4);
-            if(guideMode==3&&guideSize==size&&guideEnd==center&&surveyHeading==heading&&surveyPitch==pitch)return;
+            int step=DrawingZone&&size<=14?1:size<=14||DrawingZone&&size<=24?ZoneStep:size<=24?4:size<44?8:16;
+            if(guideMode==3&&markStep==step&&guideSize==size&&guideEnd==center&&surveyHeading==heading&&surveyPitch==pitch)return;
             guideMode=3;guideSize=size;guideEnd=center;surveyHeading=heading;surveyPitch=pitch;
             guideArt.Clear();surveyPins.Clear();surveyMarks.Clear();
             streetMarks=parcelMarks=activeStakes=0;
             pinRadius=Clamp(size*.048f,.20f,1.85f);
             fineSurvey=size<=24;
-            markStep=ZoneStep*(fineSurvey?1:size<44?2:4);
+            markStep=step;
+            if(markStep==1)pinRadius=.19f;
+            if(markStep==ZoneStep)pinRadius=Min(pinRadius,.38f);
             pinSpacing=markStep*.72f;
             int x=center%N,z=center/N;
             surveyCenter=Pos(x,z);
             if(FreeLot&&!ZoneCompact&&!reviewingRow&&fineSurvey&&hover>=0){
-                var extent=ZoneStep*7;
+                var extent=markStep*7;
                 for(int i=-6;i<=6;i++){
-                    var a=surveyCenter+Vector3.right*(i*ZoneStep);
-                    var b=surveyCenter+Vector3.forward*(i*ZoneStep);
+                    var a=surveyCenter+Vector3.right*(i*markStep);
+                    var b=surveyCenter+Vector3.forward*(i*markStep);
                     GridLine(a-Vector3.forward*extent,a+Vector3.forward*extent);
                     GridLine(b-Vector3.right*extent,b+Vector3.right*extent);
                 }
@@ -113,8 +116,9 @@ namespace Haven
             }
             if(ZoneCompact&&FreeLot&&!reviewingRow&&fineSurvey&&hover>=0){
                 markingSite=GridNode;
-                for(int dz=-5;dz<=5;dz++)for(int dx=-5;dx<=5;dx++)
-                    SurveyPin(surveyCenter+new Vector3(dx*ZoneStep,0,dz*ZoneStep),Geo.C(0xebffff,138),false);
+                int radius=markStep==1?9:5;
+                for(int dz=-radius;dz<=radius;dz++)for(int dx=-radius;dx<=radius;dx++)
+                    SurveyPin(surveyCenter+new Vector3(dx*markStep,0,dz*markStep),Geo.C(0xebffff,138),false);
             }
             foreach(var m in surveyMarks)
                 guideArt.SurveyMark(m.point,Vector3.right*m.radius,Vector3.forward*m.radius,m.color,false);

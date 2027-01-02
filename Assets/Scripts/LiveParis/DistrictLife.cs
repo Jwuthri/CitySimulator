@@ -44,14 +44,8 @@ namespace Haven
             return Lerp(seasons[q*16384+c],seasons[((q+1)%4)*16384+c],t-q)/255f;
         }
         internal float Height(Vector3 p)=>Height(dem,p);
-        internal static float Height(byte[] dem,Vector3 p){
-            float x=(p.x+8)/32-.5f,z=(p.z+8)/32-.5f;
-            if(x<0||x>=255||z<0||z>=255)return 0;
-            int j=((int)x+256*(int)z)*2;
-            int V(int k)=>dem[k]+256*dem[k+1];
-            return .01f*Lerp(Lerp(V(j),V(j+2),x-(int)x),Lerp(V(j+512),V(j+514),x-(int)x),z-(int)z);
-        }
-        internal Vector3 Raised(Vector3 p){p.y+=Height(p)*scale-CutDepth(p);return p;}
+        internal static float Height(byte[] dem,Vector3 p)=>CityGrade.Sample(dem,p);
+        internal Vector3 Raised(Vector3 p){p.y+=Height(p)*scale-CityGrade.Datum-(RealRegion.Current?.CutDepth(p)??0);return p;}
         internal readonly string surveyFolder;
         internal void WriteCoachRules(BinaryWriter writer){
             foreach(var rule in rules){writer.Write(rule.way);writer.Write(rule.allowed);}
@@ -65,7 +59,7 @@ namespace Haven
             city=region.world;
             graph=MappedStreets.For(region);
             heavy=new HeavyRoads(region,this,graph);
-            footprints=new Footprints(region);CheckClearances();CheckEntrances(region);
+            footprints=new Footprints(region);CheckClearances();
             rules=new Rule[graph.spans.Length];
             bool changes=false,extended=false;
             BinaryReader Open(string key,string magic,bool zipped=false){
@@ -88,6 +82,7 @@ namespace Haven
             using(var r=Open("Relief","RLF1")){jobs=r.ReadBytes(16384);dem=r.ReadBytes(131072);}
             using(var r=Open("Season","SAT1")){r.ReadBytes(16384).CopyTo(lights,0);seasons=r.ReadBytes(65536);}
             if(dem.Length!=131072||seasons.Length!=65536)throw new InvalidDataException("Terrain size");
+            dem=region.grade??dem;
             var scores=new float[rules.Length];
             Array.Fill(scores,48);
             using(var r=Open("Life","LIF1",true)){

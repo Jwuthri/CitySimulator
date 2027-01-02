@@ -235,7 +235,7 @@ namespace Haven
                 if(PlannerButton(R(x+350,y,90,30),"Undo point",false,"Right-click to undo the last corner"))UndoCorner();
             }else if(zone&&(AutoSize||Painting)){
                 float tab=Painting?92:57;
-                if(PlannerButton(R(x+254,y,tab,30),"Small",SmallPlots,"Smaller plots  ·  4 m planning grid")){
+                if(PlannerButton(R(x+254,y,tab,30),"Small",SmallPlots,"Compact lots  ·  2 m grid up close")){
                     largePlots[tool]=false;Preview();
                 }
                 if(PlannerButton(R(x+255+tab,y,tab,30),"Large",!SmallPlots,"Original automatic lot sizes")){
@@ -401,6 +401,7 @@ namespace Haven
                 if(lotSlider==id){
                     if(!Input.GetMouseButton(0)&&Event.current.type!=EventType.Used)lotSlider=0;
                     else{
+                        if(id==2)rule.parkingSpecified=true;
                         value=min+5*RoundToInt(Clamp01((mouseUI.x-left-6)/196)*(max-min)/5f);
                         changed=true;
                     }
@@ -476,7 +477,7 @@ namespace Haven
                 Fill(R(x+103,y+9,151,6),Soft,3);
                 var color=v<45?Rose:v<65?Gold:Mint;
                 if(v>0)Fill(R(x+103,y+9,1.51f*v,6),color,3);
-                Txt(R(x+257,y,49,24),v+"%",13,color,true,2);y+=27;
+                Txt(R(x+257,y,49,24),v+"%",13,color,true,2);y+=21;
             }
             if(transit){BusRoutePanel(x,y);return;}
             if(!person){
@@ -547,14 +548,24 @@ namespace Haven
                 }
             }
             Txt(R(x+67,y,220,31),c.Name,19,White,true);
-            Txt(R(x+67,y+31,240,23),c.Age+"   ·   "+c.Occupation+"   ·   "+c.Income+" income",12,Muted);
-            y+=65;
-            Row(ClockText((int)(localTime*60))+"   Local time",ActivityAt(c),Mint);
+            string pay=c.HasJob?$"${c.Salary:N0}/mo":c.Income+" income";
+            string bio=$"{c.Age}   ·   {c.Occupation}   ·   {pay}";
+            Txt(R(x+67,y+30,240,22),bio,Fit(bio,240,13),Muted);
+            y+=56;
+            string home=(uint)c.Home<tiles.Length?LotTitle(c.Home):"Regional home";
+            int place=c.Work>=0?c.Work:c.School;
+            string address=(uint)place<tiles.Length?home+"  →  "+LotTitle(place):home;
+            string ShortPlace(string name)=>name.Length>21?name.Substring(0,20)+"…":name;
+            string route=address.Length>45?ShortPlace(home)+((uint)place<tiles.Length?"  →  "+ShortPlace(LotTitle(place)):""):address;
+            Txt(R(x,y,306,20),route,Fit(route,306,13),Pearl,true);
+            if(R(x,y,306,20).Contains(mouseUI))tip=address;
+            y+=21;
+            Row(ClockText((int)(localTime*60)),ActivityAt(c),Mint);
             if(c.Age>=6&&(c.Age<18||c.Career.SchoolDays>0||c.Work>=0)){
                 var a=c.Career;
                 bool legacy=a.RatedDays<a.SchoolDays;
                 string entry=a.Field==Kind.Empty?$"+{a.EntryCredit} at entry":$"+{a.SchoolCredit} in practice";
-                string progress=$"{a.SchoolDays} days · {a.InstructionUnits/(double)Career.Unit:0.##} lessons{(legacy?"*":"")} · {entry}";
+                string progress=$"Education  ·  {a.InstructionUnits/(double)Career.Unit:0.##} lessons{(legacy?"*":"")} · {entry}";
                 Txt(R(x,y,306,22),progress,Fit(progress,306,13),Mint,true);
                 bool business=c.Work>=0&&Catalog.Business(c.Employer);
                 string next=a.Field==Kind.Empty?(a.EntryCredit>=10?"Entry credit capped":$"{30*(a.EntryCredit+1)-a.FullLessons} full lessons to next entry shift"):
@@ -562,15 +573,18 @@ namespace Haven
                 if(business)next+="  ›";
                 var link=R(x,y+21,306,23);
                 Txt(link,next,Fit(next,306,13),business?Gold:Pearl);
-                if(R(x,y,306,44).Contains(mouseUI))tip=(legacy?"* Earlier instruction unavailable. Prior days retained. ":"")+
+                if(R(x,y,306,44).Contains(mouseUI))tip=$"{a.SchoolDays} days in school. "+(legacy?"* Earlier instruction unavailable. Prior days retained. ":"")+
                     "30 lessons per entry shift. Four per merit point. Pay bands apply to workers, housing burden to households.";
                 if(business&&Action(link,"Review company pay and profit")){
                     ShowBusiness(c.Work);if(firmLot==c.Work)StartReview();return;
                 }
                 y+=46;
-            }else{Row("Current need",c.Need);Rule();}
+            }else{Row("Education",c.Age<6?"Preschool":"No recorded lessons");Rule();}
+            string mood=c.Happiness<45?"Unhappy":c.Happiness<65?"Uneasy":c.Happiness<85?"Content":"Happy";
+            Txt(R(x,y,306,21),c.Need=="Content"?mood:$"{mood}   ·   Needs {c.Need.ToLowerInvariant()}",13,c.Happiness<45?Rose:Mint,true);
+            y+=22;
             Bar("Happiness",c.Happiness);Bar("Health",c.Health);Bar("Leisure",c.Leisure);
-            Rule();
+            y+=5;
             if(c.RegionalJob>0&&sim.Region is ParisRegion g&&g.bookings[c.RegionalJob-1].count>0){
                 int trip=c.RegionalJob-1;
                 int n=g.Rider(trip);

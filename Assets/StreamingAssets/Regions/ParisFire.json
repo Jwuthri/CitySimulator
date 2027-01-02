@@ -1,0 +1,560 @@
+{
+  "source": "BSPP",
+  "edition": "2024",
+  "interventions": 474053,
+  "fires": 9147,
+  "medicalShare": 0.8275635846624745,
+  "population": 7000000,
+  "sites": [
+    {
+      "id": "bspp-asni",
+      "name": "Asnières-sur-Seine",
+      "lat": 48.923757,
+      "lon": 2.285137,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-aube",
+      "name": "Aubervilliers",
+      "lat": 48.910924,
+      "lon": 2.381438,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-aute",
+      "name": "Auteuil",
+      "lat": 48.850784,
+      "lon": 2.273813,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-bglr",
+      "name": "Bourg-la-Reine",
+      "lat": 48.778977,
+      "lon": 2.319961,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-bitc",
+      "name": "Bitche",
+      "lat": 48.889215,
+      "lon": 2.380602,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-blan",
+      "name": "Blanche",
+      "lat": 48.878575,
+      "lon": 2.332714,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-blme",
+      "name": "Le Blanc-Mesnil",
+      "lat": 48.943266,
+      "lon": 2.444483,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-bond",
+      "name": "Bondy",
+      "lat": 48.90517,
+      "lon": 2.490545,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-boul",
+      "name": "Boulogne",
+      "lat": 48.837457,
+      "lon": 2.248477,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-bslt",
+      "name": "Boursault",
+      "lat": 48.884016,
+      "lon": 2.320295,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-cbve",
+      "name": "Courbevoie-La Défense",
+      "lat": 48.89275,
+      "lon": 2.245005,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-char",
+      "name": "Charonne",
+      "lat": 48.854809,
+      "lon": 2.405959,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-chly",
+      "name": "Chaligny",
+      "lat": 48.84753,
+      "lon": 2.385202,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-chpt",
+      "name": "Champerret",
+      "lat": 48.884939,
+      "lon": 2.289039,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-chto",
+      "name": "Château-d’Eau",
+      "lat": 48.871391,
+      "lon": 2.359253,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-clam",
+      "name": "Clamart",
+      "lat": 48.811851,
+      "lon": 2.273648,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-cobe",
+      "name": "Colombes",
+      "lat": 48.922758,
+      "lon": 2.262551,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-cobi",
+      "name": "Colombier",
+      "lat": 48.851129,
+      "lon": 2.332188,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-cret",
+      "name": "Créteil",
+      "lat": 48.786478,
+      "lon": 2.458825,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-daup",
+      "name": "Dauphine",
+      "lat": 48.868541,
+      "lon": 2.28484,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-dran",
+      "name": "Drancy",
+      "lat": 48.920457,
+      "lon": 2.440845,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-genn",
+      "name": "Gennevilliers",
+      "lat": 48.929861,
+      "lon": 2.302037,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-gren",
+      "name": "Grenelle",
+      "lat": 48.844225,
+      "lon": 2.290916,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-issy",
+      "name": "Issy-les-Moulineaux",
+      "lat": 48.823977,
+      "lon": 2.268887,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-laco",
+      "name": "La Courneuve",
+      "lat": 48.928708,
+      "lon": 2.388893,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-land",
+      "name": "Landon",
+      "lat": 48.881666,
+      "lon": 2.369315,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-leva",
+      "name": "Levallois-Perret",
+      "lat": 48.89755,
+      "lon": 2.278307,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-mala",
+      "name": "Malar",
+      "lat": 48.861603,
+      "lon": 2.306602,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-malf",
+      "name": "Maisons-Alfort",
+      "lat": 48.800292,
+      "lon": 2.430344,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-mass",
+      "name": "Masséna",
+      "lat": 48.822375,
+      "lon": 2.374392,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-meni",
+      "name": "Ménilmontant",
+      "lat": 48.871932,
+      "lon": 2.404627,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-meud",
+      "name": "Meudon",
+      "lat": 48.811136,
+      "lon": 2.237678,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-mtge",
+      "name": "Montrouge",
+      "lat": 48.813049,
+      "lon": 2.328873,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-mtma",
+      "name": "Montmartre",
+      "lat": 48.891144,
+      "lon": 2.333407,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-mtrl",
+      "name": "Montreuil",
+      "lat": 48.864066,
+      "lon": 2.439919,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-nant",
+      "name": "Nanterre",
+      "lat": 48.899786,
+      "lon": 2.202606,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-nati",
+      "name": "Nativité",
+      "lat": 48.836484,
+      "lon": 2.38735,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-nogt",
+      "name": "Nogent-sur-Marne",
+      "lat": 48.840862,
+      "lon": 2.482123,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-pant",
+      "name": "Pantin",
+      "lat": 48.899215,
+      "lon": 2.408006,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-parm",
+      "name": "Parmentier",
+      "lat": 48.865905,
+      "lon": 2.374537,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-plai",
+      "name": "Plaisance",
+      "lat": 48.831211,
+      "lon": 2.318632,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-plcl",
+      "name": "Plessis-Clamart",
+      "lat": 48.785191,
+      "lon": 2.251883,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-pois",
+      "name": "Poissy",
+      "lat": 48.846622,
+      "lon": 2.351931,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-proy",
+      "name": "Port-Royal",
+      "lat": 48.837544,
+      "lon": 2.344709,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-putx",
+      "name": "Puteaux",
+      "lat": 48.877534,
+      "lon": 2.234894,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-rous",
+      "name": "Rousseau",
+      "lat": 48.864316,
+      "lon": 2.345348,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-rung",
+      "name": "Rungis",
+      "lat": 48.760042,
+      "lon": 2.367578,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-sevi",
+      "name": "Sévigné",
+      "lat": 48.855984,
+      "lon": 2.362615,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-stcl",
+      "name": "Saint-Cloud",
+      "lat": 48.847773,
+      "lon": 2.210944,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-stde",
+      "name": "Saint-Denis",
+      "lat": 48.945208,
+      "lon": 2.341358,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-stho",
+      "name": "Saint-Honoré",
+      "lat": 48.865826,
+      "lon": 2.336209,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-stou",
+      "name": "Saint-Ouen",
+      "lat": 48.908222,
+      "lon": 2.341529,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-vijf",
+      "name": "Villejuif",
+      "lat": 48.791907,
+      "lon": 2.353382,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-vimb",
+      "name": "Villemomble",
+      "lat": 48.881976,
+      "lon": 2.498423,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    },
+    {
+      "id": "bspp-vinc",
+      "name": "Vincennes",
+      "lat": 48.846663,
+      "lon": 2.45286,
+      "kind": "fire",
+      "capacity": 0,
+      "pediatric": false,
+      "emergency": false
+    }
+  ]
+}

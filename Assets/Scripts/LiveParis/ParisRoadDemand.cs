@@ -18,6 +18,7 @@ namespace Haven
             int slot=24*day+h;
             if(roadHour==slot)return;
             roadHour=slot;
+            if(forecastSource!=null){ForecastPressure(h);return;}
             var mix=Data.mix;
             int i=slot*6;
             float motor=Max(1,mix[i]+mix[i+1]+mix[i+2]);
@@ -59,13 +60,7 @@ namespace Haven
                 // Do not add neighbouring counters repeatedly on shared road cells.
                 float busy=(site.busy*1.35f+site.flow*.007f)/TravelSpeed;
                 int u=RoundToInt(site.x/16f),v=RoundToInt(site.z/16f);
-                for(int z=Max(0,v-7);z<=Min(Grid.N-1,v+7);z++)
-                for(int x=Max(0,u-7);x<=Min(Grid.N-1,u+7);x++){
-                    int cell=Grid.Index(x,z);
-                    if(city.Tiles[cell].kind!=Kind.Road)continue;
-                    int n=RoundToInt(busy*(1-((u-x)*(u-x)+(v-z)*(v-z))/49f));
-                    if(n>SensorPressure(cell))measuredRoads[cell]=Min(52,n);
-                }
+                ProjectPressure(u,v,busy);
             }
             Spillback();
             parcPeak=sites==0?1:Sqrt(squared/sites);

@@ -90,8 +90,10 @@ namespace Haven
         }
         public RealRegion(int id,bool mixedUse=true,bool unionSquare=false):this(id,mixedUse,PathFor(id),unionSquare){}
         RealRegion(int id,bool mixedUse,string path,bool unionSquare=false,string labels=null){
+            grade=System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-hillsFlat")>=0?null:CityGrade.Load(labels??Path.GetDirectoryName(path),id);
             this.unionSquare=id==6&&unionSquare;
             world=id;
+            if(grade!=null)ReadSteps(labels??Path.GetDirectoryName(path));
             this.mixedUse=mixedUse;
             var tunnels=Path.ChangeExtension(path,".roads");
             if(labels!=null&&!File.Exists(tunnels))tunnels=Path.Combine(labels,id+".roads");

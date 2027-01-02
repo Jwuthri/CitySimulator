@@ -363,6 +363,7 @@ namespace Haven
             var zoning=zoned?default:MidnightProbe.Lap(PlanZones(advance),"zones");
             var matching = ScheduleHiring(new EmploymentJob
             {
+                ParisDeaths=ParisDeathList(advance),
                 Offers=regionalOffers,Quotes=propertyQuotes,
                 Discharged=discharged,Pickups=pickups,Waste=refuse,Families=families, Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites, Pending = pendingAssignments,
                 Employers = employers, ClinicQueue=clinicQueue, HiringLimits = queue, Networks = networks, Day = day, Size = size, Population = population,
@@ -454,6 +455,7 @@ namespace Haven
             PublishFinances(work.Day, work.Settle, work.InitializeHistory);
             PublishLabor();
             State.HospitalDeaths+=counts[9];
+            if(work.Advanced)State.parisPendingDeaths=null;
             State.Milestones=families.Totals[0];
             if(counts[8]==0)stableParcels=false;
             living = work.Population;
@@ -467,6 +469,7 @@ namespace Haven
 
         void DisposeCitizens()
         {
+            if(parisDeathIds.IsCreated)parisDeathIds.Dispose();
             if(pickups.IsCreated)pickups.Dispose();
             if(refuse.IsCreated)refuse.Dispose();
             if(regionalOffers.IsCreated)regionalOffers.Dispose();

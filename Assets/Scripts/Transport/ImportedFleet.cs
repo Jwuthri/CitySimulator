@@ -17,6 +17,7 @@ namespace Haven
             return shade==7?0:shade;
         }
         internal static float Length(int id)=>lengths[id];
+        internal static readonly Vector4[] Axles=new Vector4[Count];
         internal static readonly float[] tireRadius=new float[Count],contactGap=new float[Count];
         internal static Vector4 WheelState(int id,float meters,bool braking,float steering){
             float angle=meters/Mathf.Max(.15f,tireRadius[id]);
@@ -105,6 +106,7 @@ namespace Haven
             float contact=Mathf.Min(f.min.y,r.min.y);
             Vector3 pivot=new Vector3(bounds.center.x,contact,bounds.center.z);
             if(!low){
+                Axles[id]=new Vector4((r.center.z-pivot.z)*scale,(f.center.z-pivot.z)*scale,wide*bounds.extents.x*.82f,0);
                 tireRadius[id]=f.extents.y*scale;
                 contactGap[id]=Mathf.Min(f.size.y,r.size.y)<=0?-1:Mathf.Abs(f.min.y-r.min.y)*scale;
             }

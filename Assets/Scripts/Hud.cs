@@ -16,7 +16,7 @@ namespace Haven
         static readonly string[] speeds={"Pause  /  [Space]","Normal speed","3× speed","8× speed"};
         static readonly string[] Hints={
             "Select a lot to inspect it. Drag to pan.",
-            "Drag straight · Hold Shift for a right angle · Bridges cost 5×",
+            "Drag to draw · Trace back to shorten · Release to build",
             "Zone homes along a street. Each site needs a street edge.",
             "Drag to zone shops where people live.",
             "Drag to zone workshops. Leave a buffer around homes.",
@@ -287,6 +287,15 @@ namespace Haven
                 if(CityBarVisible&&!InteriorBar&&dockMenu<0&&!demandPinned&&!Designing)StreetWorkOutlines();
                 if(EditingRoute)RouteOverlay();
                 if((tool==1||tool==CurveTool)&&roadConflicts.Count>0)ConflictOutlines();
+                if(DrawingRoad&&blockedRoadCell>=0&&Event.current.type==EventType.Repaint){
+                    var center=Grid.Pos(blockedRoadCell%Grid.N,blockedRoadCell/Grid.N);
+                    center.y+=CityGrade.Rise(center);
+                    var p=cam.WorldToScreenPoint(center);
+                    if(p.z>0){
+                        var mark=R(p.x/scale-12,H-p.y/scale-12,24,24);
+                        Fill(mark,Ink,12);Outline(mark,Rose,12);Txt(mark,"×",19,Rose,true,1);
+                    }
+                }
                 if(Designing)DrawHandles();else if(!InsideView){ServicePins();StreetLabel();}
                 if(SearchAvailable){SearchPins();DrawSearch();}
                 if(PlaceButtonVisible){PlacePin();PlaceControls();}
@@ -371,6 +380,7 @@ namespace Haven
                 }
                 if(!drawer&&panel==Panel.None){
                     DrawLesson();
+                    LetterPin();
                     if(PassiveCity&&anchor<0&&firstPoint<0&&!moving&&!orbit&&!hideUI&&!performanceVisible)ReviewNotice();
                 }
                 if(ParisPlaying&&!drawer&&!InteriorBar&&!Designing)ParisGameBar(liveParis);
@@ -506,7 +516,7 @@ namespace Haven
         string RoadHint=>diagonal&&hover>=0&&anchor>=0?
             $"{(Atan2(hover%Grid.N-anchor%Grid.N,hover/Grid.N-anchor/Grid.N)*Rad2Deg+360)%360:0}°  ·  {streetQuote.metres:0} m  ·  ${price}  ·  ${streetQuote.upkeep}/mo  ·  "+(tiles[hover].kind==Kind.Road?"Join street":"Grid"):SamplingRoad?"Select the street to copy":PlacingItem?"Click a sidewalk bay   ·   One item per click":editLanes?"Drag along the street   ·   Arrows follow your stroke":design[1]==Catalog.OneWay
             ? (reverseRoad?"Drag from destination to start":"Drag in the direction of travel")
-            : resurface?"Drag along a street or click a curve to upgrade":Hints[1];
+            : resurface?"Drag along a street or click a curve to upgrade":straightOnly?"Drag a line · Shift for a corner · Option disables snapping":Hints[1];
 
         float RoadX=>CityBarVisible?38:278;
         const float RoadY=150;
@@ -521,9 +531,10 @@ namespace Haven
                 streetPalette=!streetPalette;singleItem=false;Preview();
             }
             if(Sym(R(x+310,y,36,34),24,"Cancel construction")){PickTool(0);return;}
-            if(Button(R(x,y+44,110,34),"Straight",tool==1&&!resurface))PickTool(1);
-            if(Button(R(x+118,y+44,110,34),"Curve",tool==CurveTool))PickTool(CurveTool);
-            if(Button(R(x+236,y+44,110,34),"Upgrade",resurface)){PickTool(1);resurface=true;Preview();}
+            if(Button(R(x,y+44,82,34),"Draw",tool==1&&!resurface&&!straightOnly))PickTool(1);
+            if(Button(R(x+88,y+44,82,34),"Straight",tool==1&&!resurface&&straightOnly)){PickTool(1);straightOnly=true;}
+            if(Button(R(x+176,y+44,82,34),"Curve",tool==CurveTool))PickTool(CurveTool);
+            if(Button(R(x+264,y+44,82,34),"Upgrade",resurface)){PickTool(1);resurface=true;Preview();}
             if(singleItem){ItemInstructions(x,y);StreetPalette();return;}
             if(editLanes){LaneEditor(x,y);StreetEstimate(x,y+505);if(streetPalette)StreetPalette();return;}
             if(LotTab(R(x,y+85,131,28),"Edit lanes   ›",false,"Design the four lanes independently")){
@@ -607,7 +618,7 @@ namespace Haven
                     int i=items[j];
                     string hint=Catalog.Response((Kind)i)?Hints[i]:i==12?"Public parking lots and garages":Names[i]+"  ["+(i==CurveTool?"R":i==(int)Kind.Offices?"Shift+3":i.ToString())+"]"+(i==1||i==CurveTool?"    $"+Catalog.RoadCost(design[1])+" per lot":"");
                     if(j>0)Fill(R(left+84*j,y-77,1,37),Line);
-                    if(DockKey(R(left+84*j+1,y-87,82,70),ToolIcon(i),i==1?"Straight":Names[i],tool==i,hint,true,dockMenu==2?j:-1))
+                    if(DockKey(R(left+84*j+1,y-87,82,70),ToolIcon(i),i==1?"Draw":Names[i],tool==i,hint,true,dockMenu==2?j:-1))
                         PickTool(tool==i?0:i);
                 }
                 return;
@@ -753,7 +764,7 @@ namespace Haven
             if(Sym(R(x+4,top+4,37,row-1),34,"See the entire region  /  M"))Region();
             if(Sym(R(x+4,top+4+row,37,row-1),21,"Map layers  /  Tab",panel==Panel.Layers||layer!=Layer.Natural))Open(Panel.Layers);
             if(Sym(R(x+4,top+4+2*row,37,row-1),26,"Undo construction  /  Ctrl or Cmd + Z"))UndoEdit();
-            if(CrimeVisible||UsesShelf || streetPalette&&(tool==1||tool==CurveTool) || panel!=Panel.None && panel!=Panel.Layers)return;
+            if(LocalVisible||EmergencyVisible||CrimeVisible||UsesShelf || streetPalette&&(tool==1||tool==CurveTool) || panel!=Panel.None && panel!=Panel.Layers)return;
             x=(ShowingMayorDesk&&mayorOpen?MayorBox.x:W)-69;y=H-340;
             Card(R(x,y,47,191),17);
             var pivot=new Vector3(x+23.5f,y+28,0);
@@ -1004,7 +1015,7 @@ namespace Haven
                 }
                 else Row("Lot",(selected%Grid.N+1)+"  /  "+(selected/Grid.N+1));
                 if(t.mapped&&RealRegion.Active&&view.heights[selected]>0)Row("Mapped height",RoundToInt(view.heights[selected])+" m",Gold);
-                else if(t.wings.Custom)Row("Design",t.wings.Count+(t.wings.Count==1?" wing":" wings")+"  ·  "+t.wings.Tallest+(t.wings.Tallest==1?" floor":" floors"),Gold);
+                else if(t.wings.Custom)Row("Design",(t.wings.HandDrawn?"Hand drawn":t.wings.Count+(t.wings.Count==1?" wing":" wings"))+"  ·  "+t.wings.Tallest+(t.wings.Tallest==1?" floor":" floors"),Gold);
                 else if((int)t.kind>=2&&!IsLandmark(selected))Row("Design",Catalog.Choice(t.kind,t.design)+(Grid.Zoned(t.kind)?"  ·  "+Catalog.AllowedTiers(t):""),Gold);
                 if(t.build>0){
                     Row(Catalog.Phase(t),NeedsStreet(t)?"Paused":DaysLeft(t.build),Gold);
@@ -1081,6 +1092,14 @@ namespace Haven
                 string status=t.build>0&&!NeedsStreet(t)?"Opens once construction is complete.":!t.connected?(t.parcel.Active?"Restore the frontage road.":t.kind==Kind.Homes?"Build a street along the edge of this site.":"Connect a road within two lots."):!t.power?"This road network needs power.":!t.water?"This road network needs water.":t.level==0&&Grid.Zoned(t.kind)?"Waiting for demand and construction.":"Connected to city services.";
                 if(service){
                     if(Button(R(x,y+74,306,32),"Back to service budget"))showLotStats=false;
+                }else if(approaches==0&&t.kind==Kind.Homes&&t.level>0&&t.build==0&&t.blockCause!=0){
+                    Txt(R(x,y+70,310,21),$"{t.BlockStage}   ·   {Signed(t.BlockValue)} value   ·   {Signed(t.BlockMood)} mood",13,t.blockWeeks<0?Gold:Mint,true);
+                    int quote=t.blockCause==2&&t.connected&&t.water&&t.power?BlockPickup(selected):0;
+                    if(quote>0){
+                        if(Button(R(x,y+89,306,23),$"One-time block cleanup   ·   ${quote:N0}")){
+                            OrderPickup(selected,quote);return;
+                        }
+                    }else Txt(R(x,y+90,310,20),t.connected&&t.water&&t.power?t.BlockAdvice:status,12,Pearl);
                 }else if(approaches==0)Txt(R(x,y+76,310,28),status,13,Muted);
                 if(t.kind==Kind.Homes&&t.build==0&&t.level>0){
                     if(PrimaryButton(R(x,y+114,148,39),"Property"))ShowProperty(selected);

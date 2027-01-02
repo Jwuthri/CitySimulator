@@ -28,7 +28,7 @@ namespace Haven
             Check(LiveViewer&&v.open,"open health");
             int activity=s.tab;
             float x=W-HealthWidth-16;
-            for(int i=0;i<3;i++){
+            for(int i=0;i<(id==5?5:3);i++){
                 if(i>0)yield return Press(HealthTab(x,i));
                 yield return null;
                 v.Read(s,traffic?.gauge,true);
@@ -36,6 +36,8 @@ namespace Haven
                 if(i==0)Check(v.rows.Exists(r=>r.label=="Aircraft")&&v.rows.Exists(r=>r.label=="Airport weather"),"common rows");
                 if(id==5&&i==1)Check(v.rows.Exists(r=>r.label=="IDFM disruptions"),"optional service");
                 if(id==5&&i==2)Check(v.rows.Exists(r=>r.label=="Mainline rail"),"rail edition");
+                if(id==5&&i==3)Check(v.rows.Exists(r=>r.label=="Pompiers"),"emergency sources");
+                if(id==5&&i==4)Check(v.rows.Exists(r=>r.label=="Bélib’ reports"),"charging coverage");
                 if(v.rows.Count>1){
                     yield return Press(x+100,220+Mathf.Min(48,(H-415)/10)*1.5f);
                     Check(v.selected==1,"inspect a source");

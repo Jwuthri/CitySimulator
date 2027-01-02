@@ -3,6 +3,7 @@ Shader "Haven/AtlasGeometry"
     Properties {
     _LawnMap ("Grass", 2D)="white"{}
     _Asphalt ("Weathered asphalt", 2D)="white"{}
+    [HideInInspector] _RoadSurvey ("Road textures", Float)=0
     _Aggregate ("Asphalt grain", 2D)="white"{}
     _Pavers ("Paving slabs", 2D)="white"{}
     _Concrete ("Concrete panels", 2D)="white"{}
@@ -30,8 +31,9 @@ Shader "Haven/AtlasGeometry"
             UNITY_DECLARE_TEX2DARRAY(_Facades);
             #pragma multi_compile_local_fragment __ URBAN_SURFACES
             #include "../../../Resources/StreetReflection.cginc"
-            #ifdef URBAN_SURFACES
+            float _RoadSurvey;
             #include "../../../Resources/UrbanSurfaces.cginc"
+            #ifdef URBAN_SURFACES
             #include "../../../Resources/Ground.cginc"
             UNITY_DECLARE_TEX2DARRAY(_Fabric);
             // Scans sit around mid grey, so each keeps the building's own colour
@@ -44,6 +46,8 @@ Shader "Haven/AtlasGeometry"
 
             sampler2D _LiveHeat;
             float _LiveWarm;
+            float _StreetPaging;
+            float4 _StreetPages[16];
             struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; float lot:TEXCOORD1; };
             struct v2f
             {
@@ -73,6 +77,7 @@ Shader "Haven/AtlasGeometry"
                 // normal multiplied by kilometre coordinates can skip bays.
                 float3 axis=UnityObjectToWorldNormal(v.normal);
                 o.wallMetres=float2(dot(o.wp.xz,float2(-axis.z,axis.x)),o.wp.y);
+                if(_ReliefScale>0&&abs(axis.y)<.05)o.wallMetres.y+=liveRise(o.wp)+_TerrainDatum;
                 // Measure pitched roofs along the eave and up the slope.
                 float lean=length(axis.xz);
                 if(axis.y>.05)o.wallMetres=lean>.08?o.wallMetres/lean:o.wp.xz;
@@ -81,6 +86,7 @@ Shader "Haven/AtlasGeometry"
                 o.along=dot(o.wp.xz-_WorldSpaceCameraPos.xz,float2(-axis.z,axis.x))/max(lean,.08);
                 float payload=floor(v.color.a*255+.5);
                 float code=floor(payload*.25);
+                if(_ReliefScale>0&&code>=16&&code<=22&&o.norm.y>.95)o.norm=surveyNormal(o.wp);
                 float uv=payload-code*4;
                 o.tag=float3(frac(uv*.5)*2,floor(uv*.5),payload>=104 ? 0:code);
                 // Plain paint uses 0. Tags 2 and 3 carry photo UV and slice
@@ -88,6 +94,23 @@ Shader "Haven/AtlasGeometry"
                 if(payload==1)o.tag.z=28;
                 if(payload==2 || payload==3) o.tag.z=payload+24;
                 o.tint=half4(v.color.rgb,payload>=104 ? v.color.a:0);
+                // RoadPatch stores interior lateral coordinates in spare repeat codes.
+                float packedLane=round(v.color.b*255);
+                if(code>=17 && code<=20 && v.color.r<.03 && packedLane>=16 && packedLane<128){
+                    float column=floor(packedLane/16);
+                    o.tag.x=column*.125;
+                    float finish=packedLane-column*16;
+                    o.tint.b=(finish>0?240+finish:1)/255.;
+                }
+                // The material pilot remaps logical wall IDs in the vertex
+                // stage. A page table selects a packed fallback or a close tile.
+                if(_StreetPaging>.5 && (payload==2 || payload==3)){
+                    uint slice=(uint)round(v.color.b*255);
+                    if(slice<32){
+                        float4 page=_StreetPages[slice/2];
+                        o.tint.rgb=half3(page.xy+v.color.rg*page.z,(page.w+(slice%2))/255.0);
+                    }else o.tint.b=(slice-30)/255.0;
+                }
                 // RGB signature prevents a legacy lamp intensity from being
                 // confused with a stone course or a piece of surveyed glass.
                 if((payload>=106 && payload<=111 && payload!=108) || payload==113 || payload==114){
@@ -442,8 +465,8 @@ Shader "Haven/AtlasGeometry"
                     return lerp(half3(.509,.484,.437)*(1-.229*ties*detail),half3(.263,.284,.31),tracks);
                 }
                 half3 tar=code==17 ? half3(.417,.438,.456) : half3(.335,.382,.42);
+                if(_RoadSurvey>.5)tar=urbanFinish(tar,wp,half3(0,1,0),1)*(code==17?1.12h:1.0h);
                 #ifdef URBAN_SURFACES
-                tar=urbanFinish(tar,wp,half3(0,1,0),1)*(code==17?1.12h:1.0h);
                 // Wheel wear follows the surveyed road ribbon. Filter out
                 // subpixel tyre bands before the district changes detail.
                 float lane=abs(x)*(code>=19?2:1);

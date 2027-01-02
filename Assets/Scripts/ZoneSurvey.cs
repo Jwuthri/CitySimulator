@@ -97,7 +97,7 @@ namespace Haven
                 ShadeSite(box,Solid(0xffb846,102));
         }
         static bool NoMarket(Permit p)=>p==Permit.Demand||p==Permit.Size||p>=Permit.Staff;
-        static string Short(Permit p)=>p switch{Permit.Staff=>"Few workers",Permit.Customers=>"Few customers",
+        static string Short(Permit p)=>p switch{Permit.Both=>"No utilities",Permit.Staff=>"Few workers",Permit.Customers=>"Few customers",
             Permit.Costs=>"Does not pay",Permit.Failures=>"Failed before",Permit.Credit=>"No credit",_=>p.ToString()};
         static string PermitHint(Permit state)=>state switch{
             Permit.Road=>"No street on this site",

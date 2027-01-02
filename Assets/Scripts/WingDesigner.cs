@@ -13,6 +13,7 @@ namespace Haven
             public WingPlan plan;
             public int active;
             public byte turns;
+            public bool shell;
         }
         WingPlan draftWings;
         bool designMode;
@@ -28,7 +29,7 @@ namespace Haven
         string wingHint;
         float hintUntil;
         bool planView;
-        DesignState Design=>new DesignState{plan=draftWings,active=activeWing,turns=draftTurns};
+        DesignState Design=>new DesignState{plan=draftWings,active=activeWing,turns=draftTurns,shell=keepShell};
         Tile DraftFacingTile(){
             var t=draft.SizeTile(DesignTile,selected);
             t.turns=draftTurns;return t;
@@ -49,8 +50,8 @@ namespace Haven
             draftWings=WingPlan.From(t);
             if(Placing)draftWings.site=SiteBase(draftWings);
             designMode=true;activeWing=0;planView=Placing;
-            paintSite=paint ?? (Placing||DraftParcel?.painted==true);
-            rectanglePaint=!Placing;plantTool=PlantChoice.Auto;siteTool=SiteUse.Building;
+            paintSite=draftWings.HandDrawn||(paint ?? (Placing||DraftParcel?.painted==true));
+            finePaint=draftWings.HandDrawn;rectanglePaint=!Placing;plantTool=PlantChoice.Auto;siteTool=SiteUse.Building;
             paintFloors=MinStoreys;RefreshPaintHeight();
             anchor=hover=-1;dragPart=Grip.None;wingHint=null;
             originalDesign=Design;
@@ -82,15 +83,16 @@ namespace Haven
             var t=Proposal(draft,out price,out problem);
             if(Placing && paintSite){
                 view.ShowDraft(selected,t,groundOnly:true,outline:pendingParcel);
-                if(pendingParcel!=null&&(pendingParcel.painted||paintingRow))view.ShowPlan(draft,t,pinInk,true,parcels:new[]{pendingParcel});
-                else view.ShowPlan(draft,t,pinInk,true);
+                if(pendingParcel!=null&&(pendingParcel.painted||paintingRow))view.ShowPlan(draft,t,pinInk,true,parcels:new[]{pendingParcel},fine:BrushScale==2,editFootprint:!keepShell);
+                else view.ShowPlan(draft,t,pinInk,true,fine:BrushScale==2);
                 return;
             }
             view.HidePlan();
             view.ShowDraft(selected,t,outline:pendingParcel);
         }
         void SetDesign(DesignState state){
-            draftWings=state.plan;activeWing=state.active;draftTurns=state.turns;
+            draftWings=state.plan;activeWing=state.active;draftTurns=state.turns;keepShell=state.shell;
+            if(draftWings.HandDrawn){paintSite=true;finePaint=true;}
             RefreshPaintHeight();
             DisplayDesign();
         }
@@ -110,6 +112,35 @@ namespace Haven
         }
         int MinStoreys=>Max(1,(int)DesignTile.rules.minFloors);
         int MaxStoreys=>DesignTile.rules.Planned?DesignTile.rules.maxFloors:BuildingWing.MaxFloors;
+        void DrawWholeBuilding(bool blank){
+            if(!Zoned(DesignTile.kind))return;
+            EndGrip(true);
+            var before=Design;
+            int floors=Clamp(Max(paintFloors,draftWings.Tallest),MinStoreys,MaxStoreys);
+            draftWings=draftWings.PaintBuilding(blank,floors);
+            keepShell=false;activeWing=0;paintFloors=floors;paintSite=finePaint=true;
+            plantTool=PlantChoice.Auto;siteTool=SiteUse.Building;hintUntil=0;
+            if(ZonePainting)dockBrush=0;
+            RememberDesign(before);DisplayDesign();
+        }
+        void WholeBuildingBar(float x,float y,bool compact){
+            if(!paintSite||!Zoned(DesignTile.kind))return;
+            JadePanel(R(x,y,compact?416:222,43),15);
+            if(!draftWings.HandDrawn){
+                if(LotTab(R(x+6,y+5,91,33),"Edit all",false,"Convert all wings to one paintable footprint at the tallest height")){
+                    DrawWholeBuilding(false);return;
+                }
+            }else Txt(R(x+6,y+5,91,33),"All cells",13,Mint,true,1);
+            if(LotTab(R(x+100,y+5,116,33),"Start blank",false,"Clear this draft, including parking and planting. Undo restores it.")){
+                DrawWholeBuilding(true);return;
+            }
+            if(!compact)return;
+            if(draftWings.HandDrawn){
+                if(LotTab(R(x+227,y+5,36,33),"−"))PaintHeight(-1);
+                Txt(R(x+264,y+5,108,33),paintFloors+(paintFloors==1?" floor":" floors"),14,White,true,1);
+                if(LotTab(R(x+373,y+5,36,33),"+"))PaintHeight(1);
+            }else Txt(R(x+221,y+5,188,33),"Main building locked",13,JadeLight,false,1);
+        }
         void AddWing(){
             var before=Design;
             if(!draftWings.Add(activeWing)){WingNote("Shrink a wing to make more room.");return;}

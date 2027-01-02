@@ -83,8 +83,7 @@ namespace Haven
             for(int i=0;i<LineCount;i++)
             {
                 builder.Clear();
-                BusArt.Coach(builder,i,measured?.side??1);
-                coaches[i]=builder.Bake();
+                coaches[i]=BusArt.CoachMesh(builder,i,measured?.side??1);
                 coaches[i].name="Bus "+(i+1);
                 coaches[i].UploadMeshData(true);
                 builder.Clear();

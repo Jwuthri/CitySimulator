@@ -2,7 +2,7 @@ using System;
 
 namespace Haven
 {
-    public enum LetterTopic { Road,Power,Water,Park,Clinic,School }
+    public enum LetterTopic { Road,Power,Water,Park,Clinic,School,Safety }
 
     [Serializable]
     public struct FamilyBalance
@@ -18,8 +18,17 @@ namespace Haven
         public int author,home,opened,clearDays;
         public string signature;
         public LetterTopic issue;
+        // Addresses are frozen at acceptance. A replacement household at a
+        // neighbouring address still deserves the promised service.
+        public int due,bond,otherA,otherB;
+        public bool tried;
+        internal bool Pledged=>bond>0;
+        internal bool Street=>bond==300;
+        internal int Prize=>Street?950:320;
+        internal string Scope=>Street?"Three homes":"One home";
 
         internal static bool Missing(LetterTopic issue,in Tile t)=>issue switch{
+            LetterTopic.Safety=>t.coverage.y<Catalog.ServiceDemand(t,Kind.Police),
             LetterTopic.Road=>!t.connected,
             LetterTopic.Power=>!t.power,
             LetterTopic.Water=>!t.water,
@@ -28,6 +37,7 @@ namespace Haven
             _=>!t.park
         };
         internal string Request=>issue switch{
+            LetterTopic.Safety=>"My bike was stolen. Can we get a patrol?",
             LetterTopic.Road=>"Our street is cut off. Please reconnect us.",
             LetterTopic.Power=>"Can we count on the lights staying on?",
             LetterTopic.Water=>"Our taps run dry. Can you check the supply?",
@@ -109,6 +119,7 @@ namespace Haven
         public ResidentLetter letter;
         public FamilyBalance[] lineage;
         public int lettersResolved;
+        public int promisesKept,promisesLost,promiseDay,promiseChange;
         // Wholesale materials are cheaper in a slump. A renewed mandate
         // unlocks a second discount financed by the regional renewal fund.
         internal int RenewalDiscount=>!charter.Running?0:
@@ -126,6 +137,80 @@ namespace Haven
             CivicLife.Add(ref State.civic.paper,State.Day,"Council signs the city charter",c.Goal(0));
         }
 
+        // This is a fictional event roll for the simulated town. Only scan a
+        // candidate block when selecting the weekly letter, never the city.
+        internal int TheftChance(int home,out int struggling,out int neglected){
+            struggling=neglected=0;
+            if(Tiles[home].mapped||!ResidentLetter.Missing(LetterTopic.Safety,Tiles[home]))return 0;
+            int x=home%size,z=home/size;
+            for(int dz=-2;dz<=2;dz++)for(int dx=-2;dx<=2;dx++){
+                if((uint)(x+dx)>=size||(uint)(z+dz)>=size)continue;
+                int id=(z+dz)*size+x+dx;
+                ref var t=ref Tiles[id];
+                if(t.mapped||t.lotParent!=0||t.build!=0||t.level<1||!Grid.Zoned(t.kind))continue;
+                if(t.distress>=7||t.refuse>0||t.kind==Kind.Homes&&t.people==0)neglected++;
+                if(t.kind==Kind.Homes&&t.people>0&&JobSeekersAt(id)>0)struggling++;
+            }
+            // Require a cluster of affected properties. Household pay bands
+            // never determine whether a resident or a home is unsafe.
+            return Math.Max(struggling,neglected)<3?0:Math.Min(60,4*struggling+6*neglected);
+        }
+
+        internal bool PassLetter(){
+            ref var l=ref State.letter;
+            if(l.author<=0||l.Pledged)return false;
+            CivicLife.Add(ref State.civic.paper,State.Day,"Request set aside",l.signature+"   ·   "+l.issue,l.home);
+            l=default;return true;
+        }
+
+        internal bool StreetPartners(out int first,out int second){
+            first=second=-1;
+            var letter=State.letter;
+            if(letter.author<=0)return false;
+            int x=letter.home%size,z=letter.home/size;
+            for(int radius=1;radius<=5;radius++)
+            for(int dz=-radius;dz<=radius;dz++)
+            for(int dx=-radius;dx<=radius;dx++){
+                if(Math.Max(Math.Abs(dz),Math.Abs(dx))!=radius||
+                    (uint)(x+dx)>=size||(uint)(z+dz)>=size)continue;
+                int id=(z+dz)*size+x+dx;
+                ref var t=ref Tiles[id];
+                if(t.kind!=Kind.Homes||t.people==0||t.lotParent!=0||!ResidentLetter.Missing(letter.issue,t))continue;
+                if(first<0)first=id;
+                else{second=id;return true;}
+            }
+            return false;
+        }
+        internal bool MakePromise(bool street){
+            ref var l=ref State.letter;
+            int cost=street?300:100,a=-1,b=-1;
+            if(l.author<=0||l.tried||State.Insolvent||State.Money<cost||
+               !TryCitizen(l.author,out var c)||c.Home!=l.home||
+               !ResidentLetter.Missing(l.issue,Tiles[l.home])||
+               street&&!StreetPartners(out a,out b))return false;
+            l.otherA=a;l.otherB=b;l.bond=cost;l.tried=true;l.clearDays=0;
+            l.due=State.Day+(street?45:30);
+            State.civicReceipts+=State.ApplyCash(-cost);
+            CivicLife.Add(ref State.civic.paper,State.Day,"Promise to "+l.signature,
+                $"{l.Scope}  ·  {l.issue} by day {l.due}  ·  ${cost} committed",l.home);
+            return true;
+        }
+        internal bool ServiceReaches(int id,LetterTopic issue)=>(uint)id<Tiles.Length&&
+            Tiles[id].kind==Kind.Homes&&Tiles[id].people>0&&!ResidentLetter.Missing(issue,Tiles[id]);
+        void SettlePromise(ref ResidentLetter l,bool kept){
+            if(!l.Pledged)return;
+            int paid=0;
+            if(kept){
+                State.promisesKept++;
+                paid=State.ApplyCash(l.Prize);
+                State.civicReceipts+=paid;
+            }else State.promisesLost++;
+            State.promiseDay=State.Day;State.promiseChange=paid-l.bond;
+            CivicLife.Add(ref State.civic.paper,State.Day,(kept?"Promise kept for ":"Broken promise to ")+l.signature,
+                $"{l.Scope}   ·   {l.issue}   ·   "+(kept?$"${paid} received":$"${l.bond} forfeited"),l.home);
+            l.bond=0;l.due=0;l.clearDays=0;
+        }
+
         // Keep one published case at a time. Resolve against the same person
         // at the same address for a full week, longer than a rotating outage.
         void Letters(){
@@ -135,14 +220,19 @@ namespace Haven
             if(file.author>0){
                 if(!TryCitizen(file.author,out var c)||c.Home!=file.home||Tiles[file.home].kind!=Kind.Homes){
                     CivicLife.Add(ref paper,day,"Letter closed after a change of address",file.signature+"   ·   No service credit",file.home);
+                    SettlePromise(ref file,false);
                     file=default;
                 }else{
-                    file.clearDays=ResidentLetter.Missing(file.issue,Tiles[file.home])?0:file.clearDays+1;
+                    bool covered=!ResidentLetter.Missing(file.issue,Tiles[file.home]);
+                    if(file.Pledged)covered&=ServiceReaches(file.home,file.issue)&&(!file.Street||
+                        ServiceReaches(file.otherA,file.issue)&&ServiceReaches(file.otherB,file.issue));
+                    file.clearDays=covered?file.clearDays+1:0;
                     if(file.clearDays>=7){
+                        SettlePromise(ref file,true);
                         State.lettersResolved++;
                         CivicLife.Add(ref paper,day,file.signature+" reports a week of service",file.issue+"   ·   Letter from day "+file.opened+" resolved",file.home);
                         file=default;
-                    }
+                    }else if(file.Pledged&&day>=file.due)SettlePromise(ref file,false);
                 }
                 return;
             }
@@ -157,6 +247,8 @@ namespace Haven
                 if(!t.connected)issue=LetterTopic.Road;
                 else if(!t.power)issue=LetterTopic.Power;
                 else if(!t.water)issue=LetterTopic.Water;
+                else if(day>21&&Geo.Hash(unchecked((uint)(day*7919+c.Home)))%100<TheftChance(c.Home,out _,out _))
+                    issue=LetterTopic.Safety;
                 else if(!t.park)issue=LetterTopic.Park;
                 else if(!t.health)issue=LetterTopic.Clinic;
                 else if(!t.education)issue=LetterTopic.School;
@@ -186,6 +278,19 @@ namespace Haven
 
         void CharterDay(){
             Letters();
+            if(State.Day%7==0){
+                // Consolidate adjacent reports into one lead story each week.
+                for(int j=0;j<counts[4];j++){
+                    int id=buildings[j];ref var home=ref Tiles[id];
+                    if(home.kind!=Kind.Homes||home.blockCause==0||home.build!=0||home.level==0)continue;
+                    string headline=home.blockWeeks==-1&&home.blockCause<4?"Residents warn of neighborhood decline":
+                        home.blockWeeks==-2&&home.blockCause>=4?"Recovery begins on the block":
+                        home.blockWeeks==2&&home.blockCause==5?"Residents invest in their street":null;
+                    if(headline==null)continue;
+                    CivicLife.Add(ref State.civic.paper,State.Day,headline,home.BlockAdvice,id);
+                    break;
+                }
+            }
             if(State.Day%30==0)ObserveFamily();
             ref var path=ref State.charter;
             if(!path.Running||State.Insolvent||State.Day%30!=0)return;

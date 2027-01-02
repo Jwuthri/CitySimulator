@@ -18,6 +18,8 @@ namespace Haven
         [ReadOnly] public NativeArray<int> Active, Stops;
         [ReadOnly] public NativeArray<ulong> RailAccess;
         [ReadOnly] public NativeArray<Household> Previous;
+        [ReadOnly] public NativeArray<ParisAdjustment> ParisPrices;
+        public bool ParisRentRelief;
         [NativeDisableParallelForRestriction] public NativeArray<Household> Next;
         [ReadOnly] public NativeHashSet<long> Promised;
         [NativeDisableParallelForRestriction] public NativeArray<PropertyQuote> Properties;
@@ -372,7 +374,8 @@ namespace Haven
             var site=Sites[home];
             bool bus=false;
             for(int b=0;b<8;b++)if(Stops[home*8+b]>0){bus=true;break;}
-            Appraise(home,tile,form,ref q,site.WorkDistance,site.Coast,bus,RailAccess[home]);
+            Appraise(home,tile,form,ref q,site.WorkDistance,site.Coast,bus,RailAccess[home],
+                ParisPrices.Length==0?default:ParisPrices[home]);
         }
 
         internal static int HomeArea(int home,Tile tile)
@@ -384,7 +387,8 @@ namespace Haven
             return area+(int)(seed%17)-8+(grade-2)*(tile.design==1?25:15);
         }
 
-        internal void Appraise(int home,Tile tile,int form,ref PropertyQuote q,int workDistance,int coast,bool bus,ulong rail)
+        internal void Appraise(int home,Tile tile,int form,ref PropertyQuote q,int workDistance,int coast,bool bus,ulong rail,
+            ParisAdjustment local=default)
         {
             int grade=tile.income==0?2:tile.income;
             bool keep=Restored && q.Anchor>0 && q.Form==form;
@@ -410,6 +414,7 @@ namespace Haven
             // downturn cannot pin every credit tier at the monthly limit.
             int pressure=math.clamp(100+(Demand-50)/3+(9-Vacancy)/2+q.MarketPressure-credit/25+Premium/4,55,165);
             int target=(int)((long)q.Area*math.clamp(unitCost,700,7900)*quality*pressure/10000);
+            if(local.sale!=0)target=(int)((long)target*local.sale/100);
             target=math.clamp(target/100*100,45000,1800000);
             if(q.Anchor<=0 || q.Form!=form)
             {
@@ -432,7 +437,9 @@ namespace Haven
             // temper rents independently of the slower adjustment to sale prices.
             int yield=math.clamp(53+(2-grade)*4+(Demand-50)/10+(9-Vacancy)/4+q.MarketPressure/4+credit/50,36,68);
             int held=q.Frozen&&q.Rent>0?q.Rent:int.MaxValue;
-            q.Rent=math.min(held,math.max(360,((q.Price*yield/12000+2)/5)*5));
+            int asking=q.Price*yield/12000;
+            if(local.lease!=0)asking=asking*local.lease*(ParisRentRelief?92:100)/10000;
+            q.Rent=math.min(held,math.max(360,((asking+2)/5)*5));
             if(q.OpeningRent<=0)q.OpeningRent=q.Rent;
             q.RentGrowth=PercentChange(q.Rent,q.OpeningRent);
         }

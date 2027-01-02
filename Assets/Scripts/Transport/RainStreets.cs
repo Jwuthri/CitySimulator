@@ -61,16 +61,7 @@ namespace Haven
                     gauges=new[]{new StormFlow.Gauge{mm=new float[3]}}};
                 // Ordinary saves reopen without the Live Cities atlas. Use the
                 // same packaged terrain in both modes to preserve pond levels.
-                byte[] dem=null;
-                string relief=Path.Combine(seed,"Relief"+place.id+".bin");
-                if(File.Exists(relief)){
-                    using var input=new BinaryReader(File.OpenRead(relief));
-                    if(new string(input.ReadChars(4))=="RLF1"){
-                        input.BaseStream.Position=4+16384;
-                        var heights=input.ReadBytes(131072);
-                        if(heights.Length==131072)dem=heights;
-                    }
-                }
+                byte[] dem=region.grade;
                 return new StormFlow(source,map,terrain,place,rain,false,dem);
             });
         }

@@ -44,10 +44,10 @@ namespace Haven
         readonly ParisHistory history;
         readonly LiveLocation city;
         readonly string seed;
-        readonly Texture2D texture,relief,heat;
+        readonly Texture2D texture,heat;
         Sheet roads,pastRoads,lastRoads;
         internal Sheet Source(string name)=>name switch{
-            "vigilance"=>vigilance,"localweather"=>localWeather,
+            "flu"=>flu,"vigilance"=>vigilance,"localweather"=>localWeather,
             "service"=>live,"swell"=>sea,"level"=>level,"atmosphere"=>atmosphere,
             "sunlight"=>sunlight,"beaches"=>beaches,"roadstate"=>roads,
             "agenda" when !city.Paris=>agenda,_=>calendar.Source(name)
@@ -57,16 +57,14 @@ namespace Haven
         internal bool district;
         internal void Terrain(float range,Vector3 center=default){
             if(atlas?.life==null)return;
-            atlas.life.ApproachRelief(center,range);
-            float scale=.69f*SmoothStep(0,1,InverseLerp(110,245,range));
-            atlas.life.scale=scale;
-            Shader.SetGlobalFloat("_ReliefScale",scale*655.35f);
+            RealRegion.Current?.ApproachRelief(center,range);
+            atlas.life.scale=1;
         }
         readonly Dictionary<string,long> modified=new();
         Process worker;
         double refresh,read,districtCheck;
         bool waiting;
-        Sheet sea,beaches,vigilance,localWeather;
+        Sheet sea,beaches,vigilance,localWeather,flu;
         internal Row waves;
         internal Vector4 waveState;
         Sheet sunlight,atmosphere,level,agenda,live,recorded;
@@ -88,9 +86,6 @@ namespace Haven
             this.history=history;this.city=city;this.atlas=atlas;this.seed=seed;
             if(atlas==null)return;
             if(atlas.life!=null){
-                relief=new Texture2D(256,256,TextureFormat.R16,false,true){wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear};
-                relief.LoadRawTextureData(atlas.life.dem);relief.Apply(false,true);
-                Shader.SetGlobalTexture("_LiveRelief",relief);
                 if(atlas.life.thermal!=null){
                     heat=new Texture2D(256,256,TextureFormat.R8,false,true){wrapMode=TextureWrapMode.Clamp};
                     heat.LoadRawTextureData(atlas.life.thermal);heat.Apply(false,true);
@@ -168,6 +163,7 @@ namespace Haven
                 if(city.id is 6 or 7 or 9 or 10 or 11)Load("swell",ref sea);
                 Load("sunlight",ref sunlight);Load("service",ref live);
                 if(city.Paris){
+                    Load("flu",ref flu);
                     Load("vigilance",ref vigilance);Load("localweather",ref localWeather);
                     calendar.Read(history.folder,now);
                     if(calendarRevision!=calendar.revision){
@@ -279,9 +275,6 @@ namespace Haven
             Shader.SetGlobalFloat("_LiveWarm",0);
             if(heat!=null)UnityEngine.Object.Destroy(heat);
             Shader.SetGlobalInt("_MouthCount",0);
-            Shader.SetGlobalFloat("_ReliefScale",0);
-            Shader.SetGlobalTexture("_LiveRelief",Texture2D.blackTexture);
-            if(relief!=null)UnityEngine.Object.Destroy(relief);
             Shader.SetGlobalVector("_LiveConditions",Vector4.zero);
             Shader.SetGlobalTexture("_LiveRadiance",Texture2D.whiteTexture);
             if(texture!=null)UnityEngine.Object.Destroy(texture);

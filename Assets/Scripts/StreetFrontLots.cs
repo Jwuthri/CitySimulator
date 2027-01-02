@@ -35,7 +35,7 @@ namespace Haven
         readonly Vector2Int[] fixedMetres=new Vector2Int[Names.Length];
         // Size the legal plots independently of the simulation's 16 m addresses.
         // Explicit metre dimensions still take precedence over either automatic mode.
-        const int ZoneStep=4;
+        const int ZoneStep=2;
         readonly bool[] largePlots=new bool[Names.Length];
         bool SmallPlots=>Zoned((Kind)tool)&&!largePlots[tool]&&(Painting||AutoSize);
         bool MetreSize=>Zoned((Kind)tool)&&!AutoSize&&fixedMetres[tool].x>0;
@@ -47,20 +47,25 @@ namespace Haven
             preferredSize[tool]=new Vector2Int(CeilToInt(size.x/(float)Size),CeilToInt(size.y/(float)Size));
         }
 
+        bool CompactHomeFrontage=>(Kind)tool==Kind.Homes&&lotSettings[tool].minFloors<3&&design[tool]<=1;
+
         Vector2Int SmallStreetSize(int seed){
             var kind=(Kind)tool;
             int model=design[tool],floors=lotSettings[tool].minFloors;
             bool low=floors<3&&(model==0||model==1)&&(kind==Kind.Homes||kind==Kind.Shops);
             bool tall=floors>=8||kind==Kind.Industry||(kind==Kind.Homes?model==6:model==5);
             bool factory=kind==Kind.Industry&&(model==3||model==5);
-            int width=factory?7:tall?5:low?3:4;
             uint h=Geo.Hash((uint)seed+731u);
-            if((h&1)!=0)width++;
-            // A narrow title spans a second address row. This lets adjacent
-            // 12 m frontages coexist without competing for one city address.
-            int depth=factory?9:tall?6:low&&width>=4?4:5;
-            if((h&2)!=0)depth++;
-            return new Vector2Int(width*ZoneStep,depth*ZoneStep);
+            // Dimensions are metres. Changing the snap interval must never
+            // scale factories or towers. Reserve a second address row for
+            // narrow houses even when two front doors share a road cell.
+            int width=factory?28:tall?20:low?12:16;
+            int depth=factory?36:tall?24:20;
+            if(CompactHomeFrontage){
+                width=8+2*(int)(h%3);
+                depth=22;
+            }else if((h&1)!=0)width+=low?2:4;
+            return new Vector2Int(width,depth+2*(int)((h>>3)%3));
         }
 
         Vector2Int StreetSize(int seed){
@@ -119,7 +124,8 @@ namespace Haven
                     firstObstacle??frontageStop??"No complete lot"));
                 firstObstacle=null;
             }
-            int minimum=locked&&plan.kind==Kind.Homes?8:12;
+            bool narrow=SmallPlots&&CompactHomeFrontage;
+            int minimum=(locked||narrow)&&plan.kind==Kind.Homes?8:12;
             for(int s=start;s+minimum<=end&&frontParcels.Count<limit;){
                 int seed=Index(road.x,road.y)+s*71;
                 var desired=exact.x>0?exact:StreetSize(one?Index(road.x,road.y):seed);
@@ -131,11 +137,11 @@ namespace Haven
                         // Split a short tail between the last two lots. Never
                         // turn a 16 m request into a 27 m corner property.
                         int left=end-s;
-                        if(left>width&&left-width<12&&left>=24)
-                            width=Clamp(RoundToInt(left/(2f*ZoneStep))*ZoneStep,12,left-12);
+                        if(left>width&&left-width<minimum&&left>=2*minimum)
+                            width=Clamp(RoundToInt(left/(2f*ZoneStep))*ZoneStep,minimum,left-minimum);
                     }else if(width==previous)width+=3;
                     width=Min(width,end-s);
-                    if(!one&&end-s-width<12){
+                    if(!one&&end-s-width<minimum){
                         int remaining=end-s;
                         width=remaining>=32&&remaining>width+5?remaining/2:remaining;
                     }
@@ -169,8 +175,8 @@ namespace Haven
                         int step=SmallPlots?ZoneStep:Size;
                         d=Max(12,((d-1)/step)*step);
                     }
-                    if(site!=null||locked||w==12)break;
-                    w=SmallPlots?Max(12,w-ZoneStep):Max(12,FloorToInt((s+w+7)/16f)*16-8-s);
+                    if(site!=null||locked||w==minimum)break;
+                    w=SmallPlots?Max(minimum,w-ZoneStep):Max(12,FloorToInt((s+w+7)/16f)*16-8-s);
                 }
                 if(site==null){
                     if(!Painting)break;
@@ -205,11 +211,11 @@ namespace Haven
             var to=frontCursor.HasValue?Mark(frontCursor.Value):Coord(hover)*Size;
             int offset=Dot(from-road*Size,along);
             int travel=Dot(to-from,along);
-            bool dotRow=DotStroke&&!single&&Abs(travel)>=12;
+            int minWidth=plan.kind==Kind.Homes?8:12;
+            bool dotRow=DotStroke&&!single&&Abs(travel)>=minWidth;
             if(dotRow&&travel<0){along=-along;offset=-offset;}
             if(single||frontage.Count==1&&!dotRow){
                 var size=StreetSize(f.road);
-                int minWidth=plan.kind==Kind.Homes?8:12;
                 bool drag=single&&frontPress.HasValue&&anchor>=0&&Abs(Dot(to-from,along))>=minWidth;
                 int start=offset-size.x/2;
                 if(drag){
@@ -241,7 +247,7 @@ namespace Haven
                 Strip(plan,road,along,back,start,start+size.x,1,96,true,drag?size:default);
             }else{
                 int start=-8,end=(frontage.Count-1)*Size+8;
-                if(frontPress.HasValue&&frontCursor.HasValue&&Dot(to-from,along)>=12){
+                if(frontPress.HasValue&&frontCursor.HasValue&&Dot(to-from,along)>=minWidth){
                     start=Clamp(offset,-8,8);
                     end=Min(end,Dot(to-road*Size,along));
                 }
@@ -289,7 +295,8 @@ namespace Haven
                         while(end-s>=1){
                             if(frontParcels.Count>=128){frontageStop="128 sites per stroke";return true;}
                             var size=StreetSize(id+RoundToInt(s)*71);
-                            float width=end-s<size.x+12?end-s:size.x;
+                            int minimum=SmallPlots&&CompactHomeFrontage?8:11;
+                            float width=end-s<size.x+minimum?end-s:size.x;
                             int depth=Min(96,size.y);
                             // Leave the opposite bank its share of a shallow block.
                             var mid=run.PointAt(s+width*.5f);
@@ -301,7 +308,7 @@ namespace Haven
                             }
                             CurveParcel site=null;
                             string issue="Narrow remainder";
-                            for(float w=width;w>=11&&site==null;w-=4)
+                            for(float w=width;w>=minimum&&site==null;w-=ZoneStep)
                             for(int d=depth;d>=12;d-=2){
                                 var p=run.Slice(tiles,s,s+w,d*100);
                                 if(p==null){issue="Bend too tight";continue;}
@@ -599,10 +606,11 @@ namespace Haven
             int street=Index(70,70),checkedModels=0;
             map[street]=new Tile{kind=Kind.Road,level=1};
             foreach(var back in new[]{Vector2Int.up,Vector2Int.down,Vector2Int.left,Vector2Int.right})
-            foreach(var size in new[]{new Vector2Int(12,12),new Vector2Int(17,39),new Vector2Int(31,19),new Vector2Int(41,45)}){
+            foreach(var size in new[]{new Vector2Int(8,22),new Vector2Int(10,24),new Vector2Int(12,12),new Vector2Int(17,39),new Vector2Int(31,19),new Vector2Int(41,45)}){
                 var along=new Vector2Int(back.y,-back.x);
                 var start=new Vector2Int(70,70)*Size+back*8-along*(size.x/2);
                 var parcel=CurveParcel.Rectangle(start,along,back,size.x,size.y,street);
+                parcel.compactDrive=size.x<12;
                 if(parcel.SurveyShape()!=null||parcel.fit.area!=size.x*size.y||parcel.cells.Contains(street))
                     throw new System.InvalidOperationException("Invalid street survey "+size);
                 parcel.Assign(parcel.cells[0]);
@@ -611,6 +619,7 @@ namespace Haven
                     throw new System.InvalidOperationException("Changed street boundary after reload");
                 foreach(var kind in new[]{Kind.Homes,Kind.Shops,Kind.Offices,Kind.Industry})
                 foreach(bool far in new[]{false,true}){
+                    if(size.x<12&&kind!=Kind.Homes)continue;
                     var t=parcel.Plan(new Tile{kind=kind,design=kind==Kind.Industry?3:kind==Kind.Offices?2:1,level=1});
                     var shell=parcel.Envelope(t);
                     if(shell!=null&&!far){

@@ -171,7 +171,7 @@ namespace Haven
             var plants=new List<PlantRecord>();
             for(int j=0;j<data.tiles.Length;j++){
                 var site=data.tiles[j].wings.site;
-                if(site.Active&&!site.planting.Equals(default(Unity.Mathematics.uint4x4)))
+                if(site.Active&&site.HasDetail)
                     plants.Add(new PlantRecord{index=j,cells=site.planting,species=site.species});
             }
             data.planting=plants.ToArray();

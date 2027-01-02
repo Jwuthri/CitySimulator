@@ -37,6 +37,15 @@ namespace Haven
     {
         internal Tile DistrictModel(Tile[] map,Tile t){
             var code=map[address].district;
+            // A full driveway would eat half a narrow frontage. Resolve the
+            // preset once at quotation, never rewrite a saved or painted plan.
+            if(streetLot&&compactDrive&&FrontMetres<=10&&!painted&&!code.Active&&
+               !t.district.Active&&t.kind==Kind.Homes&&t.design<=1&&!t.parcel.Active&&
+               (t.rules.AutoTerrace||!t.rules.Planned&&t.design==1)){
+                if(!t.rules.Planned)t.rules=LotRules.Preset(1);
+                t.rules.parking=0;
+                t.shellSetback=2;
+            }
             return Measure(Plan(!painted&&code.Active?DistrictPlan.Apply(t,code,address):t));
         }
     }

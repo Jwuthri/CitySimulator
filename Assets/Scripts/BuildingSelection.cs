@@ -58,6 +58,12 @@ namespace Haven
             return travelled<=Size ? travelled*.5f : Clamp(station,Size*.5f,travelled-Size*.5f);
         }
 
+        static Bounds RaisedBounds(Bounds b){
+            b.center+=Vector3.up*CityGrade.Rise(b.center);
+            b.Expand(new Vector3(0,2+1.2f*b.extents.magnitude,0));
+            return b;
+        }
+
         internal void Pick(Ray ray,ref float best,ref SurfaceHit hit,bool roads)
         {
             if(monument!=null){
@@ -71,11 +77,11 @@ namespace Haven
                 }
             }
             for(int i=0;i<RealRegion.Chunks;i++){
-                if(!shown[i] || detail[i]==0 || !WithinRay(districtBounds[i],ray,best))continue;
+                if(!shown[i] || detail[i]==0 || !WithinRay(RaisedBounds(districtBounds[i]),ray,best))continue;
                 foreach(var f in source.regions[i]){
-                    if(roads && f.type==2 && WithinRay(f.pickBounds,ray,best)){
+                    if(roads && f.type==2 && WithinRay(RaisedBounds(f.pickBounds),ray,best)){
                         geometry.Clear();
-                        MappedArt.RoadSurface(geometry,f,detail[i]);
+                        MappedArt.RoadSurface(geometry,f,detail[i]);geometry.RaiseProbe();
                         float depth=best;
                         if(!geometry.Nearest(ray,ref depth))continue;
                         var point=ray.GetPoint(depth);
@@ -85,9 +91,9 @@ namespace Haven
                         hit=new SurfaceHit{lot=lot,feature=f,station=Station(f,point)};
                         continue;
                     }
-                    if(f.type!=1 || !tiles[f.tile].mapped || !WithinRay(f.pickBounds,ray,best))continue;
+                    if(f.type!=1 || !tiles[f.tile].mapped || !WithinRay(RaisedBounds(f.pickBounds),ray,best))continue;
                     geometry.Clear();
-                    Emit(geometry,f,detail[i]);
+                    Emit(geometry,f,detail[i]);geometry.RaiseProbe();
                     if(geometry.Nearest(ray,ref best))hit=new SurfaceHit{lot=f.tile,feature=f};
                 }
             }

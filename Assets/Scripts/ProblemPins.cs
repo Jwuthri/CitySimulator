@@ -93,7 +93,7 @@ namespace Haven
         CityState closeOwner;
         void ProblemPins()
         {
-            if(ComparingJobs||CrimeVisible)return;
+            if(ComparingJobs||CrimeVisible||LocalVisible||EmergencyVisible)return;
             if(returnFromClose!=null){
                 if(closeOwner!=wallet||panel!=Panel.Budget&&panel!=Panel.Inspect&&
                     !(doorLot>=0&&panel==Panel.Projects&&watchLot==doorLot)){returnFromClose=null;closeOwner=null;}

@@ -161,6 +161,8 @@ namespace Haven
             var rotation=Quaternion.Euler(walkPitch,walkYaw,0);
             var eye=foot+Vector3.up*1.64f;
             focus=goal=eye+rotation*Vector3.forward*distance;
+            CityGrade.Bind(foot);
+            if(RealRegion.Active)RealRegion.Current.ApproachRelief(foot,distance);
             cam.transform.SetPositionAndRotation(eye,rotation);
         }
         void EndWalk(){

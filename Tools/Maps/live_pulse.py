@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 from regions import regions
 import paris_events
+import paris_health
 
 UTC=dt.timezone.utc
 ZONES=['Europe/Paris','America/Los_Angeles','America/New_York','Europe/London','Asia/Tokyo','Europe/Madrid','Asia/Dubai']
@@ -74,8 +75,18 @@ def refresh(i,folder,name,func,seconds):
     path=folder/(name+'.json')
     try:
         if path.exists() and 0<=time.time()-path.stat().st_mtime<seconds:return
+        if name=='flu':
+            # Weekly source. Avoid hitting the API every 75 seconds on an
+            # outage, while retaining the last good file and its true age.
+            attempt=folder/'.flu-attempt'
+            if attempt.exists() and 0<=time.time()-attempt.stat().st_mtime<3600:return
+            attempt.touch()
         doc=func(i)
         if doc is None:return
+        if name=='flu' and path.is_file() and path.stat().st_size<=4096:
+            try:previous=json.loads(path.read_text()).get('observed',0)
+            except (ValueError,AttributeError):previous=0
+            if isinstance(previous,int) and doc['observed']<previous<=now()-6*86400:return
         if not doc.get('rows') and name not in ('service','civic','stadiums','idfm'):raise ValueError('empty')
         doc['received']=now()
         raw=json.dumps(doc,ensure_ascii=False,allow_nan=False,separators=(',',':'))
@@ -83,6 +94,9 @@ def refresh(i,folder,name,func,seconds):
         os.replace(f.name,path)
         print(i,name,len(doc.get('rows',[])),flush=True)
     except Exception as exc:print(i,name,type(exc).__name__,str(exc)[:85] if not isinstance(exc,requests.RequestException) else '',flush=True)
+def paris_flu(i):
+    return paris_health.weekly(i,get,now())
+
 def paris_river_bulletin(i):
     # Only publish the dated, named reach. This is separate from the station
     # measurements and from any simulated flooding or evacuation.
@@ -127,7 +141,7 @@ def run(i,folder):
     if i==5:
         jobs.extend([('stadiums',paris_events.stadiums,21600),('civic',paris_events.civic,900),
                      ('idfm',paris_events.idfm,300),('vigilance',paris_river_bulletin,900),
-                     ('localweather',paris_quarter_hour,900)])
+                     ('localweather',paris_quarter_hour,900),('flu',paris_flu,paris_health.POLL)])
     if i in (6,7,9,10,11):jobs.append(('swell',swell,3600))
     if i==10:jobs.extend([('roadstate',barcelona,260),('beaches',strand,1800)])
     with ThreadPoolExecutor(4) as pool:

@@ -307,7 +307,7 @@ namespace Haven
                     Row(3,"Supply today",report.Delivered+" / "+report.Requested+" items",report.Shortfall>0);
                 }else if(home){
                     Row(2,"Services today",StreetGaps(t)+" gaps",StreetGaps(t)>0);
-                    Row(3,"Land value",t.value+" / 100");
+                    Row(3,"Land value",t.value+" / 100"+(t.blockWeeks!=0?"   ("+Signed(t.BlockValue)+" local)":""),t.blockWeeks<0);
                 }else{
                     Row(2,"Services today",StreetGaps(t)+" gaps",StreetGaps(t)>0);
                     Row(3,"Available capacity",Catalog.ReadyCapacity(t)+" today");
@@ -347,6 +347,9 @@ namespace Haven
                 }
             }
             var reason=CardReason(lot,t,report);
+            if(home&&addressTab==0&&t.blockCause!=0&&t.level>0&&t.build==0&&t.connected&&t.water&&t.power&&t.condition.damage==0){
+                reason=($"Block · {t.BlockStage}   {Signed(t.BlockMood)} mood",t.BlockAdvice,Layer.Value);
+            }
             var note=R(x-3,y+196,308,58);
             Fill(note,note.Contains(mouseUI)?HoverHarbor:Recess,7);
             Txt(R(x+7,y+199,269,26),reason.title,14,ink,true);

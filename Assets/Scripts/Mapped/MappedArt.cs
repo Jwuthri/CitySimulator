@@ -86,10 +86,14 @@ namespace Haven
             switch(f.type)
             {
                 case 1:
-                    int start=g.IndexStart;
+                    int start=g.IndexStart,first=g.Count;
                     Building(g,f,world,lod,seed);
-                    if(GeometryRegion?.openings.TryGetValue(f,out var arches)==true)
+                    bool passage=false;
+                    if(GeometryRegion?.openings.TryGetValue(f,out var arches)==true){
+                        passage=true;
                         foreach(var arch in arches)g.ClearPassage(start,arch);
+                    }
+                    g.LevelShell(first,f,GeometryRegion?.grade,passage);
                     break;
                 case 3: Garden(g,f,lod,seed); break;
                 case 6: TunnelMouth(g,f,world,lod);break;

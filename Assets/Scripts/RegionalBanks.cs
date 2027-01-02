@@ -90,12 +90,41 @@ namespace Haven
                 }
             }
 
-            // Broad areas of level terrain need only two triangles per 32 m
-            // square. Subdivide the blocks that actually contain a shoreline.
+            // Inland ponds have their own water elevation. Use the same
+            // signed shoreline as the quay, with a little overlap under land.
+            internal void Inland(Geo sea){
+                if(region.grade==null)return;
+                Vector3 At(int x,int z){
+                    var p=Point(x,z);
+                    p.y=SeaLevel+CityGrade.Sample(region.grade,p);
+                    return p;
+                }
+                sea.origin=default;
+                for(int z=0;z<Width-1;z+=2)for(int x=0;x<Width-1;x+=2){
+                    int u=Min(x+2,Width-1),v=Min(z+2,Width-1);
+                    if(field[x+z*Width]>0&&field[u+z*Width]>0&&field[x+v*Width]>0&&field[u+v*Width]>0&&field[x+1+(z+1)*Width]>0)continue;
+                    var a=At(x,z);var b=At(x,v);var c=At(u,v);var d=At(u,z);
+                    if(Max(Max(a.y,b.y),Max(c.y,d.y))<=SeaLevel+.015f)continue;
+                    sea.Quad(a,b,c,d,C(0xffffff));
+                }
+            }
+
             internal EarthField earth;
+            // Share vertices across the 32 m batching cells. A single broad
+            // pavement quad can otherwise bridge over an entire valley street.
+            readonly int[] grid=new int[129*129];
+            int startX,startZ;
+            int Corner(int x,int z){
+                int slot=(z-startZ)*129+x-startX;
+                if(grid[slot]==0){
+                    var p=Point(x,z);
+                    grid[slot]=1+g.PavingPoint(p,Tint(p));
+                }
+                return grid[slot]-1;
+            }
             public Mesh Patch(int x0,int z0,int size,Mesh previous=null)
             {
-                g.Clear();
+                g.Clear();startX=x0;startZ=z0;System.Array.Clear(grid,0,grid.Length);
                 int endX=Min(Width-1,x0+size),endZ=Min(Width-1,z0+size);
                 for(int z=z0;z<endZ;z+=BlockSize)
                 for(int x=x0;x<endX;x+=BlockSize)
@@ -128,8 +157,12 @@ namespace Haven
                     }
                 }
                 if(g.Count==0)return null;
-                if(previous){g.Write(previous);return previous;}
-                var mesh=g.Bake();
+                var mesh=previous?previous:g.Bake();
+                if(previous)g.Write(mesh);
+                if(region.grade!=null){
+                    var b=mesh.bounds;b.Expand(new Vector3(0,1050,0));mesh.bounds=b;
+                }
+                if(previous)return mesh;
                 mesh.name="Mapped banks";
                 mesh.UploadMeshData(false);
                 return mesh;
@@ -167,6 +200,13 @@ namespace Haven
                         }
                         return;
                     }
+                }
+                if(region.grade!=null){
+                    for(int j=z;j<top;j+=2)for(int i=x;i<right;i+=2){
+                        int u=Min(i+2,right),v=Min(j+2,top);
+                        g.PavingFace(Corner(i,j),Corner(i,v),Corner(u,v),Corner(u,j));
+                    }
+                    return;
                 }
                 Color32 ca=Tint(a),cb=Tint(b),cc=Tint(c),cd=Tint(d);
                 g.Tri(a,b,c,ca,cb,cc);

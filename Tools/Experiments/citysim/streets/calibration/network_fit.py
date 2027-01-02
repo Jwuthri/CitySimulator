@@ -92,13 +92,13 @@ PRIOR = (
 LATER = ("2026-12-08", "2026-12-15")
 
 
-def readings(items, dates):
+def readings(items, dates, folder=WORK):
     from .observations import hour
 
     sites = {x["site"]: x for x in items if x["department"] == "75"}
     for day in dates:
         seen = set()
-        with gzip.open(WORK / (day + ".json.gz")) as f:
+        with gzip.open(folder / (day + ".json.gz")) as f:
             for rec in json.load(f):
                 site = "P" + rec["iu_ac"]
                 if site not in sites:

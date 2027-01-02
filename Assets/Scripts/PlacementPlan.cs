@@ -98,7 +98,7 @@ namespace Haven
                 planRenderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
             }
         }
-        internal void ShowPlan(Footprint box,Tile t,Material ink,bool editing=false,List<int> row=null,List<Curves.Front> front=null,int through=-1,FrontageStudy study=null,IList<CurveParcel> parcels=null,bool clearing=false,List<Footprint> plots=null,IList<Tile> models=null,bool buildings=false,HashSet<int> outlines=null,HashSet<int> pending=null){
+        internal void ShowPlan(Footprint box,Tile t,Material ink,bool editing=false,List<int> row=null,List<Curves.Front> front=null,int through=-1,FrontageStudy study=null,IList<CurveParcel> parcels=null,bool clearing=false,List<Footprint> plots=null,IList<Tile> models=null,bool buildings=false,HashSet<int> outlines=null,HashSet<int> pending=null,bool fine=false,bool editFootprint=false){
             EnsurePlan();
             ClearSurveyPlants();
             if(botanicalPreview)botanicalPreview.enabled=false;
@@ -130,8 +130,8 @@ namespace Haven
                     lot.ParcelGround(p,plan);lot.ParcelBuilding(plan,p.fit.Width,p.fit.Depth,p);continue;
                 }
                 lot.ParcelGround(p,plan,true,clearing);
-                if(!clearing&&p.Envelope(plan) is BlockEnvelope form)lot.BlockBuilding(form,plan,true);
-                else if(!clearing)lot.Plan(plan.wings,p.fit.Width,p.fit.Depth,editing,true,p,plan.kind);
+                if(!clearing&&!editFootprint&&p.Envelope(plan) is BlockEnvelope form)lot.BlockBuilding(form,plan,true);
+                else if(!clearing)lot.Plan(plan.wings,p.fit.Width,p.fit.Depth,editing,true,p,plan.kind,fine);
             }
             if(study!=null){
                 g.origin=Vector3.zero;g.yaw=0;
@@ -171,9 +171,9 @@ namespace Haven
                     Architecture.Draw(g,opening,seed,map);
                 }
                 else if(!t.wings.Custom&&!paper)Architecture.Draw(g,t,seed,map);
-                else if(t.parcel.Active)new Lot(g,seed,1).Plan(t.wings,t.parcel.Width,t.parcel.Depth,editing);
+                else if(t.parcel.Active)new Lot(g,seed,1).Plan(t.wings,t.parcel.Width,t.parcel.Depth,editing,fine:fine);
                 else new Lot(g,seed,1).Plan(WingPlan.From(t),yaw%180==0?box.Width*16:box.Depth*16,
-                    yaw%180==0?box.Depth*16:box.Width*16,editing,kind:t.kind);
+                    yaw%180==0?box.Depth*16:box.Width*16,editing,kind:t.kind,fine:fine);
             }
             if(!buildings&&!paper&&(front!=null||plots!=null)){
                 g.origin=Vector3.zero;g.yaw=0;
@@ -250,7 +250,7 @@ namespace Haven
                 Edge(r.min,a);Edge(a,r.max);Edge(r.max,b);Edge(b,r.min);
             }
         }
-        internal void Plan(WingPlan plan,float width,float depth,bool editing,bool irregular=false,CurveParcel parcel=null,Kind kind=Kind.Empty){
+        internal void Plan(WingPlan plan,float width,float depth,bool editing,bool irregular=false,CurveParcel parcel=null,Kind kind=Kind.Empty,bool fine=false){
             bool survey=!editing&&Grid.Zoned(kind);
             var grid=SiteGrid.Start(plan,width,depth);
             if(!irregular){
@@ -275,7 +275,7 @@ namespace Haven
                     Top(r.center.x,.11f+pass*.03f,r.center.y,r.width+border,r.height+border,pass==0?(survey?SurveyOutline:C(0x243844)):survey?PlanRoof(kind):C(0xfffcf1));
             }
             var door=plan.Entrance(width,depth);
-            Top(door.center.x,.17f,door.yMin,Mathf.Min(4,door.width*.7f),survey?1.25f:.68f,survey?PlanEntry(kind):C(0x13756a));
+            if(door.width>0)Top(door.center.x,.17f,door.yMin,Mathf.Min(4,door.width*.7f),survey?1.25f:.68f,survey?PlanEntry(kind):C(0x13756a));
             float dx=(width-2)/16,dz=(depth-2)/16;
             for(int z=0;z<16;z++)for(int x=0;x<16;x++){
                 if(parcel?.painted==true){
@@ -292,6 +292,11 @@ namespace Haven
                 g.Cylinder(point+V(-.09f,.02f,.09f),radius*.72f,.01f,C(0x6da358));
             }
             if(!editing)return;
+            if(fine)for(int k=1;k<32;k+=2){
+                float halfLine=Mathf.Min(dx,dz)*.029f;
+                Top(dx*(k-16)*.5f,.19f,0,halfLine,depth-2,C(0x183e35,48));
+                Top(0,.19f,dz*(k-16)*.5f,width-2,halfLine,C(0x183e35,48));
+            }
             for(int k=1;k<16;k++){
                 float line=Mathf.Max(dx,dz)*.038f;
                 var color=C(0x183e35,k%4==0?(byte)82:(byte)46);

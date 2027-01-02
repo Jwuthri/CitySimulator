@@ -54,6 +54,30 @@ namespace Haven
                 if((mask&(1<<q))!=0&&!Catalog.DirectionAllows(map[Neighbour(id,q)],map[id],q^2))mask&=~(1<<q);
             return mask;
         }
+        // Called once when a new street creates a junction. Record ordinary
+        // sign codes so routing, rendering, the inspector and saves agree.
+        internal static int LocalSigns(Tile[] map,int id){
+            if(!Node(map,id)||Curves.Curved(map[id])||map[id].RoadWidth>16||
+               map[id].lanes!=0||Catalog.RoadFlow(map[id])>100)return 0;
+            int links=Streets.Links(map,id%Grid.N,id/Grid.N);
+            if(Approaches(map,id)!=links||Interior(map,id,links)!=0)return 0;
+            bool local=map[id].RoadWidth==12;
+            for(int q=0;q<4;q++){
+                if((links&(1<<q))==0)continue;
+                int next=Neighbour(id,q);
+                ref var arm=ref map[next];
+                if(arm.mapped||arm.lanes!=0||arm.RoadWidth>16||arm.design==Catalog.Pedestrian||
+                   Catalog.RoadFlow(arm)>100||Streets.Intersection(Streets.Links(map,next%Grid.N,next/Grid.N)))return 0;
+                local|=arm.RoadWidth==12;
+            }
+            if(links==15)return local?Suggested(map,id,links):0;
+            // At a T, stop the side street and leave the through street clear.
+            int stem=(links&5)==5?1:0;
+            int code=0;
+            for(int q=0;q<4;q++)code=Set(code,q,(q&1)==stem?RoadSign.Stop:RoadSign.Priority);
+            return code;
+        }
+
         internal static int Suggested(Tile[] map,int id,int mask){
             int ns=0,ew=0;
             for(int q=0;q<4;q++){

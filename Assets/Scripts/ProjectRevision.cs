@@ -80,7 +80,7 @@ namespace Haven
             if(conversion){
                 t.design=t.kind==Kind.Homes&&t.district.shops>0?4:0;
                 t.level=t.age=t.distress=t.people=t.jobs=t.quality=t.layout=0;
-                t.siteScore=default;t.blockForm=0;t.shellPlate=t.garageArea=0;t.retainShell=false;t.style=default;t.income=0;t.declineSince=0;t.declineCause=0;t.condition=default;
+                t.blockWeeks=t.blockCause=0;t.siteScore=default;t.blockForm=0;t.shellPlate=t.garageArea=0;t.retainShell=false;t.style=default;t.income=0;t.declineSince=0;t.declineCause=0;t.condition=default;
             }
             if(t.level==0){
                 if(conversion||t.rules.bands!=ZoneDemand.Bands(old))t.income=0;

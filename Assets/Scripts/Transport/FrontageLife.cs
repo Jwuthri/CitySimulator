@@ -477,7 +477,18 @@ namespace Haven
                         Tile=lot,VisitLot=lot,Style=StreetActor.Look(c),Network=-1,Line=-1,GardenStop=true};
                     float gait=0;
                     a.Activity=StreetActivity.Garden;
-                    if(Rain<.35f&&shape.gardenRadius>2.7f&&(shift>=23||!shape.hasBalcony)){
+                    // Only people currently at home can appear here. Reuse the
+                    // rendered stepping stones, clear of furniture and the drive.
+                    var parcel=plots.sites[lot];
+                    if(Rain<.18f&&Snow<.1f&&seat==0&&shift>=18&&shift<35&&hour>=8&&hour<20&&
+                       Lot.TerraceSpace(shape,t,parcel,out float rearStart)){
+                        int hand=Lot.Hash(StyleSeed(x,z),38549)%2==0?-1:1;
+                        float phase=Clamp01((shift-18)/17);
+                        float step=1+seat+((c.Id&1)==0?1:0);
+                        float u=Lot.GardenWalk(hand,parcel.FrontMetres*.5f-.25f,step);
+                        a.Position=World(new Vector2(u,rearStart+.36f+step*.68f),.09f);
+                        a.Forward=q*new Vector3(hand,0,Cos(phase*PI)*.38f).normalized;
+                    }else if(Rain<.35f&&shape.gardenRadius>2.7f&&(shift>=23||!shape.hasBalcony)){
                         float turn=minute*4+lot+seat*.49f;
                         float radius=shape.court&&shape.gardenRadius>4.4f&&t.kind==Kind.Homes?1.42f:Min(shape.gardenRadius*.77f,4.9f);
                         if(shape.beds!=0)radius=Min(radius,Min(shape.gardenRadius,6)*.54f-.83f);
@@ -492,7 +503,7 @@ namespace Haven
                     if(!PlacePerson(a,gait))continue;
                     if(companion>0)Street.Items[Street.Count-2].Partner=c.Id;
                     added++;
-                    if(seat==0&&a.Activity==StreetActivity.Garden){
+                    if(seat==0&&a.Activity==StreetActivity.Garden&&!a.GardenStop){
                         var family=sim.Family(c.Id);
                         companion=c.Age<18?family.Parent:family.FirstChild!=0?family.FirstChild:family.Spouse;
                     }

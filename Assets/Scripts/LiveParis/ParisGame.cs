@@ -9,7 +9,7 @@ namespace Haven
         // The feeds browser borrows the camera and lighting. The city clock,
         // simulation, save branch and undo stack stay with the playable city.
         void BrowseParis(LiveParisSession s){
-            FinishMidnight();FinishSave();
+            FinishMidnight();FinishSave();CloseEmergency();
             s.gameHours=cityHours;s.gameLight=clock;
             s.browse=s.playing=false;s.layers?.Clear();
             PickTool(0);layer=Layer.Natural;RefreshMap();
@@ -97,7 +97,7 @@ namespace Haven
             }else if(layer==Layer.Power){
                 title="Île-de-France   /   RTE éCO2mix";
                 value=s.power.Reading(s.data.now);
-                note=ParisNetworkLayer?"Regional demand only. Cable flows are estimates.":"Game coverage and loads are simulated.";
+                note=ParisNetworkLayer?$"Cable estimate includes {sim.localParis?.Charging?.PowerKW??0:N0} kW of modeled EV load.":"Game coverage and loads are simulated.";
             }else{
                 title="Paris   /   Road counters";
                 value=s.data.CounterLabel;

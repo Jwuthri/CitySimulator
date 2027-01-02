@@ -1,0 +1,266 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rue des Beaux-Arts · Tidehaven</title>
+<style>
+:root{color-scheme:light;--ink:#142e2e;--teal:#006654;--faint:#516761;--rule:#cdd6ce}
+*{box-sizing:border-box}
+body{margin:0 auto;background:#f5f3eb;color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,Arial,sans-serif;padding:26px 2.3vw;max-width:2400px}
+header,nav,.group,figcaption,.sub,.top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--rule);padding-bottom:18px}
+.top{font-size:12px;color:var(--teal);letter-spacing:.145em;font-weight:700;justify-content:flex-start}
+h1,h2,p,figure{margin:0}
+h1{font:normal clamp(31px,3vw,50px)/1.25 Georgia,serif;letter-spacing:-.035em}
+h2{font:normal 25px Georgia,serif}
+button,select{background:#fffdf9;color:var(--ink);font:inherit;border:1px solid var(--rule);border-radius:7px;padding:8px 13px;cursor:pointer}
+button:hover,select:hover{border-color:var(--teal)}
+button.on{background:var(--teal);color:white;border-color:var(--teal)}
+nav{margin:17px auto}
+.sub{margin:13px 0;color:var(--faint);font-size:14px}
+main{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+figure{background:#fffef9;overflow:hidden;border-radius:10px;border:1px solid var(--rule)}
+figcaption{background:#2c4141;color:white;padding:11px 14px;font-weight:600}
+figure:nth-child(2) figcaption{background:#566360}
+figure:nth-child(3) figcaption{background:#77573e}
+figure:last-child figcaption{background:var(--teal)}
+a{color:var(--teal);text-underline-offset:3px}
+figcaption a{color:white;font-size:12px;font-weight:400}
+.viewport{aspect-ratio:3/2;overflow:hidden;cursor:grab;touch-action:none}
+.viewport{position:relative}
+.viewport svg{display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:#00eabc16;stroke:#06ffcb;stroke-width:3.5;filter:drop-shadow(0 0 2px #112b32)}
+.guides .viewport svg:not(.changed),.marked .viewport svg.changed{display:block}
+.viewport svg.changed{fill:#fbbf2417;stroke:#ffcd62;stroke-width:4}
+.marked .viewport svg.changed[hidden]{display:none}
+.viewport:active{cursor:grabbing}
+img{width:100%;display:block;pointer-events:none;user-select:none}
+.foot{font-size:13px;padding:10px 14px;color:var(--faint)}
+.note{padding:12px 0 19px;color:var(--faint);font-size:14px}
+section{margin-top:12px;border-top:1px solid var(--rule);padding-top:21px}
+table{width:100%;font-variant-numeric:tabular-nums;border-collapse:collapse;text-align:right;margin:14px 0}
+td,th{padding:9px;border-bottom:1px solid var(--rule)}
+tr:last-child td{background:#e1ede5;color:#005446}
+td:first-child,th:first-child{text-align:left;font-weight:600}
+th{font-size:13px;color:var(--faint)}
+p,details{max-width:1100px;color:var(--faint);font-size:14px;margin:10px 0}
+summary{cursor:pointer;font-weight:600}
+#paperTitle{display:none}
+.paper{padding:12px 15px}
+.paper header,.paper nav,.paper .sub,.paper .note,.paper section,.paper figcaption a,.paper .foot{display:none}
+.paper #paperTitle{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 9px;font:24px Georgia,serif}
+.paper small{font:15px -apple-system,Arial,sans-serif;color:var(--faint)}
+.paper figcaption{font-size:18px;padding:8px 13px}
+@media(max-width:980px){main{grid-template-columns:repeat(2,minmax(0,1fr))}section{overflow-x:auto}table{min-width:780px}}
+.refined main{grid-template-columns:repeat(3,minmax(0,1fr))}
+.refined figure:last-child figcaption{background:var(--teal)}
+.refined .note{line-height:1.65}
+.refined #shopView,.refined #blink{display:inline-block}
+#shopView,#blink{display:none}
+#blink{touch-action:none;user-select:none}
+@media(max-width:860px){.refined main{grid-template-columns:1fr}}
+</style>
+<header><div><div class="top">TIDEHAVEN &nbsp; / &nbsp; PARIS 06 &nbsp; / &nbsp; FAÇADE STUDY</div><h1>Rue des Beaux-Arts</h1></div>
+<div class="group"><button id="prev" aria-label="Previous building">←</button><select id="building" aria-label="Building"></select><button id="next" aria-label="Next building">→</button></div></header>
+<nav><div class="group" id="views"></div><div class="group"><button id="blink">Hold for previous</button><button id="shopView">Shopfronts</button><button id="minus">−</button><button id="reset">100%</button><button id="plus">+</button></div></nav>
+<div class="sub"><strong id="locationText"></strong><span id="meta"></span></div>
+<div id="paperTitle"></div><main></main>
+<div class="note">Scroll to zoom and drag any view to pan all four. Use ← and → to switch buildings. <span id="caveat"></span></div>
+<section><h2>Street performance</h2>
+<p id="device"></p>
+<table><thead><tr><th>Rendering</th><th>Mean FPS</th><th>Mean frame</th><th>95th percentile</th><th>Façade array</th><th>Unity allocated</th><th>Process RSS</th></tr></thead><tbody></tbody></table>
+<p id="conditions"></p>
+<p id="runs"></p>
+<details><summary>How the comparison works</summary>
+<p>The same Mac player loaded the installed Paris package for all three renders. Only these 16 wall faces change. The projection replaces the wall relief with a photo plane. The hybrid applies separate photo-derived stone and glass maps while retaining modeled bays, railings, shutters, entries and shop signs. The roof, street and neighboring buildings outside the test stay in the game.</p>
+<p>Calibrated panoramas are rectified onto wall planes. Matching features and a robust similarity fit align secondary views. Inconsistent pixels get less weight. The hybrid suppresses dark openings and high-contrast edges on the stone, compresses shadows and mixes opposite-side reflections into shop glass. Masks are approximate. Obstructions, map offsets, wrong window counts and mismatched business names can remain.</p>
+<p id="quality"></p><p><a href="registration.json">Registration results</a> · <a href="references.json">Cameras and sources</a> · <a href="results.json">Performance data</a></p></details>
+<p id="credits"></p><p>Mapped geometry © OpenStreetMap contributors via OpenFreeMap. Camera agreement checks player replay against the saved pose. Survey positions and lens calibration still have uncertainty.</p></section>
+<script>
+const data=__DATA__, $=s=>document.querySelector(s), params=new URLSearchParams(location.search)
+let guides=false
+const refined=!!data.refined
+if(refined){
+ document.body.classList.add('refined')
+ $('.note').firstChild.textContent='Scroll to zoom and drag any image to pan all three. Select Shopfronts to cycle through close-ups. '
+ const methods=document.querySelectorAll('details p')
+ methods[0].textContent='The current hybrid is a fresh replay using the original 512² textures. The improved version uses 1024² BC1 stone and glass tiles for the nearest four façades within 28 m, a packed atlas for distant walls and two sheets of cropped signs. Both use the same installed survey and game geometry.'
+ methods[1].textContent='The camera shown stays fixed. We refine secondary camera translations and orientations, check alignment against dense image detail, reject foreground and fill unresolved areas with material estimates. The other camera was excluded per target wall. Photographic shop signs preserve the original letterforms, but a crop may be incomplete or match the wrong shop. The remaining signs keep the original game treatment.'
+ document.querySelector('a[href="registration.json"]').href='alignment.json'
+ document.querySelector('a[href="references.json"]').href='../references.json'
+}
+if(data.geometry){
+ const methods=document.querySelectorAll('details p')
+ methods[0].textContent='Both versions use the identical streamed materials, 3D building envelope, street, lighting and camera route. The new mesh fits floor divisions, window and storefront edges, shutter positions, rails, ledges and visible roof-edge features to rectified images. The existing survey supplies priors and opening identities.'
+ methods[1].textContent='A photograph gives stronger evidence for frontage position and proportions than for depth. Recesses, guard depths, unseen surfaces and roof slopes are inferred. The mesh can miss bays, duplicate a window line or mistake a shadow for a molding. The saved other camera is excluded for the target wall. The night reference is the corresponding daytime photograph.'
+ const report=document.querySelector('a[href="alignment.json"]')
+ report.href='fits.json';report.textContent='Fitted geometry'
+ document.querySelector('.top').textContent='TIDEHAVEN   /   PARIS 06   /   GEOMETRY STUDY'
+ if(data.stats.stereo){
+  methods[0].textContent='Both versions use the same materials, building envelopes, storefronts and cameras. Window outlines, arches, French windows, projecting balconies, ledges and shutters are checked in other registered panoramas. Stereo tracks and a plane sweep estimate local relief. Depth changes need corroboration from a different camera pair.'
+  methods[1].textContent='The game keeps existing geometry where the evidence is weak. Reflections, shadows and repeated windows can fool these tests. The other camera is reserved for evaluation on the target façade. Night uses a daytime photograph for reference.'
+  for(const [name,text] of [['selection.json','Feature decisions'],['pairs.json','Camera pairs']]){
+   const a=document.createElement('a');a.href=name;a.textContent=text
+   report.parentNode.append('  ·  ',a)
+  }
+ }
+ const upper=document.createElement('button')
+ upper.textContent='Upper floors';upper.id='upper'
+ $('#shopView').before(upper)
+ upper.onclick=()=>{view='front';show();upperZoom()}
+ const trace=document.createElement('button')
+ trace.textContent='Trace windows'
+ trace.title='Project the new window outlines onto the photograph'
+ trace.onclick=()=>{
+  guides=!guides
+  trace.classList.toggle('on',guides)
+  document.body.classList.toggle('guides',guides)
+ }
+ $('#blink').before(trace)
+ if(data.stats.stereo){
+  const all=document.createElement('a');all.href='all.html';all.textContent='All 16 façades ↗'
+  $('#prev').before(all)
+  const mark=document.createElement('button')
+  mark.id='mark';mark.textContent='Show changes'
+  mark.title='Outline changed openings in gold on the new mesh'
+  mark.onclick=()=>mark.classList.toggle('on',document.body.classList.toggle('marked'))
+  $('#blink').before(mark)
+ }
+ $('.note').firstChild.textContent='Trace windows overlays the fitted openings on the photo. Hold for previous swaps the right panel. Scroll to zoom and drag any view to pan all three. '
+}
+const labels=data.geometry?['Real photograph','Improved hybrid',data.stats.stereo?'New geometry':'Photo-fitted geometry']:refined?['Real photograph','Current hybrid','Improved hybrid']:['Real photograph','Current game','Photo projection','Hybrid 3D'], modes=data.geometry?['refined','fitted']:refined?['original','refined']:['current','projection','hybrid']
+const views={front:'Façade',street:'Street',held:'Other camera',night:'Night'}
+const [key,v]=(params.get('view')||(data.stats.stereo?'v09-front':data.geometry?'v13-front':refined?'v02-front':'v06-street')).split('-')
+let shopIndex=0,index=Math.max(0,data.walls.findIndex(w=>w.key===key)),view=views[v]?v:'street',zoom=1,x=0,y=0,drag=null
+if(params.has('paper'))document.body.classList.add('paper')
+const address=w=>w.wall.address.replace(' 75006 Paris','')
+data.walls.forEach((w,i)=>$('#building').add(new Option(String(i+1).padStart(2,'0')+' / 16   ·   '+address(w),i)))
+Object.entries(views).forEach(([k,label])=>{let b=document.createElement('button');b.textContent=label;b.id=k;b.onclick=()=>{view=k;show()};$('#views').append(b)})
+function move(step){index=(index+step+16)%16;show()}
+$('#prev').onclick=()=>move(-1);$('#next').onclick=()=>move(1)
+$('#building').onchange=e=>{index=Number(e.target.value);show()}
+document.onkeydown=e=>{if(e.target.tagName!='SELECT'&&['ArrowLeft','ArrowRight'].includes(e.key))move(e.key=='ArrowLeft'?-1:1)}
+function pan(){
+ const bound=(zoom-1)/2,clamp=t=>Math.min(bound,Math.max(-bound,t))
+ x=clamp(x);y=clamp(y)
+ document.querySelectorAll('img,.viewport svg').forEach(im=>im.style.transform='translate('+100*x+'%,'+100*y+'%) scale('+zoom+')')
+ $('#reset').textContent=Math.round(zoom*100)+'%'
+}
+function resize(f,a=0,b=0){
+ const before=zoom;zoom=Math.max(1,Math.min(6,zoom*f))
+ x=a+(x-a)*zoom/before;y=b+(y-b)*zoom/before;pan()
+}
+$('#plus').onclick=()=>resize(1.3);$('#minus').onclick=()=>resize(1/1.3);$('#reset').onclick=()=>resize(0)
+function show(){
+ const w=data.walls[index],name=w.key+'-'+view,p=data.poses.find(p=>p.key===name),src=p.source
+ $('#building').value=index;Object.keys(views).forEach(k=>$('#'+k).classList.toggle('on',view===k))
+ const count=w.views||w.registration.trials.filter(t=>t.accepted).length+1
+ $('#locationText').textContent=address(w)+'  ·  '+w.width.toFixed(1)+' m frontage'
+ $('#meta').textContent='1440 × 960  ·  '+p.fov.toFixed(1)+'° vertical  ·  '+count+' source view'+(count==1?'':'s')+' on this wall'
+ if(data.geometry)$('#meta').textContent+='  ·  '+w.oldWindows+' → '+w.newWindows+' upper openings'
+ else if(refined)$('#meta').textContent+='  ·  '+w.boards+' photo sign'+(w.boards===1?'':'s')
+ if(data.stats.stereo){
+  const n=Object.values(w.changes).reduce((a,b)=>a+b,0)
+  $('#meta').textContent+='  ·  '+(n?n+' accepted changes':'Existing façade retained')
+ }
+ const title=address(w)+'   /   '+views[view]+(params.has('upper')?' · Upper floors':'')+(params.has('shop')?' · Shopfront detail':'')
+ $('#paperTitle').textContent=title
+ const small=document.createElement('small');small.textContent='Tidehaven   ·   Paris 06     /     Panoramax · immergis · 05 May 2025 · Etalab 2.0';$('#paperTitle').append(small)
+ $('#caveat').textContent=view==='held'?'This camera was held out for the target wall only. Other façades may use it.':view==='night'?'The reference was taken in daylight. Only the game changes to 22:30.':'All three game views use the same saved camera as the photograph.'
+ if(refined)$('#caveat').textContent=$('#caveat').textContent.replace('All three game views','Both game views')
+ if(data.geometry&&view==='held'){
+  const e=data.stats.edges['2'].views.find(r=>r.key===name)
+  $('#caveat').textContent+=' Upper-wall edge F1  '+e.refined.toFixed(3)+' → '+e.fitted.toFixed(3)+'.'
+ }
+ if(data.stats.stereo){
+  const kinds={jambs:'window widths or positions',head:'window tops',sill:'sills',french_window:'French windows',arch:'arches',balcony:'balconies',ledge:'mouldings',shutters:'shutters',extra_bay:'added windows',stereo_jambs:'stereo jambs',recess:'recesses',pane_recess:'pane depths',course_recess:'course depths',rail_projection:'rail depths'}
+  const detail=Object.entries(w.changes).map(([k,v])=>v+' '+(kinds[k]||k)).join('  ·  ')
+  $('#caveat').textContent+='  '+(detail||'No feature passed validation on this wall. Neighbouring buildings may change.')
+ }
+ const images=[p.photo,...modes.map(m=>m+'/game-'+name+'.png')]
+ const notes=['Panoramax · '+src.author+' · '+src.date.slice(0,10),'Installed Paris survey','Flat wall · photographic texture','Photo materials · modeled relief']
+ if(data.geometry)notes.splice(1,3,'Improved hybrid · '+w.oldWindows+' upper openings','Photo fit · '+w.newWindows+' upper openings')
+ else if(refined)notes.splice(1,3,'Original materials · 512²','Streamed materials · 1024² near camera')
+ $('main').replaceChildren()
+ images.forEach((url,i)=>{
+  const fig=document.createElement('figure'),label=(view==='night'&&i===0?'Daylight reference':labels[i])
+  fig.innerHTML='<figcaption>'+label+'<a target="_blank" rel="noopener">Full size ↗</a></figcaption><div class="viewport"><img></div><div class="foot"></div>'
+  fig.querySelector('a').href=url;let im=fig.querySelector('img');im.alt=title+' · '+label;im.src=url
+  fig.dataset.original=url;fig.dataset.foot=notes[i];fig.querySelector('.foot').textContent=notes[i];$('main').append(fig)
+  const box=fig.querySelector('.viewport')
+  if((i===0&&data.geometry)||(i===2&&data.stats.stereo)){
+   const guide=document.createElementNS('http://www.w3.org/2000/svg','svg')
+   guide.setAttribute('viewBox','0 0 1440 960')
+   const path=document.createElementNS(guide.namespaceURI,'path')
+   if(i===2)guide.classList.add('changed')
+   path.setAttribute('d',i===2?p.changed:p.guide)
+   guide.append(path)
+   box.append(guide)
+  }
+  box.onwheel=e=>{e.preventDefault();let r=box.getBoundingClientRect();resize(Math.exp(-e.deltaY*.002),(e.clientX-r.left)/r.width-.5,(e.clientY-r.top)/r.height-.5)}
+  box.onpointerdown=e=>{box.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,x,y]}
+  box.onpointermove=e=>{if(drag){x=drag[2]+(e.clientX-drag[0])/box.clientWidth;y=drag[3]+(e.clientY-drag[1])/box.clientHeight;pan()}}
+  box.onlostpointercapture=()=>drag=null
+ })
+ $('#credits').textContent='Photography · '+src.author+' via Panoramax · '+src.date.slice(0,10)+' · '+src.licence+' · '+src.id
+ shopIndex=0;zoom=1;x=y=0;pan()
+ if(params.has('shop'))shopZoom()
+ if(params.has('upper'))upperZoom()
+
+}
+function blink(previous){
+ const card=$('main figure:last-child'),link=card.querySelector('a')
+ const src=previous?$('main figure:nth-child(2) a').getAttribute('href'):card.dataset.original
+ if(!src)return
+ card.querySelector('svg')?.toggleAttribute('hidden',previous)
+ card.querySelector('img').src=src
+ link.href=src
+ card.querySelector('figcaption').firstChild.textContent=previous?labels[1]:labels[2]
+ card.querySelector('.foot').textContent=previous?'Matching middle view · release to compare':card.dataset.foot
+ $('#blink').classList.toggle('on',previous)
+}
+$('#blink').onpointerdown=e=>{e.target.setPointerCapture(e.pointerId);blink(true)}
+$('#blink').onlostpointercapture=()=>blink(false)
+$('#blink').onkeydown=e=>{if(e.key===' '){e.preventDefault();blink(true)}}
+$('#blink').onkeyup=$('#blink').onblur=()=>blink(false)
+function upperZoom(){zoom=1.86;x=0;y=.34;pan()}
+function shopZoom(){
+ const centers=data.walls[index].centers||[[.5,.6]]
+ const [fx,fy]=centers[shopIndex++%centers.length]
+ zoom=2.12;x=zoom*(.5-fx);y=zoom*(.46-fy);pan()
+}
+$('#shopView').onclick=()=>{if(view!=='front'){view='front';show()}shopZoom()}
+const s=data.stats,results=Object.values(s.results),fmt=n=>n.toFixed(1)
+$('#device').textContent=s.device.replace('GPU=',' · ').split(' sync=')[0]+' · uncapped · simulation paused · 16 street cameras'
+results.forEach((m,i)=>{
+ const tr=document.createElement('tr')
+ for(const value of [labels[i+1],fmt(m.fps),m.mean_ms.toFixed(2)+' ms',m.p95_ms.toFixed(2)+' ms',fmt(m.array_MiB)+' MiB',fmt(m.allocated_MiB)+' MiB',m.rss_MiB?fmt(m.rss_MiB)+' MiB':'—']){
+ const td=document.createElement('td');td.textContent=value;tr.append(td)}
+ $('tbody').append(tr)
+})
+$('#conditions').textContent=results[0].frames.toLocaleString('en-US')+' frames per mode. FPS uses total frames divided by elapsed frame time. Memory columns are separate measurements and must not be added. Unity allocation is the median at the end of each timed view. RSS is the median resident size during timing-only passes. The array includes all 16 façades with mipmaps, loaded before timing.'
+$('#runs').textContent='FPS by run  ·  '+results.map((m,i)=>labels[i+1]+'  '+m.passes.map(p=>fmt(p.fps)).join(' / ')).join('     ·     ')
+$('#quality').textContent=s.blended+' of 16 walls used a second camera. The others use a single panorama. All '+s.camera_checks+' replay checks passed. Maximum logged axis difference '+(100*s.max_axis_m).toFixed(2)+' cm. Maximum rotation difference '+s.max_deg.toFixed(3)+'°.'
+if(data.geometry){
+ $('#conditions').textContent=$('#conditions').textContent.split('The array includes')[0]+'Both versions use the same streamed texture pool. Each sample starts after settling. Loading and image capture are outside frame timing.'
+ const totals=results.map(m=>m.max_detail_triangles[0].toLocaleString('en-US'))
+ $('#runs').textContent+='   ·   Façade triangles in the capture pass, highest detail observed for each wall   '+totals.join(' → ')
+ $('#quality').textContent+=' The fit produced '+s.counts.newWindows+' upper openings across the 16 walls. These are estimates.'
+ if(s.stereo){
+  $('#conditions').textContent+=' Peak process RSS in the timing-only runs was '+results.map(m=>fmt(m.peak_rss_MiB)+' MiB').join(' and ')+'. Process residency varied substantially during playback. Use Unity allocation and the texture array to compare the rendering modes.'
+  $('#quality').textContent=s.stereo.pairs+' registered pairs yielded '+s.stereo.points.toLocaleString('en-US')+' sparse 3D points. Changes passed validation on '+s.stereo.walls+' of 16 façades. The rest retain their original geometry. Both versions use the same photographic materials. All '+s.camera_checks+' replay checks passed.'
+ }
+ const e=s.edges['2']
+ const edge=document.createElement('p')
+ edge.textContent='On the 16 withheld views, mean upper-wall edge F1 changed from '+e.mean.refined.toFixed(3)+' to '+e.mean.fitted.toFixed(3)+'. The fitted mesh scored higher on '+e.improved+' walls. This checks visible edges within two pixels at 720 × 480. Lighting, obstructions and camera error affect the score. It does not measure depth accuracy. '
+ if(s.stereo){
+  const wide=s.edges['4']
+  edge.textContent+='At four pixels, mean F1 was '+wide.mean.refined.toFixed(3)+' → '+wide.mean.fitted.toFixed(3)+'. '
+ }
+ const raw=document.createElement('a')
+ raw.href='edge-check.json';raw.textContent='View individual results'
+ edge.append(raw);$('#runs').after(edge)
+}else if(refined){
+ const m=results[1],r=m.passes[m.passes.length-1]
+ $('#conditions').textContent=$('#conditions').textContent.split('The array includes')[0]+'Camera changes and page uploads happen before the timed frames. The improved run loaded '+r.pairs_loaded+' texture pairs during the timing-only route. Median CPU time per change with loads was '+r.median_switch_ms.toFixed(2)+' ms.'
+ $('#quality').textContent+=' '+s.signs+' of '+s.shops+' display or shutter openings received photographic signs.'
+}
+show()
+</script></html>

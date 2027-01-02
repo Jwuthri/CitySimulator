@@ -129,7 +129,36 @@ namespace Haven
         }
 
         static void Strip(Geo g,Vector3 a,Vector3 b,Vector3 half,Color32 c)
-            =>g.Quad(a-half,b-half,b+half,a+half,c);
+        {
+            // Relief is sampled at vertices. A block-long triangle bridges
+            // changes of grade while feet and furniture follow the ground.
+            int count=GeometryRegion?.grade==null?1:Max(1,CeilToInt((b-a).magnitude/2));
+            var from=a;
+            for(int i=1;i<=count;i++){
+                var to=i==count?b:Vector3.Lerp(a,b,i/(float)count);
+                Pavement(g,from-half,to-half,to+half,from+half,c,GeometryRegion?.grade);
+                from=to;
+            }
+        }
+
+        // Only refine where linear interpolation bridges a change in slope.
+        // Keep the original winding and both mitered edges at junctions.
+        internal static void Pavement(Geo g,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color32 tint,byte[] dem,int depth=0){
+            if(dem!=null&&depth<4){
+                var start=(a+d)*.5f;
+                var end=(b+c)*.5f;
+                var mid=(start+end)*.5f;
+                float h=CityGrade.Sample(dem,mid);
+                if(Abs(CityGrade.Sample(dem,start)+CityGrade.Sample(dem,end)-2*h)>.03f){
+                    var left=(a+b)*.5f;
+                    var right=(c+d)*.5f;
+                    Pavement(g,a,left,right,d,tint,dem,depth+1);
+                    Pavement(g,left,b,c,right,tint,dem,depth+1);
+                    return;
+                }
+            }
+            g.Quad(a,b,c,d,tint);
+        }
 
         static void Crossing(Geo g,Vector3 p,Vector3 dir,float half,float width){
             var side=Right(dir);

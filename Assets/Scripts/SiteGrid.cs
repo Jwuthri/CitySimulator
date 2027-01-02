@@ -15,8 +15,26 @@ namespace Haven
         // Two bits per cell independent of ground use. Snapshots store only
         // edited grids. Drafts and undo keep their own value copies.
         [NonSerialized] internal uint4x4 planting,species;
-        internal int Variety(int x,int z)=>(int)((species[z>>2][z&3]>>(x*2))&3);
-        internal PlantChoice At(int x,int z)=>(PlantChoice)((planting[z>>2][z&3]>>(x*2))&3);
+        // A building cannot contain planting. Its four unused detail bits
+        // mark missing quarters, so legacy buildings (zero bits) remain full.
+        internal bool HasDetail=>!planting.Equals(default(uint4x4))||!species.Equals(default(uint4x4));
+        internal int FootprintMask(int x,int z)=>this[x,z]!=SiteUse.Building?0:
+            15^((int)(planting[z>>2][z&3]>>(x*2))&3)^(((int)(species[z>>2][z&3]>>(x*2))&3)<<2);
+        internal bool BuiltAt(int x,int z)=>(uint)x<32&&(uint)z<32&&
+            (FootprintMask(x>>1,z>>1)&(1<<((x&1)+2*(z&1))))!=0;
+        internal void PaintQuarter(int u,int v,bool build){
+            int x=u>>1,z=v>>1,bit=1<<((u&1)+2*(v&1));
+            int mask=FootprintMask(x,z);
+            if(!build&&mask==0)return;
+            mask=build?mask|bit:mask&~bit;
+            this[x,z]=mask==0?SiteUse.Grass:SiteUse.Building;
+            if(mask==0||mask==15)return;
+            int shift=x*2;
+            planting[z>>2][z&3]|=(uint)(~mask&3)<<shift;
+            species[z>>2][z&3]|=(uint)((~mask>>2)&3)<<shift;
+        }
+        internal int Variety(int x,int z)=>this[x,z]==SiteUse.Building?0:(int)((species[z>>2][z&3]>>(x*2))&3);
+        internal PlantChoice At(int x,int z)=>this[x,z]==SiteUse.Building?PlantChoice.Auto:(PlantChoice)((planting[z>>2][z&3]>>(x*2))&3);
         internal void PlantAt(int x,int z,PlantChoice item,int variety=0){
             int shift=x*2;
             uint detail=species[z>>2][z&3];
@@ -44,7 +62,20 @@ namespace Haven
         static int Buildings(uint4 group)=>math.csum(math.countbits((group & ~(group>>1)) & 0x55555555u));
         static bool Parking(uint4 rows)=>math.any((~rows & (rows>>1) & 0x55555555u)!=0u);
         public bool HasParking=>Active && (Parking(rows0)||Parking(rows1)||Parking(rows2)||Parking(rows3));
-        public int Units=>Active?floors*(Buildings(rows0)+Buildings(rows1)+Buildings(rows2)+Buildings(rows3)):0;
+        int Missing(uint4 group,int i){
+            var bits=(group&~(group>>1))&0x55555555u;
+            var mask=bits|(bits<<1);
+            return math.csum(math.countbits(planting[i]&mask)+math.countbits(species[i]&mask));
+        }
+        internal int MissingQuarters=>Missing(rows0,0)+Missing(rows1,1)+Missing(rows2,2)+Missing(rows3,3);
+        internal int QuarterUnits{
+            get{
+                if(!Active)return 0;
+                int full=Buildings(rows0)+Buildings(rows1)+Buildings(rows2)+Buildings(rows3);
+                return full==0?0:floors*(4*full-MissingQuarters);
+            }
+        }
+        public int Units=>(QuarterUnits+3)/4;
         public bool Is(int x,int z,SiteUse use)=>(uint)x<16 && (uint)z<16 && this[x,z]==use;
         public void ClearUnder(BuildingWing w){
             for(int z=w.z;z<w.Back;z++)for(int x=w.x;x<w.Right;x++){this[x,z]=SiteUse.Grass;PlantAt(x,z,PlantChoice.Auto);}
@@ -74,7 +105,7 @@ namespace Haven
             int cost=0;
             for(int z=0;z<16;z++)for(int x=0;x<16;x++){
                 var use=this[x,z];
-                if(plan.Owner(x,z)>=0 || prior[x,z]==use)continue;
+                if(plan.Owner(x,z)>=0 || prior[x,z]==use&&prior.FootprintMask(x,z)==FootprintMask(x,z))continue;
                 cost+=use==SiteUse.Parking?12:use==SiteUse.Paving?4:use==SiteUse.Grass?2:6;
             }
             return cost;

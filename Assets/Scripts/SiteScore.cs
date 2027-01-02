@@ -48,7 +48,7 @@ namespace Haven
                 }
             }
             cells=Math.Max(1,cells);
-            coverage=(byte)(100*built/cells);
+            coverage=(byte)(100*(built*4-(lot.block==null?plan.site.MissingQuarters:0))/(cells*4));
             // Full layout credit at 25–70% coverage. One tree per ten
             // editable cells earns full planting credit, or twice as many shrubs.
             layout=(byte)Math.Min(40,Math.Min(40*coverage/25,40*(100-coverage)/30));

@@ -160,6 +160,7 @@ namespace Haven
             }
             var geo=new Geo{origin=new Vector3(N*8,SeaLevel,N*8)};
             geo.Quad(new Vector3(-11500,0,-11500),new Vector3(-11500,0,11500),new Vector3(11500,0,11500),new Vector3(11500,0,-11500),C(0xffffff));
+            if(RealRegion.Active)banks.Inland(geo);
             Mesh sea=geo.Bake();statics.Add(sea);
             var go=Materialize(sea,water,"Estuary");go.layer=4;
             go.GetComponent<MeshRenderer>().shadowCastingMode=ShadowCastingMode.Off;
@@ -354,7 +355,7 @@ namespace Haven
                 if(t.kind==Kind.Empty)sig^=(int)t.groundPlants;
                 sig^=unchecked(t.garden*13579);
                 if(Catalog.Independent(t))sig^=0x1F13175;
-                if(!t.mapped&&Grid.Zoned(t.kind))sig^=Geo.Patina(t)*792491^(t.condition.closed>0?32177:0)^Min(5,t.distress/15)*27691^(t.condition.daysLeft>0||HomeWorks.Contains(i)?0x136852:0);
+                if(!t.mapped&&Grid.Zoned(t.kind))sig^=(t.blockWeeks<=-2?(t.people==0?84313:0)^(t.refuse>0?9321:0):0)^t.blockWeeks*45947^Geo.Patina(t)*792491^(t.condition.closed>0?32177:0)^Min(5,t.distress/15)*27691^(t.condition.daysLeft>0||HomeWorks.Contains(i)?0x136852:0);
                 if(t.lotParent==0&&StreetCharacter.Local(t))
                     sig^=t.constructionEra*130363^(int)StreetCharacter.Upkeep(t)*63473;
                 if(t.brand!=0)sig^=unchecked(t.brand*40503); // A new firm hangs a new sign.
@@ -1001,8 +1002,8 @@ namespace Haven
             float xmin=float.MaxValue,zmin=xmin,xmax=float.MinValue,zmax=xmax;
             for(int i=0;i<4;i++){
                 var ray=cam.ViewportPointToRay(new Vector3(i&1,i>>1,0));
-                if(ray.direction.y>=-.001f||ray.origin.y<=SeaLevel)return true;
-                Vector3 p=ray.GetPoint((SeaLevel-ray.origin.y)/ray.direction.y);
+                if(ray.direction.y>=-.001f||ray.origin.y<=SeaLevel-CityGrade.Datum)return true;
+                Vector3 p=ray.GetPoint((SeaLevel-CityGrade.Datum-ray.origin.y)/ray.direction.y);
                 waterCorners[i]=p;
                 xmin=Min(xmin,p.x);xmax=Max(xmax,p.x);zmin=Min(zmin,p.z);zmax=Max(zmax,p.z);
             }
@@ -1040,7 +1041,7 @@ namespace Haven
         // water. Bound their slope using the largest known dry square around
         // the camera. The wet-cell index covers both scenarios and real maps.
         Matrix4x4 ReflectionCull(){
-            float height=mirrorEye.y-SeaLevel;
+            float height=mirrorEye.y-SeaLevel+CityGrade.Datum;
             var basis=cam.transform;
             float up=basis.up.y;
             if(height<=0 || up<.1f || cam.orthographic)return mirror.projectionMatrix;
@@ -1171,10 +1172,11 @@ namespace Haven
             mirror.targetTexture=reflections;
             mirror.cullingMask=~((1<<4)|(1<<30));
             mirror.backgroundColor=haze;
-            mirror.transform.position=Vector3.Scale(cam.transform.position,new Vector3(1,-1,1))+Vector3.up*(SeaLevel*2);
-            Matrix4x4 flip=Matrix4x4.Scale(new Vector3(1,-1,1));flip.m13=SeaLevel*2;
+            float surface=SeaLevel-CityGrade.Datum;
+            mirror.transform.position=Vector3.Scale(cam.transform.position,new Vector3(1,-1,1))+Vector3.up*(surface*2);
+            Matrix4x4 flip=Matrix4x4.Scale(new Vector3(1,-1,1));flip.m13=surface*2;
             mirror.worldToCameraMatrix=cam.worldToCameraMatrix*flip;
-            Vector3 point=mirror.worldToCameraMatrix.MultiplyPoint(Vector3.up*(SeaLevel-.03f));
+            Vector3 point=mirror.worldToCameraMatrix.MultiplyPoint(Vector3.up*(surface-.03f));
             Vector3 normal=mirror.worldToCameraMatrix.MultiplyVector(Vector3.up).normalized;
             // Guard band for small pans. Keep a finite culling frustum even
             // though the oblique water clip plane skews the raster far plane.

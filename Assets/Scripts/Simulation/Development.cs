@@ -110,8 +110,8 @@ namespace Haven
         }
 
         internal struct MoodParts {
-            internal int greenery,care,school,taxes,traffic,jobs,pollution,utilities,design,protest;
-            internal int Total=>76+greenery+care+school+taxes+traffic+jobs+pollution+utilities+design+protest;
+            internal int greenery,care,school,taxes,traffic,jobs,pollution,utilities,design,protest,block;
+            internal int Total=>76+greenery+care+school+taxes+traffic+jobs+pollution+utilities+design+protest+block;
         }
         internal static MoodParts Contributions(Tile t,Site s,Network net,int rate,int park,int health,int school,int unrest){
             return new MoodParts{protest=-unrest,
@@ -120,7 +120,7 @@ namespace Haven
                 jobs=t.kind==Kind.Industry?0:-math.clamp(18-30*net.Jobs/math.max(1,net.Population),0,18),
                 pollution=-s.Pollution/(t.kind==Kind.Industry?10:3),
                 utilities=(t.power?0:-24)+(t.water?0:-26)+(t.connected?0:-18),
-                design=4*t.quality-t.condition.damage/3+(t.build==0&&(!Grid.Zoned(t.kind)||t.level>0)?t.siteScore.Mood:0)
+                block=t.BlockMood,design=4*t.quality-t.condition.damage/3+(t.build==0&&(!Grid.Zoned(t.kind)||t.level>0)?t.siteScore.Mood:0)
             };
         }
         void Assess(ref Tile t, Site s, Network net, int id)
@@ -144,7 +144,7 @@ namespace Haven
                 // Industry values workforce training and freight access over scenic amenities.
                 value = 54 + school + work + utilities + (t.connected ? 6 : 0) - s.Traffic / 7;
             }
-            value += 5 * t.quality+(t.condition.repaired?5:0);
+            value += t.BlockValue + 5 * t.quality+(t.condition.repaired?5:0);
             if(t.build==0 && (!Grid.Zoned(t.kind)||t.level>0)){
                 value+=t.siteScore.Value;
             }

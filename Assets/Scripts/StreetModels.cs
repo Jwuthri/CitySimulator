@@ -26,6 +26,8 @@ namespace Haven
                 material.EnableKeyword("HAVEN_CAR");
                 material.SetFloat("_Kind",0);
                 material.SetFloat("_KitLayer",kit.slice);
+                var layout=ImportedFleet.Axles[index];
+                if(layout.y>layout.x+.1f)material.SetVector("_Axles",layout);
                 if(index<=7)Vehicle(index,true);
                 material.SetFloat("_BodyLayer",CityKits.Pigment(kit.slice));
                 material.SetFloat("_Height",near.bounds.max.y);
@@ -70,7 +72,9 @@ namespace Haven
                     material.EnableKeyword("HAVEN_CAR");
                     if(Architecture.StreetKit&&(index==6||index==7))
                         material.SetFloat("_Delivery",index==6?1:2);
-                    material.SetFloat("_HalfTrack",near.bounds.extents.x*.82f);
+                    var axles=CarMotion.Axles[index];
+                    material.SetVector("_Axles",new Vector4(axles.x,axles.y,CarMotion.TrackHalf[index],1));
+                    material.SetFloat("_HalfTrack",CarMotion.TrackHalf[index]);
                     if(index<=6)Vehicle(index,false);
                     material.renderQueue=2470;
                     material.SetInt("_Src",(int)BlendMode.SrcAlpha);

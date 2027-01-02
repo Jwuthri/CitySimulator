@@ -8,6 +8,8 @@ namespace Haven
     public struct LotRules
     {
         public byte minFloors,maxFloors,building,parking,bands;
+        public bool parkingSpecified;
+        internal readonly bool AutoTerrace=>!parkingSpecified&&minFloors==1&&maxFloors==3&&building==35&&parking==25;
         public bool Planned=>maxFloors!=0;
         public int Levels=>Planned?math.min(5,maxFloors-minFloors+1):5;
         public static LotRules Preset(int density)=>density switch{
@@ -105,6 +107,7 @@ namespace Haven
         // Both the daily growth pass and paid renovations use the same storeys.
         public void SetHeight(ref WingPlan plan,int level){
             int floors=Floors(level);
+            if(plan.HandDrawn)plan.site.floors=(byte)math.max((int)plan.site.floors,floors);
             for(int i=0;i<plan.Count;i++){
                 var wing=plan[i];
                 wing.floors=math.max((int)minFloors,floors-(i==0?0:1));

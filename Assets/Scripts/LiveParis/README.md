@@ -86,7 +86,7 @@ These layers apply to Live mode in Paris, San Francisco, New York, London, Tokyo
 
 | Layer | Input and use | Limitations |
 | --- | --- | --- |
-| Relief | [Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/) sampled onto a 256 × 256 grid. A local lower percentile reduces roof and canopy peaks. | Heights are relative to local water or low ground. The renderer tapers shores and borders, uses 54% vertical scale and fades toward flat below 185 m camera range. Flight, routing, picking and simulation elevations retain the original coordinates. |
+| Relief | [Shared elevation grids](#terrain-in-the-regular-game-and-live-mode) in Paris, San Francisco, New York, London, Tokyo, Barcelona and Dubai. | The 3D view uses full-scale filtered heights at every zoom. The flat regional diagram, timetables and planar route graph keep their original coordinates. |
 | Road rules | [OpenStreetMap via Overpass](https://overpass-api.de/) ways matched by distance and bearing. Speed including mph, lane count, motor access, one-way tags and simple from/to turn restrictions affect local traffic. Mapped signals guide junction placement. | Lane counts change capacity. Signal timing is simulated. Complex via-way, conditional and lane-specific rules are omitted. The underlying graph can override a direction. Missing sections use the road-class estimate. |
 | Hours | OpenStreetMap shops and amenities with opening_hours, evaluated in local civil time. A weekly 30-minute mask supports recurring day ranges, split shifts, overnight hours, off and 24/7. | Unsupported clauses, holidays and exceptional closures can be missed. The open count covers only parsed records. Clusters attract walkers and deliveries. |
 | Commuting | [JRC GHS-BUILT-S R2023A](https://human-settlement.emergency.copernicus.eu/ghs_buS2023.php) non-residential built surface for 2025, compared with residential density on a 64 m grid. Weekday morning turns favour work areas and evening turns favour homes. | Relative land use is a proxy for destinations. These are simulated trips and the work percentage is a normalized surface index. |
@@ -108,6 +108,39 @@ These layers apply to Live mode in Paris, San Francisco, New York, London, Tokyo
 | Tokyo | [MLIT PLATEAU](https://api.plateauview.mlit.go.jp/datacatalog/plateau-datasets) Chiyoda untextured LOD2, checked every 90 days | Decode 3D Tiles and match footprint centres and dimensions. The Chiyoda-only trial yielded 11,387 candidates and 7,580 matches. The nine-ward test matched 85,391 buildings. Station façades, custom models and unmatched buildings keep their other geometry. |
 | Barcelona | [Municipal section geometry](https://opendata-ajuntament.barcelona.cat/data/api/3/action/datastore_search?resource_id=c97072a3-3619-4547-84dd-f1999d2a3fec) every 30 days and [road reports](https://www.bcn.cat/transit/dades/dadestrams.dat) about every five minutes | The current state field adjusts speed and demand. Unknown values are ignored and state 6 closes the matched span. Reports older than 20 minutes expire. The player records accepted samples for local replay. Coverage depends on the time of day. |
 | Dubai | Mapped gantries refreshed monthly and [Salik regular pricing periods](https://ar2025.salik.ae/en/strategic-review/operational-review) | Nearby demand changes at the published 01–06, 06–10 and 16–20 boundaries, with Sunday handling. The AED 0/4/6 schedule is a fixed rule. Ramadan, special dates and changes to tariffs require a rule update. Toll transactions are unavailable. |
+
+#### Terrain in the regular game and Live mode
+
+Open either 3D mode and look along the streets north of central Paris, on San Francisco’s hills or around Park Güell in Barcelona. The ground keeps its relief as you zoom to street level. Buildings, traffic, water, shadows and the walking camera use a common height reference. The renderer subtracts the height at the camera focus to keep local coordinates small. Distances between elevations retain their full scale.
+
+| City | Source used by the installed grid |
+| --- | --- |
+| Paris | [IGN RGE ALTI](https://www.data.gouv.fr/datasets/rge-alti-r) 1 m bare-earth D075 survey, 2020-07-30, reprojected from Lambert 93. It covers 98.24% of this map after validation. Mapzen fills gaps. |
+| San Francisco and New York | [USGS 3DEP](https://www.usgs.gov/3d-elevation-program) elevation service, requested at the game's grid spacing. Input detail varies with survey coverage. |
+| London and Dubai | [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) in Terrarium format at zoom 14. [Source credits](https://github.com/tilezen/joerd/blob/master/docs/attribution.md). The grid can be finer than the underlying surveys. |
+| Tokyo | [GSI Japan DEM5A](https://maps.gsi.go.jp/help/use.html) elevation tiles at zoom 15. Missing samples use the nearest valid ground before water correction. |
+| Barcelona | [Spain IGN MDT05](https://pnoa.ign.es/pnoa-lidar/productos-a-descarga), 5 m terrain served through WCS as Elevacion4258_5. |
+
+Each `GradesN.bin` stores a 1,024 × 1,024 grid of unsigned little-endian centimetres. The first sample is at local (−4, −4) metres. Rows run south to north and columns west to east at 8 m intervals. Each file uses 2 MiB. Heights are relative to the game's low-water reference, with no negative seabed elevations. The exporter smooths survey noise, limits abrupt changes and blends banks toward the mapped water. Inland ponds use a local water level. These are processed ground estimates. The 8 m spacing does not imply 8 m source accuracy, and the 1 cm storage increment does not imply 1 cm survey accuracy.
+
+* Roads and paths use shorter mesh sections to follow the surface. Existing bridge deck profiles and tunnel cuts sit on top of the ground model. The closest four eligible tunnel approaches receive the detailed cut. Deck clearances, piers and tunnel depths remain estimates.
+* Surveyed building shells use one floor reference with segmented plinths on the low side. Covered passages retain their lower opening. Entrances and retaining walls are inferred. Large sites, custom landmarks and player-built structures can still differ from the real site.
+* Local traffic adjusts acceleration, braking and target speed by direction of travel. Car bodies tilt with the ground. Walking speed responds to the slope. The packaged [OpenStreetMap](https://www.openstreetmap.org/copyright) `AccessN.bin` data provides exterior stair segments. Live mode uses its refreshed copy when available. Tread counts are estimated. Steep narrow footways can also receive inferred steps. Published transit times and route distances are unchanged.
+* Ground picking, surveyed mesh picking, street actor picking, camera clearance and the visible and shadow passes use the elevation field. The existing rain model samples it for basin and road heights. Runoff, pipe capacities and flooding remain simulations.
+
+**Updates and reproduction**
+
+The seven grids ship with the game and load automatically when the map opens. They are static surveys, with no network request during play. The annual `ReliefN.bin` refresh still supplies the work layer. If a grades file is missing or the wrong size, the game can use the bundled 256 × 256 Copernicus fallback. The annual job does not replace the higher-resolution surveys.
+
+From the repository root, use Python with NumPy, SciPy, Requests, Rasterio and Pillow, plus a tar implementation that supports 7z. The exporter requires the installed `.city` files for land and water masks. It reuses downloads in `Build/inputs/grades`. To fetch a newer survey, move the corresponding cached files aside first, including extracted IGN tiles for Paris. Pass `--check` to reproduce and compare the grids without overwriting them. Repackage the player to distribute regenerated grids.
+
+```sh
+python3 Tools/Maps/city_grades.py 5 6 7 8 9 10 11
+python3 Tools/Maps/check_grades.py
+./Tools/mac.sh build
+```
+
+The player accepts `-atlasQA -hillsQA N` for regular mode, with optional `-hillsFlat` for a flat comparison, or `-liveParisQA -mappedWalkQA -liveMapTest N -hillsQA N` for Live mode. Use a separate `-logFile` path for each run under `<root>/<flat|regular|live>/<N>/flight.log`. The QA camera takes four images per run. Run `python3 Tools/Maps/check_grades.py --captures <root>` to check projection errors, compare mode heights and generate a local HTML gallery. These checks sample selected streets. They do not validate every intersection or a full flood event.
 
 #### District coverage
 
@@ -176,6 +209,10 @@ The drinking-water estimate assigns 75% of Paris's 2024 volume by neighbourhood 
 For both networks, a shortest-path forest assigns each demand point to a source. Summing downstream withdrawals in reverse distance order preserves demand through branches. Nearby dangling cable ends can be joined across gaps of up to 8 m. Disconnected components use the nearest supply point. Inferred cable connections to sources over 45 m are omitted from the drawing. Transformer totals become demand on the medium-voltage network. Physical connectivity, radial routing and source shares are model assumptions. This omits losses, hydraulic pressure, voltage drops and equipment limits.
 
 The game scales all branches together using the time profile or fresh regional demand. The compact resource stores the RTE mean and 48 normalized half-hour factors, sites and oriented line segments. The Unity player indexes segments in 320 m cells for inspection. It groups each network into 1,024 m blocks for drawing and uploads the lines to a single GPU buffer on first use. The camera skips offscreen blocks. Zoom controls stroke width and opacity without filtering by load. Exiting the session releases the buffer. Run `-liveParisQA -parisGameQA` to verify totals, non-stale RTE readings, map controls, the combined section and return to the previous city. Add `-parisFlowPerf` for a separate uncapped benchmark with a centred hover probe. It writes 180 frame times per camera path and network mode to `frames.csv` beside the player log.
+
+### Paris rescue
+
+[Rescue](../../../docs/PARIS-EMERGENCY-MAP.md) combines [installed stations and hospitals](../../../docs/EXTERNAL-DATA.md#playable-paris) with a [daily health profile](../../../docs/PARIS-HEALTH.md). The helper checks for a completed Odissé flu week daily and writes `flu.json` to the Paris pulse directory. Heat, rain, PM2.5 and crowd estimates can change [simulated calls](../../../docs/PARIS-DISPATCH.md). Closures feed into city traffic. [Impact](../../../docs/PARIS-EMERGENCY-MAP.md#city-consequences) connects resolved calls to resident health, mortality, repairs, insurance and city cash. No private patient or dispatch feed is involved.
 
 ### Weather, air and water
 
@@ -620,7 +657,7 @@ This is an uncalibrated game scenario for the central map. It starts dry. It can
 
 - The solver connects matching line types on a 20 cm endpoint grid. Each component routes toward a low terminal using a shortest path by segment count. Loops outside the tree are omitted. Paris OSM sewer collectors are assumed to accept runoff. Dedicated foul-water pipes and unclassified lids are excluded. Inlets feed the closest eligible junction within 45 m or act as local drains. The model invents no pipe paths between disconnected components. Amsterdam assumes flat ground where no terrain is loaded.
 - A road midpoint within 75 m contributes its width plus 22 m of adjacent land, with 80% runoff. Areas, pipe diameters, grades and directions are inferred. Each minute the solver routes water through volume-limited storage with a travel lag. Full-pipe Manning capacity uses roughness 0.014, grades 0.15–1.8% and assumed diameters 0.24–2.4 m. Inlets accept 14 L/s. Flow leaving the modeled network counts as discharge.
-- Surcharge can pond on mapped pavement, drain back into available capacity or move downhill across connected street ends. Relative road heights use 15% of coarse terrain differences, limited to 18 cm. Water above a nominal 15 cm curb leaves the street model. For every frame the solver checks cumulative runoff against discharge, stored pipe water, surface water and water lost over curbs.
+- Surcharge can pond on mapped pavement, drain back into available capacity or move downhill across connected street ends. Within a basin, the ponding model uses 15% of the sampled road height differences, limited to 18 cm. This cap applies only to water storage. Water above a nominal 15 cm curb leaves the street model. For every frame the solver checks cumulative runoff against discharge, stored pipe water, surface water and water lost over curbs.
 
 ### Rain in playable cities
 

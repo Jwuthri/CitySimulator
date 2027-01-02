@@ -11,22 +11,28 @@ namespace Haven
         SiteGrid remaining;
         readonly float dx,dz;
         int cursor;
+        bool fine;
         public SitePatches(SiteGrid grid,float width,float depth){
-            remaining=grid;dx=(width-2)/16;dz=(depth-2)/16;cursor=0;
+            remaining=grid;dx=(width-2)/16;dz=(depth-2)/16;cursor=0;fine=false;
         }
         public bool Next(SiteUse use,out Rect rect){
-            for(;cursor<256;cursor++){
-                int x=cursor%16,z=cursor/16;
-                if(remaining[x,z]!=use)continue;
-                int bestW=0,bestD=0,span=16-x;
-                for(int j=z;j<16 && span>0;j++){
+            if(cursor==0)fine=use==SiteUse.Building&&remaining.MissingQuarters>0;
+            int n=fine?32:16;
+            for(;cursor<n*n;cursor++){
+                int x=cursor%n,z=cursor/n;
+                if(fine?!remaining.BuiltAt(x,z):remaining[x,z]!=use)continue;
+                int bestW=0,bestD=0,span=n-x;
+                for(int j=z;j<n && span>0;j++){
                     int run=0;
-                    while(run<span && remaining[x+run,j]==use)run++;
+                    while(run<span && (fine?remaining.BuiltAt(x+run,j):remaining[x+run,j]==use))run++;
                     span=run;
                     if(span*(j-z+1)>bestW*bestD){bestW=span;bestD=j-z+1;}
                 }
-                for(int j=z;j<z+bestD;j++)for(int i=x;i<x+bestW;i++)remaining[i,j]=SiteUse.Grass;
-                rect=new Rect((x-8)*dx,(z-8)*dz,bestW*dx,bestD*dz);
+                for(int j=z;j<z+bestD;j++)for(int i=x;i<x+bestW;i++){
+                    if(fine)remaining.PaintQuarter(i,j,false);else remaining[i,j]=SiteUse.Grass;
+                }
+                float sx=fine?dx*.5f:dx,sz=fine?dz*.5f:dz;
+                rect=new Rect((x-n/2)*sx,(z-n/2)*sz,bestW*sx,bestD*sz);
                 cursor++;return true;
             }
             rect=default;return false;
@@ -175,24 +181,36 @@ namespace Haven
                 if(roof.width>5 && roof.height>4)Plant(roof.xMin+1.8f,h+.18f,roof.center.y);
                 if(roof.width>11 && roof.height>5)Solar(roof.xMax-3,h+.20f,roof.center.y,1);
             }
+            Rect entry=plan.HandDrawn?plan.Entrance(width,depth):default;
+            int n=grid.MissingQuarters>0?32:16;
+            if(n==32){dx*=.5f;dz*=.5f;}
+            bool Wall(int x,int z)=>n==32?grid.BuiltAt(x,z):grid.Is(x,z,SiteUse.Building);
             for(int face=0;face<4;face++){
                 bool alongX=face%2==0;
                 int sideX=face==1?1:face==3?-1:0,sideZ=face==2?1:face==0?-1:0;
-                for(int row=0;row<16;row++){
+                for(int row=0;row<n;row++){
                     int start=-1;
-                    for(int j=0;j<=16;j++){
+                    for(int j=0;j<=n;j++){
                         int x=alongX?j:row,z=alongX?row:j;
-                        if(grid.Is(x,z,SiteUse.Building) && !grid.Is(x+sideX,z+sideZ,SiteUse.Building)){
+                        if(Wall(x,z) && !Wall(x+sideX,z+sideZ)){
                             if(start<0)start=j;
                             continue;
                         }
                         if(start<0)continue;
-                        float mid=(start+j)*.5f-8;
+                        float mid=(start+j)*.5f-n*.5f;
                         float span=(j-start)*(alongX?dx:dz);
-                        var origin=V((alongX?mid:row-7.5f+sideX*.5f)*dx,0,(alongX?row-7.5f+sideZ*.5f:mid)*dz);
+                        var origin=V((alongX?mid:row-(n-1)*.5f+sideX*.5f)*dx,0,(alongX?row-(n-1)*.5f+sideZ*.5f:mid)*dz);
                         Panel(origin,face,0,(h+.16f)*.5f,0,span,h+.16f,wall);
                         Trim(origin,face,0,h+.20f,0,span+.08f,.27f,.18f,White);
                         for(int k=0;k<grid.floors;k++){
+                            if(k==0&&plan.HandDrawn&&face==0&&Abs(origin.z-entry.yMin)<.01f&&Abs(origin.x-entry.center.x)<span*.5f){
+                                float gap=Min(2.15f,entry.width*.35f)+.2f;
+                                for(int side=-1;side<=1;side+=2){
+                                    float length=span*.5f+(origin.x-entry.center.x)*side-gap;
+                                    if(length>1.2f)Glaze(origin+Vector3.right*(side*(span-length)*.5f),face,0,length-.35f,.79f,1.76f,Max(1,RoundToInt(length/2.43f)),.78f,161);
+                                }
+                                continue;
+                            }
                             var finish=style.Floor(k,grid.floors);
                             if(finish!=Facade.Auto){
                                 StyledFloor(finish,origin,face,0,-span*.5f,span*.5f,k*pitch,pitch,161+k*11,band);

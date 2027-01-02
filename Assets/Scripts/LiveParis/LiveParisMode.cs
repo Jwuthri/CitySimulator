@@ -22,6 +22,8 @@ namespace Haven
         // in-memory checkpoint, including tile-keyed editors and save branch.
         sealed class LiveParisSession : IDisposable
         {
+            internal ParisEmergency emergency;
+            internal ParisLocalCity districts;
             internal Snapshot previous;
             internal readonly DataHealth health=new();
             internal bool playable,playing,resumeGame,browse;
@@ -187,11 +189,16 @@ namespace Haven
                 session.previous.source=RealRegion.Current;
                 session.previous.generated=Bay.Generated;
                 session.previous.tiles=tiles;
-                Begin(true,null,false,world,region);
+                Begin(true,null,false,world,region,place.Paris);
                 session.walks=new ParisWalks{places=Optional(pois),pulse=session.pulse};
                 session.walks.Set(Optional(walks));
                 if(session.pulse.atlas?.life is DistrictLife area)area.vacation=session.walks.profiles?.vacation;
                 session.traffic=new ParisFlow(session.data,sim,passengers,view.material);
+                if(session.data.forecast!=null&&sim.mobility!=null){
+                    sim.mobility.forecastSource=session.data;
+                    sim.mobility.roadHour=-1;
+                    sim.mobility.MeasureRoads((int)localTime);
+                }
                 session.sky=new ParisSky(place.Paris?sim.Region:null);
                 liveParis=session;
                 rate=0;cycle=false;hideUI=false;orbit=moving=false;
@@ -203,14 +210,18 @@ namespace Haven
                 if(arrival!=null)CenterPlace(arrival);
                 Debug.Log($"Live {place.name} entered · {session.traffic.matched} matched counter arcs · {session.data.arcs.Count} reference arcs");
                 if(place.Paris){
+                    session.districts=sim.localParis;
                     session.playable=true;
                     session.power=new ParisPower();
+                    try{session.emergency=new ParisEmergency(updates.seed,buses,traffic.Conditions,sim.Tiles);}
+                    catch(Exception ex){Debug.LogWarning("Paris rescue unavailable · "+ex.Message);}
                     branch=UnusedBranch("Live Paris");
                     session.playing=true;
                     Home();LiveLook(goal,goalDistance,goalAngle,goalTilt);
                     if(arrival!=null)CenterPlace(arrival);
                     if(liveParisQA){
-                        if(Array.IndexOf(Environment.GetCommandLineArgs(),"-parisGameQA")>=0)StartCoroutine(ParisGameFlight());
+                        if(Array.IndexOf(Environment.GetCommandLineArgs(),"-parisForecastQA")>=0)StartCoroutine(ParisForecastFlight());
+                        else if(Array.IndexOf(Environment.GetCommandLineArgs(),"-parisGameQA")>=0)StartCoroutine(ParisGameFlight());
                         else{BrowseParis(session);StartCoroutine(LiveParisFlight());}
                     }
                 }else if(liveParisQA)StartCoroutine(LiveParisFlight());
@@ -228,7 +239,7 @@ namespace Haven
             cam.farClipPlane=18200;
             cam.cullingMask=worldMask;
             hideUI=moving=orbit=false;
-            liveParis=null;
+            CloseEmergency();liveParis=null;
             displayedDistrict=null;localSite=null;detailCard=indoorPlan=streetInfo=false;
             s.Dispose();
             Begin(false,s.previous);
@@ -410,7 +421,7 @@ namespace Haven
             s.weather.Tick(data.now,data.ViewNow,Application.isFocused||liveParisQA);
             s.pulse.Tick(data,s.weather,Application.isFocused||liveParisQA);
             s.traffic.pulse=s.pulse;
-            s.pulse.Terrain(s.playing||s.map||s.tracking?0:distance,focus);
+            s.pulse.Terrain(s.map||s.tracking?0:distance,focus);
             if(s.playing){
                 bool foreground=Application.isFocused||liveParisQA;
                 s.power.Tick(data.now,foreground);

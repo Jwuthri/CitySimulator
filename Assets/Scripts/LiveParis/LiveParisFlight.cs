@@ -263,6 +263,7 @@ namespace Haven
         }
 
         IEnumerator LiveParisFlight(){
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-hillsQA")>=0){yield return HillFlight();yield break;}
             var s=liveParis;var data=s.data;
             void Check(bool ok,string msg){
                 if(!ok){Debug.LogError("Live Paris QA failed · "+msg);Application.Quit(1);}
@@ -292,7 +293,7 @@ namespace Haven
                     var ground=s.pulse.atlas.life;
                     float rise=ground.Height(at)*ground.scale;
                     Debug.Log($"Relief QA {label} · {s.DisplayTime:O} · eye {cam.transform.position:F3} · rise {rise:F3} · wet {s.weather.wet:F2} · walkers {s.walks.visible}");
-                    Check(range<=28?rise==0:rise>.01f,"terrain height "+label);
+                    Check(ground.scale==1&&rise>=0&&Mathf.Abs(rise-CityGrade.Datum)<.1f,"terrain height "+label);
                     Check(!quick&&Shader.GetGlobalFloat("_AO")>0,"contact shading "+label);
                 }
                 var crossing=new Vector3(4151,0,5733);

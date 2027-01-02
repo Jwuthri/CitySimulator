@@ -49,7 +49,7 @@ namespace Haven
             new("Fire","Fire stations","",m=>m.PickTool(16)),
             new("Parks & venues","Plazas, paths, stadiums and events","5",m=>m.PickTool(5),"garden promenade paths gates fences"),
             new("Terrain & water","Sculpt hills, rivers and lakes","",m=>m.StartEarth(),"landscape level raise lower"),
-            new("Straight roads","Streets and bridges","1",m=>m.StartStreetTool(0)),
+            new("Draw roads","Streets and bridges","1",m=>m.StartStreetTool(0),"straight drag"),
             new("Curved roads","Draw a bend","R",m=>m.PickTool(CurveTool)),
             new("Edit lanes","Design individual lanes","",m=>m.StartStreetTool(1),"road traffic"),
             new("Street furniture","Benches, trees and lights","",m=>m.StartStreetTool(2),"sidewalk pavement lamps"),

@@ -55,28 +55,32 @@ namespace Haven
                     Vector3 Point(int j)=>new Vector3(s.values[2*j]*.125f,.116f,s.values[2*j+1]*.125f);
                     for(int j=s.a*2;j<s.values.Length;j+=3){
                         var a=Point(s.values[j]);var b=Point(s.values[j+1]);var c=Point(s.values[j+2]);
-                        if(Vector3.Cross(b-a,c-a).y<0)(b,c)=(c,b);
-                        g.Tri(a,b,c,C(0xb9b3a7,88));
+                        MappedArt.SidewalkTriangle(g,a,b,c,C(0xb9b3a7,88));
                     }
                 }else if(s.kind==43){
                     var v=s.q-p;float length=v.magnitude;
-                    float yaw=Atan2(v.x,v.z)*Rad2Deg;
-                    int n=(s.b&1)==0?1:Clamp(CeilToInt(length/.37f),1,60);
-                    if(city==7&&n==1&&s.b==0)continue;
-                    for(int i=0;i<n;i++){
-                        var mid=p+v*((i+.5f)/n);
-                        // Match AtlasGeometry's path material and avoid a raised seam over existing paving.
-                        if(n==1){
-                            var lateral=Right(v.normalized)*(s.a*.005f);
-                            var a=p+up*.061f;var b=s.q+up*.061f;
-                            g.Quad(a-lateral,b-lateral,b+lateral,a+lateral,C(0xb9b3a7,88));
-                        }else g.Box(mid+up*(.075f+(i%2)*.012f),new Vector3(s.a*.01f,.062f,length/n),C(i%2==1?0x948f88:0xbab2a2,88),yaw);
+                    if((s.b&1)!=0)g.Steps(s,dem);
+                    else{
+                        if(city==7&&s.b==0)continue;
+                        var lateral=Right(v.normalized)*(s.a*.005f);
+                        int count=Max(1,CeilToInt(length/2));
+                        for(int j=0;j<count;j++){
+                            var a=p+up*.061f+v*(j/(float)count);
+                            var b=p+up*.061f+v*((j+1f)/count);
+                            MappedArt.Pavement(g,a-lateral,b-lateral,b+lateral,a+lateral,C(0xb9b3a7,88),dem);
+                        }
                     }
                     if((s.b&2)!=0){
                         var off=Right(v.normalized)*(s.a*.0044f);
-                        g.Beam(p+off+up*.9f,s.q+off+up*.9f,.05f,metal);
-                        g.Beam(p+off,p+off+up*.91f,.06f,metal);
-                        g.Beam(s.q+off,s.q+off+up*.91f,.06f,metal);
+                        int spans=Max(1,CeilToInt(length/2));
+                        var start=p+off;
+                        g.Beam(start,start+up*.91f,.06f,metal);
+                        for(int j=1;j<=spans;j++){
+                            var end=Vector3.Lerp(p,s.q,j/(float)spans)+off;
+                            g.Beam(start+up*.9f,end+up*.9f,.05f,metal);
+                            g.Beam(end,end+up*.91f,.06f,metal);
+                            start=end;
+                        }
                     }
                 }else if(s.kind==45){
                     Bay(s,out var dir,out var step,out int n);

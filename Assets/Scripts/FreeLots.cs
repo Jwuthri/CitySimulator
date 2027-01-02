@@ -65,6 +65,7 @@ namespace Haven
             return false;
         }
 
+        internal const string NoBuildingSpace="Leave 12 × 12 m along a street";
         internal string SurveyShape(){
             if(ring==null||ring.Length<4||ring.Length>MaxCorners)return "Use 4–24 corners";
             var survey=new FrontageStudy();
@@ -113,12 +114,15 @@ namespace Haven
             local[0].y=local[1].y=0;
             var spans=new List<Vector2>(ring.Length);
             float width=0,length=0,offset=0;
-            for(int run=12;run<=98;run++){
+            // Preserve existing fits. If none worked, allow the rear edge
+            // exactly at 12 m since the building already has a 1 m setback.
+            for(int pass=0;pass<2&&width==0;pass++)
+            for(int run=12;run<=(pass==0?98:12);run++){
                 spans.Clear();
                 for(int i=1;i<local.Length;i++){
                     var a=local[i];var b=local[(i+1)%local.Length];
                     if(a.y>b.y)(a,b)=(b,a);
-                    if(b.y<0||a.y>run)continue;
+                    if(b.y<0||a.y>run||pass==1&&a.y==12)continue;
                     float u=a.y<0?Lerp(a.x,b.x,InverseLerp(a.y,b.y,0)):a.x;
                     float v=b.y>run?Lerp(a.x,b.x,InverseLerp(a.y,b.y,run)):b.x;
                     spans.Add(new(Min(u,v),Max(u,v)));
@@ -135,7 +139,7 @@ namespace Haven
                     left=Max(left,s.y);
                 }
             }
-            if(width==0)return "Leave a clear 12 × 12 m area behind the first edge";
+            if(width==0)return NoBuildingSpace;
             frame=Portal+axis*offset+back*(length*.5f+1);
             fit=new ParcelFit{span=(ushort)FloorToInt(width*100),run=(ushort)FloorToInt(length*100),
                 yaw=(short)RoundToInt(Atan2(back.x,back.z)*Rad2Deg),street=street,area=(ushort)RoundToInt((float)survey.Area())};
@@ -220,18 +224,19 @@ namespace Haven
         Vector2Int Corner(){
             Vector3 p=frontCursor??Pos(hover%N,hover/N);
             snapName=null;
-            if(corners.Count>0&&Vector3.Distance(p,Position(corners[0]))<=Clamp(distance*.023f,2,6))return corners[0];
+            float closeRadius=DrawingZone?Clamp(distance*.011f,.75f,3):Clamp(distance*.023f,2,6);
+            if(corners.Count>0&&Vector3.Distance(p,Position(corners[0]))<=closeRadius)return corners[0];
             if(Input.GetKey(KeyCode.LeftAlt)||Input.GetKey(KeyCode.RightAlt))return Cm(p);
             if(ZoneCompact&&snappedNode.HasValue&&snappedNode.Value.point==p){
                 snapName=snappedNode.Value.curb?"Curb":"Dot";return Cm(p);
             }
             if(SnapBoundary(p,out var target))return target;
             float Snap(float x){
-                float edge=Zoned((Kind)tool)?Round(x/ZoneStep)*ZoneStep:Round((x+8)/16)*16-8;
+                float edge=DrawingZone?Round(x):Zoned((Kind)tool)?Round(x/ZoneStep)*ZoneStep:Round((x+8)/16)*16-8;
                 return Abs(edge-x)<=1?edge:x;
             }
             p.x=Snap(p.x);p.z=Snap(p.z);
-            if(corners.Count>0 && Vector3.Distance(p,Position(corners[0]))<=Clamp(distance*.023f,2,6))return corners[0];
+            if(corners.Count>0 && Vector3.Distance(p,Position(corners[0]))<=closeRadius)return corners[0];
             return Cm(p);
         }
 
@@ -254,6 +259,13 @@ namespace Haven
                 if(corners.Count>=CurveParcel.MaxCorners){Notify("Click the first corner to close the lot");return;}
                 corners.Add(point);Preview();return;
             }
+            FinishOutline();
+        }
+        bool DrawingZone=>ZoneCompact&&FreeLot&&!reviewingRow;
+        void FinishOutline(){
+            // A toolbar click has no map hover. Enter may have an unrelated
+            // cursor position. Only survey the vertices the player committed.
+            if(DrawingZone)hover=-1;
             Preview();
             if(problem!=null||frontParcels.Count!=1){Notify(problem??"Check the outline");return;}
             corners.Clear();
@@ -263,12 +275,43 @@ namespace Haven
             else BuildRow();
         }
 
+        CurveParcel SurveyOutline(List<Vector2Int> points,out string issue){
+            var p=new CurveParcel{free=true,painted=brushNext||Catalog.ServiceSite((Kind)tool)};
+            var vertices=new List<Vector2Int>(points);
+            if(Zoned((Kind)tool)){
+                // Intermediate dots on a straight boundary don't change ownership.
+                for(int i=vertices.Count-1;i>=0&&vertices.Count>=4;i--){
+                    var a=vertices[(i+vertices.Count-1)%vertices.Count];
+                    var b=vertices[i];var c=vertices[(i+1)%vertices.Count];
+                    if(Cross(a,b,c)==0&&Vector2.Dot(b-a,c-b)>0)vertices.RemoveAt(i);
+                }
+            }
+            p.ring=vertices.ToArray();
+            issue=p.SurveyShape();
+            if(issue!=null&&issue!=CurveParcel.NoBuildingSpace)return p;
+            bool fits=issue==null;
+            if(fits&&Curves.AttachShape(tiles,p))return p;
+            // Rotate only new zoning proposals. Saved titles keep their street.
+            if(Zoned((Kind)tool))for(int start=1;start<vertices.Count;start++){
+                if((vertices[(start+1)%vertices.Count]-vertices[start]).sqrMagnitude<1200*1200)continue;
+                for(int j=0;j<vertices.Count;j++)p.ring[j]=vertices[(start+j)%vertices.Count];
+                p.cells.Clear();
+                if(p.SurveyShape()!=null)continue;
+                fits=true;
+                if(Curves.AttachShape(tiles,p)){issue=null;return p;}
+            }
+            issue=fits?"Put a buildable edge beside a street":CurveParcel.NoBuildingSpace;
+            return p;
+        }
+
         void PreviewShape(){
             hoverOrder=null;
             frontParcels.Clear();frontArea=frontBays=0;
             var ring=outline.ring;
             ring.Clear();ring.AddRange(corners);
-            if(hover>=0 && !Closing && ring.Count<CurveParcel.MaxCorners){
+            // Once the checkmark is available, preview exactly what it will
+            // close. Moving to the toolbar must not draw an extra diagonal.
+            if(hover>=0 && !Closing && ring.Count<CurveParcel.MaxCorners && !(DrawingZone&&corners.Count>=4)){
                 var cursor=Corner();
                 if(ring.Count==0||cursor!=ring[ring.Count-1])ring.Add(cursor);
             }
@@ -276,10 +319,8 @@ namespace Haven
             outline.door=ring[0];
             var plan=Choice();
             if(ring.Count>=4){
-                var p=new CurveParcel{free=true,painted=brushNext||Catalog.ServiceSite((Kind)tool),ring=ring.ToArray()};
-                problem=p.SurveyShape();
+                var p=SurveyOutline(ring,out problem);
                 if(problem==null&&p.painted&&!p.PrepareBrush())problem="Leave more room behind the street edge for the brush";
-                if(problem==null&&!Curves.AttachShape(tiles,p))problem="Put the first edge next to a street";
                 if(problem==null)problem=AllocateParcel(p,ParcelBook.For(tiles));
                 if(problem==null){
                     var model=FreePlan(p,plan);

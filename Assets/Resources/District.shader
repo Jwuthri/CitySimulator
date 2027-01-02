@@ -83,7 +83,8 @@ SubShader {
         }
         float _MetroLighting;
         #include "Follow.cginc"
-        struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; float owner:TEXCOORD1; float3 kit:TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID
+        #include "VehicleGrade.cginc"
+        struct app { float2 coach:TEXCOORD3; float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; float owner:TEXCOORD1; float3 kit:TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID
         };
         struct v2f { float4 pos:SV_POSITION; float3 wp:TEXCOORD0; half radiance:TEXCOORD7; half4 tint:COLOR; half3 norm:TEXCOORD1; float owner:TEXCOORD5; float3 kit:TEXCOORD6; SHADOW_COORDS(2)
             // Keep one Metal varying layout for instanced streets and district surfaces.
@@ -92,6 +93,8 @@ SubShader {
         v2f vert(app v){
             UNITY_SETUP_INSTANCE_ID(v);
             v2f o;
+            if(_ReliefScale>0 && v.coach.x==-42)
+                fitWheels(v.vertex,v.normal,float3(-2.62,2.62,1.125),float2(sign(v.vertex.x)*abs(v.coach.y)*1.125,v.coach.y*2.62));
             o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
             o.radiance=liveLights(o.wp);
             // Use the same world-space gust for neighbouring crowns. Fade it
@@ -108,6 +111,7 @@ SubShader {
             }
             o.pos=liveClip(o.wp);
             o.norm=UnityObjectToWorldNormal(v.normal);
+            if(_ReliefScale>0&&o.norm.y>.99&&abs(o.wp.y+.035)<.003)o.norm=surveyNormal(o.wp);
             o.tint=v.color;
             o.owner=v.owner;
             o.kit=v.kit;
@@ -512,9 +516,13 @@ SubShader {
         #pragma multi_compile_instancing
         #include "UnityCG.cginc"
         #include "LiveRelief.cginc"
+        #include "VehicleGrade.cginc"
+        struct coachInput { float4 vertex:POSITION; float3 normal:NORMAL; float2 coach:TEXCOORD3; UNITY_VERTEX_INPUT_INSTANCE_ID };
         struct output { V2F_SHADOW_CASTER; };
-        output vert(appdata_base v){
+        output vert(coachInput v){
             UNITY_SETUP_INSTANCE_ID(v);
+            if(_ReliefScale>0 && v.coach.x==-42)
+                fitWheels(v.vertex,v.normal,float3(-2.62,2.62,1.125),float2(sign(v.vertex.x)*abs(v.coach.y)*1.125,v.coach.y*2.62));
             liveCaster(v.vertex);
             output o;
             TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)

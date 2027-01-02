@@ -18,7 +18,9 @@
 
 Zone a street, run a metro line under it, then click someone on the pavement and follow them to work. Their commute, rent, health and friendships come from the same simulation that runs the city, so you can change a service and see what it does to one person's day.
 
-**[Live cities](docs/LIVE-PARIS.md)** · Choose **Cities → Real maps**, select a city and open its **Live** card. Paris opens as a playable city. Use **All feeds** to explore observations and replay, or **Crime** beside **Events** to compare recorded counts and see simulated alerts. [External data](#external-data) explains what the app downloads, what works offline and which results the game simulates.
+**[City terrain](Assets/Scripts/LiveParis/README.md#terrain-in-the-regular-game-and-live-mode)** · Paris, San Francisco, New York, London, Tokyo, Barcelona and Dubai use the same public elevation grids in the regular game and Live mode, including at street level.
+
+**[Live cities](docs/LIVE-PARIS.md)** · Choose **Cities → Real maps**, select a city and open its **Live** card. Paris opens as a playable city. Use **All feeds** to explore observations and replay, **Crime** to compare recorded counts and simulated alerts, or [**Rescue**](docs/PARIS-EMERGENCY-MAP.md) to follow pompiers and emergency transfers. [External data](#external-data) explains what the app downloads, what works offline and which results the game simulates.
 
 **[New in Fusion 0.20.5](FUSION-0205.md)** · Build bike lanes, follow taxi pickups and shop deliveries, move a family and inspect the metro ramps.
 
@@ -197,15 +199,15 @@ The [external data reference](docs/EXTERNAL-DATA.md) lists the providers, input 
 
 | Data type | Examples | How it reaches the game |
 | --- | --- | --- |
-| **Static** | Installed maps, playable Paris rail and commuter model, crime statistics, utility infrastructure, drainage, photo-derived façades | [Import scripts](Tools/Maps/README.md) convert source files into [bundled assets](Assets/StreamingAssets/Regions). The installed copy changes with a new build. |
+| **Static** | Installed maps, playable Paris rail and commuter model, crime statistics, fire stations, hospitals, AEDs, historical health profiles, [district datasets](docs/PARIS-DISTRICTS.md), utility infrastructure, drainage, photo-derived façades | [Import scripts](Tools/Maps/README.md) convert source files into [bundled assets](Assets/StreamingAssets/Regions). The installed copy changes with a new build. |
 | **Periodically refreshed** | Viewer timetables, bike networks, traffic archives, Live Paris map, district surveys, public data catalogue | The bundled Mac helper checks for due updates and writes local replacements. The app can use the installed edition offline. [Update schedule](docs/EXTERNAL-DATA.md#background-updates) |
-| **Dynamic** | Aircraft, airport weather, road notices, bike inventories, rain gauges, regional power and service alerts | Unity requests observations directly. The helper also retrieves forecasts, calendars and transit reports. [Polling and expiry](docs/EXTERNAL-DATA.md#runtime-feeds) vary by source. |
+| **Dynamic** | Aircraft, airport weather, road notices, bike inventories, rain gauges, Bélib’ connector states, regional power, service alerts and a weekly Paris flu indicator | Unity requests observations directly. The helper also retrieves forecasts, calendars and transit reports. [Polling and expiry](docs/EXTERNAL-DATA.md#runtime-feeds) vary by source. |
 | **On demand** | Paris **Open data** pins | Searching the catalogue is local. Selecting a layer or requesting another page sends a spatial query to its publisher. [Catalogue and queries](docs/EXTERNAL-DATA.md#on-demand-and-optional-inputs) |
-| **Simulated** | Individual journeys, passenger loads, flood depths and the crime alert feed | Game rules use the inputs above. Changing every frame does not make a value a live observation. |
+| **Simulated** | Individual journeys, passenger loads, flood depths, crime alerts, emergency calls, crew movements, hospital occupancy, maintenance jobs and charging queues | Game rules use the inputs above. Changing every frame does not make a value a live observation. |
 
 ### Checking data health
 
-Select the **Paris clock ›** during play or **Data health** at the bottom of any live map. Select a row to see observation and retrieval times, scheduled coverage, errors or fallback behavior. **Models & events** shows forecast hours and calendar downloads. **Stored data** shows local editions. **Close** returns to the same activity. In Paris, **Back to game** resumes play.
+Select the **Paris clock ›** during play or **Data health** at the bottom of any live map. Select a row to see observation and retrieval times, scheduled coverage, errors or fallback behavior. **Models & events** shows forecast hours and calendar downloads. **Stored data** shows local editions. In Paris, **Emergency** shows facility editions and the reporting week for flu. **Districts** lists the five installed datasets and shows Bélib’ coverage, including the newest report and download time. **Close** returns to the same activity. In Paris, **Back to game** resumes play.
 
 For a repeatable eight-city check, run [the public feed checker](docs/DATA-HEALTH-CLI.md). It writes a searchable HTML report plus CSV and JSON with timestamps and next steps. See [Paris source checks](docs/PARIS-FRESHNESS.md), [provider repairs](docs/PROVIDER-REPAIRS.md) and [how the data affects play](docs/PARIS-DATA-GAMEPLAY.md).
 
@@ -214,6 +216,8 @@ For a repeatable eight-city check, run [the public feed checker](docs/DATA-HEALT
 - **Traffic** requests the same weekday and hour seven days ago. If the entire hour is missing, the game tries the nearest matching hour two to four weeks earlier. Remaining gaps use the archive. Active road notices are a separate feed.
 - The **Métro** viewer and **All feeds → Transit** use refreshed operator schedules. The playable railway, passenger demand and commuter network have their own [installed data](docs/EXTERNAL-DATA.md#playable-paris).
 - **Crime → Recorded** compares official 2024 and 2025 figures for eight categories across all 20 arrondissements. **Simulated alerts** creates district-level reports on the game clock that can guide staffed patrols. The app has no live police dispatch feed.
+- [**Districts**](docs/PARIS-DISTRICTS.md) connects road injury statistics, home sales and reference rents, Dans Ma Rue reports, parks, fountains and Bélib’ charging to the playable city. Inspect locations and try five citywide policies. The **EVs** tab shows how many connectors have recent reports. The other inventories ship with the game. Policy costs appear in the cash statement.
+- [**Rescue**](docs/PARIS-EMERGENCY-MAP.md) routes crews to fictional fires, crashes, floods and medical calls on the playable road network. Try a fire near the map centre, watch the street close, then follow the rescue transfer. Open **Impact** to see resident health changes, fatal outcomes, property damage, insurance payouts and city spending. Additional crews cost $160 per game day and extra treatment capacity costs $100. [City consequences](docs/PARIS-EMERGENCY-MAP.md#city-consequences) persist when you save the branch. [Dispatch rules](docs/PARIS-DISPATCH.md) explain how traffic, weather, health and crowds affect the result. No live emergency calls or patient records enter the game.
 - **Replay** can use up to seven days of locally recorded observations. Coverage depends on what the player received. A first visit can have gaps.
 
 The Mac app includes the updater. Normal use requires no Python installation. See [storage and troubleshooting](docs/EXTERNAL-DATA.md#storage-and-recovery) for cache paths, update logs and offline behavior.

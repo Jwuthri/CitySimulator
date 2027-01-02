@@ -448,6 +448,17 @@ namespace Haven
             Check(Junction.Suggested(map,junction,mask)==0x55,"equal roads");
             map[junction+1].design=Catalog.Avenue;
             Check(Junction.Suggested(map,junction,mask)==0xee,"avenue priority");
+            var localRoads=new Tile[Grid.Count];
+            foreach(int offset in new[]{0,1,-1,Grid.N})localRoads[junction+offset]=new Tile{kind=Kind.Road,level=1};
+            int control=Junction.LocalSigns(localRoads,junction);
+            Check(Junction.Rule(control,0)==RoadSign.Stop&&Junction.Rule(control,1)==RoadSign.Priority&&
+                Junction.Rule(control,3)==RoadSign.Priority,"side street stops at T");
+            localRoads[junction-Grid.N]=localRoads[junction];
+            Check(Junction.LocalSigns(localRoads,junction)==0,"standard crossroads keep lights");
+            localRoads[junction].corridor=12;
+            Check(Junction.LocalSigns(localRoads,junction)==Junction.AllStop,"local crossroads stop");
+            localRoads[junction].junction=Junction.Lights;
+            Check(Junction.LocalSigns(localRoads,junction)==0,"manual lights preserved");
             CheckBend(map);
             CheckStreetRules();
             Debug.Log("Traffic checks passed");

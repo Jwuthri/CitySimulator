@@ -14,6 +14,14 @@ namespace Haven
         }
 
         void CharterNotice(){
+            if(wallet.promiseDay==wallet.Day&&wallet.promiseChange!=0){
+                bool won=wallet.promiseChange>0;
+                if(won){celebrationEnd=Time.unscaledTime+3;celebrationSite=focus;}
+                Notify(won?$"Promise kept   ·   Net grant ${wallet.promiseChange}":$"Promise lost   ·   ${-wallet.promiseChange} forfeited");
+                return;
+            }
+            if(wallet.letter.author>0&&wallet.letter.opened==wallet.Day)
+                Notify(wallet.letter.signature+" needs help   ·   Resident letters");
             var path=wallet.charter;
             if(!path.signed||wallet.Day<=path.start||wallet.Day%30!=0||path.chapter==0||
                 path.completed?[path.chapter-1]!=wallet.Day)return;
@@ -195,6 +203,35 @@ namespace Haven
             Notify(Catalog.Phase(tiles[best])+"   ·   "+tiles[best].build+" days remaining");
         }
 
+        void LetterPin(){
+            var l=wallet.letter;
+            if(l.author<=0||!CityBarVisible||SearchExpanded||dockMenu>=0||InteriorBar||
+               demandPinned||QuayActive||RealRegion.Active||performanceVisible||PendingReview||midnightPending)return;
+            if(l.Pledged&&distance<430){
+                // Numbered markers match the three address buttons in the letter.
+                // They are passive while building so the tool still owns the click.
+                for(int i=0;i<(l.Street?3:1);i++){
+                    int id=i==0?l.home:i==1?l.otherA:l.otherB;
+                    if((uint)id>=tiles.Length)continue;
+                    var t=tiles[id];
+                    var point=t.parcel.Active?t.parcel.Center+Vector3.up*(view.heights[id]+1):SearchPosition(id);
+                    var pixel=cam.WorldToScreenPoint(point);
+                    float x=pixel.x/scale,y=H-pixel.y/scale-38;
+                    if(pixel.z<=0||x<22||x>W-22||y<90||y>BarTop-76)continue;
+                    var ink=sim.ServiceReaches(id,l.issue)?Mint:Gold;
+                    Fill(R(x-1,y+12,2,24),ink);Fill(R(x-14,y-14,28,28),Ink,14);
+                    Txt(R(x-13,y-13,26,26),(i+1).ToString(),14,ink,true,1);
+                }
+            }
+            if(!PassiveCity)return;
+            var rect=R(20,BarTop-60,310,44);
+            for(int i=0;i<hitCount;i++)if(hits[i].Overlaps(rect))return;
+            Card(rect,12);
+            string line=l.Pledged?$"{l.issue}   ·   {l.clearDays}/7   ·   {l.due-wallet.Day} days left":
+                $"Letter   ·   {l.signature}   ·   {l.issue}";
+            if(HudLink(R(rect.x+12,rect.y+3,286,38),line+"    ›",l.Pledged?Gold:Mint))OpenCharter(1);
+        }
+
         void LetterSheet(float x,float y){
             var l=wallet.letter;
             Txt(R(x,y,444,35),"Letters to the mayor",22,White,true);
@@ -206,15 +243,45 @@ namespace Haven
             Fill(R(x+26,y+105,610,1),accent);
             Txt(R(x+26,y+116,612,40),active?l.Request:"No outstanding letter",22,type,true);
             Txt(R(x+26,y+168,612,29),active?l.signature:"The Gazette checks local homes every week.",16,type,true);
-            Txt(R(x+26,y+221,612,28),active?$"Service confirmed for {l.clearDays} of 7 consecutive days.":"Letters and follow-ups appear in the Gazette.",14,type);
+            if(active&&!l.Pledged&&HudLink(R(x+439,y+164,195,33),"Set aside request",accent)){
+                if(sim.PassLetter()){cityEdits++;Close();Notify("Next letter at the weekly review");}
+                return;
+            }
+            string check=active?$"Service confirmed for {l.clearDays} of 7 consecutive days.":"Letters and follow-ups appear in the Gazette.";
+            if(active&&l.issue==LetterTopic.Safety)check=$"Full police coverage   ·   {l.clearDays}/7 days   ·   Staff a nearby police post.";
+            Txt(R(x+26,y+221,612,28),check,14,type);
             for(int d=0;active&&d<7;d++)Fill(R(x+26+d*88,y+204,82,6),d<l.clearDays?accent:Solid(0xd4c8b3),3);
-            Txt(R(x,y+288,665,28),"If the writer moves, the case closes without credit. Check the monthly polls for ward support.",14,Muted);
+            if(!active)Txt(R(x,y+288,665,28),$"Promises kept   {wallet.promisesKept}      ·      Lost   {wallet.promisesLost}",14,Muted);
+            else if(l.Pledged){
+                Txt(R(x,y+272,664,25),$"{l.Scope}   ·   {l.due-wallet.Day} days left   ·   ${l.bond} at stake   ·   ${l.Prize} payout",15,Gold,true);
+                if(l.Street){
+                    int[] lots={l.home,l.otherA,l.otherB};
+                    for(int i=0;i<lots.Length;i++){
+                        int lot=lots[i];
+                        string state=sim.ServiceReaches(lot,l.issue)?"Served":"Needs help";
+                        if(Button(R(x+i*223,y+303,215,36),(i+1)+"    "+Location(lot)+"    "+state)){
+                            Close();GoToLot(lot,85);StreetCard(lot);return;
+                        }
+                    }
+                }else Txt(R(x,y+306,662,30),"Keep the writer at home with seven uninterrupted days of service.",14,Pearl);
+            }else if(!l.tried&&ResidentLetter.Missing(l.issue,tiles[l.home])){
+                bool street=sim.StreetPartners(out _,out _);
+                Txt(R(x,y+273,665,24),"Optional pledge   ·   Lose the stake if the writer moves or you miss the deadline.",14,Pearl);
+                void Accept(bool block){
+                    if(!sim.MakePromise(block)){Notify("Check funds and service coverage");return;}
+                    cityEdits++;Close();GoToLot(l.home,160);Notify("Promise made to "+l.signature);
+                }
+                if(Button(R(x,y+301,323,40),"One home    $100 → $320    30 days")){Accept(false);return;}
+                if(street){
+                    if(PrimaryButton(R(x+331,y+301,333,40),"Three homes    $300 → $950    45 days")){Accept(true);return;}
+                }else Txt(R(x+337,y+302,324,38),"No matching pair of nearby homes",13,Muted);
+            }else Txt(R(x,y+286,664,32),l.tried?"Deadline missed. You can still resolve the letter.":"Keep the service running to resolve the letter.",14,Pearl);
             if(Button(R(x,y+354,171,42),"Gazette")){Gazette(0);return;}
             if(!active)return;
             if(Button(R(x+179,y+354,148,42),"Meet writer")){OpenConnection(l.author,true);return;}
             if(Button(R(x+335,y+354,136,42),"Visit home")){Close();GoToLot(l.home,75);StreetCard(l.home);return;}
             var kind=l.issue switch{LetterTopic.Road=>Kind.Road,LetterTopic.Power=>Kind.Power,LetterTopic.Water=>Kind.Water,
-                LetterTopic.School=>Kind.School,LetterTopic.Clinic=>Kind.Clinic,_=>Kind.Park};
+                LetterTopic.School=>Kind.School,LetterTopic.Clinic=>Kind.Clinic,LetterTopic.Safety=>Kind.Police,_=>Kind.Park};
             if(PrimaryButton(R(x+479,y+354,185,42),"Build   ·   "+Names[(int)kind])){GoToLot(l.home,185);PickTool((int)kind);}
         }
 

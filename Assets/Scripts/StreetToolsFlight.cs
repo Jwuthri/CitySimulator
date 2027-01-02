@@ -7,6 +7,34 @@ namespace Haven
 {
     public sealed partial class Mayor
     {
+        void CheckRoadDrag(Action<bool,string> check){
+            int cash=wallet.Money,start=Index(46,58),corner=start+4,end=corner+3*N;
+            streetDrag.Begin(anchor=start);
+            streetDrag.Move(corner);
+            streetDrag.Move(hover=end);
+            Preview();
+            check(problem==null&&!diagonal&&streetQuote.count==8&&roadStroke[4]==corner,
+                "draw follows a corner across skipped input frames");
+            streetDrag.Move(hover=end-N);
+            Preview();
+            check(streetQuote.count==7&&!brush.Contains(end),"backtracking shortens the road");
+            int block=corner+N;
+            var before=tiles[block];
+            tiles[block].publicPath=true;
+            Commit(true);
+            check(blockedRoadCell==block&&problem=="Public path in the way"&&
+                  wallet.Money==cash&&tiles[start].kind==Kind.Empty,"blocked drag is atomic");
+            tiles[block]=before;
+            Preview();
+            int quotePrice=price;
+            Commit(true);
+            check(quotePrice>0&&wallet.Money==cash-quotePrice&&tiles[corner].kind==Kind.Road&&
+                  tiles[hover].kind==Kind.Road&&tiles[end].kind==Kind.Empty,"one purchase for the stroke");
+            Cancel();UndoEdit();
+            check(wallet.Money==cash&&tiles[start].kind==Kind.Empty&&tiles[corner].kind==Kind.Empty&&
+                  tiles[end-N].kind==Kind.Empty,"one undo restores the whole stroke");
+        }
+
         IEnumerator CheckLineHistory(Func<string,IEnumerator> photo,int id,Action<bool,string> check){
             PickTool(0);SetSpeed(0);
             int day=wallet.Day;

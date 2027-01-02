@@ -89,6 +89,13 @@ namespace Haven
                 if(high&&!Core(a,b,both,trial))continue;
                 Pack(10,9);Pack(7,7);Pack(6,6);
                 if(rooms.Count==0)Pack(5,6);
+                // A narrow house beside a garage can still fit a 2 x 3 m
+                // room alongside the metre-wide access path.
+                if(rooms.Count==0&&bounds.width<=10.01f){
+                    Pack(4,6);
+                    // Long single-storey studios can place the bed lengthwise.
+                    if(!high&&rooms.Count==0)Pack(3,8);
+                }
                 if(rooms.Count!=0)break;
                 if(!high)return;
                 int core=Index(landing.min+new Vector2(.25f,1.25f));

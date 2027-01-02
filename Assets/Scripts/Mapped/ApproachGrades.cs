@@ -36,7 +36,7 @@ namespace Haven
         }
     }
 
-    internal sealed partial class DistrictLife
+    public sealed partial class RealRegion
     {
         readonly Vector4[] axes=new Vector4[4],extents=new Vector4[4];
         readonly float[] nearestCuts=new float[4];
@@ -44,7 +44,11 @@ namespace Haven
         // An at-grade cross street immediately above the entrance cannot
         // follow a lowered ramp. Keep those portals at their surveyed datum.
         readonly HashSet<MapFeature> levelEntries=new();
+        bool checkedEntrances;
         void CheckEntrances(RealRegion region){
+            checkedEntrances=true;
+            if(banksAtMouths.Count==0)return;
+            var graph=MappedStreets.For(region);
             foreach(var f in region.banksAtMouths){
                 Vector3 start=f.points[0],axis=(f.points[1]-start).normalized;
                 var target=start+axis*6;
@@ -62,7 +66,8 @@ namespace Haven
         }
         internal void ApproachRelief(Vector3 center,float distance){
             cuts=0;
-            var region=RealRegion.Current;
+            var region=this;
+            if(!checkedEntrances&&distance<240)CheckEntrances(this);
             if(region!=null&&distance>0&&distance<240)foreach(var f in region.banksAtMouths){
                 var p=f.points[0];
                 float x=p.x-center.x,z=p.z-center.z,d=x*x+z*z;
@@ -86,7 +91,7 @@ namespace Haven
             Shader.SetGlobalVectorArray("_MouthWidths",extents);
         }
         // Same displacement as LiveRelief, including labels on a cut.
-        float CutDepth(Vector3 p){
+        internal float CutDepth(Vector3 p){
             float deepest=0;
             for(int i=0;i<cuts;i++){
                 Vector4 a=axes[i];float x=p.x-a.x,z=p.z-a.y;

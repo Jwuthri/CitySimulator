@@ -11,8 +11,9 @@ namespace Haven
             (panel==Panel.Metro&&utilitySection||ParisNetworkLayer&&(panel==Panel.Layers||panel==Panel.None));
         float ParisFactor(bool water){
             var s=liveParis;
-            if(!water&&s.power.Recent(s.data.now))return s.power.demand/s.utilities.regionalMW;
-            return s.utilities.Factor(water,localTime);
+            if(water)return s.utilities.Factor(true,localTime);
+            float grid=s.power.Recent(s.data.now)?s.power.demand/s.utilities.regionalMW:s.utilities.Factor(false,localTime);
+            return grid+(sim.localParis?.Charging?.PowerKW??0)/s.utilities.kilowatts;
         }
         void DrawParisNetworks(){
             liveParis.utilities.Draw(cam,distance,panel==Panel.Metro?3:layer==Layer.Water?1:2,

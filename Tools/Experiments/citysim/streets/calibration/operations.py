@@ -266,12 +266,12 @@ def target(base, prev, estimate, items):
     return prior
 
 
-def trial():
+def trial(destination=FOLDER):
     r, d, cfg, items, t, city, ids, times, source = model()
     z = read(FOLDER / "trace.npz")
     base = read(WORK / "spatial.npz")
     prev = read(od.FOLDER / "spatial.npz")
-    estimate = read(FOLDER / "prior.npz")
+    estimate = read(destination / "prior.npz")
     if (
         not np.array_equal(ids, z.ids)
         or not np.array_equal(times, z.depart)
@@ -304,7 +304,7 @@ def trial():
     s = Samples(items)
     result, pred = evaluate({"extra": 0, "capacity": cfg["params"]["capacity"]}, r, d, s, weight)
     np.savez(
-        FOLDER / "spatial.npz",
+        destination / "spatial.npz",
         ix=selected,
         ids=d.row,
         depart=d.depart,

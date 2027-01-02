@@ -136,7 +136,9 @@ namespace Haven
             }
             float pace=goal.Style==7?1.06f:1.24f;
             float before=progress;
-            float target=Min(goal.RouteMeter,progress+Max(pace,goal.Speed*1.2f)*dt);
+            float incline=CityGrade.Slope(pose.Position,pose.Forward);
+            float ease=Clamp(1-Max(0,incline)*2.2f-Max(0,-incline-.07f)*1.4f,.44f,1);
+            float target=Min(goal.RouteMeter,progress+Max(pace,goal.Speed*1.2f)*dt*ease);
             var reason=TrafficHold.None;
             if(next<marks.Count){
                 var m=marks[next];

@@ -27,6 +27,7 @@ import requests
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "Tools/Maps"))
 import live_pulse as pulse
+import paris_charging
 from regions import regions
 
 UTC = dt.UTC
@@ -176,6 +177,7 @@ def urls(i):
             "bikes",
             "https://velib-metropole-opendata.smovengo.cloud/opendata/Velib_Metropole/station_status.json",
         )
+        yield "charging", paris_charging.LIVE
         yield "bike_mirror", PARIS + "velib-disponibilite-en-temps-reel/exports/json"
         yield "roads", PARIS + "circulation_evenement/exports/json"
         yield (
@@ -318,6 +320,30 @@ def direct(i, name, url):
             elif time.time() - published > limit:
                 result["status"] = "stale"
         return result
+    if name == "charging":
+        sites = json.loads(paris_charging.OUTPUT.read_text())["sites"]
+        playable = {port for s in sites if paris_charging.inside(s) for port in s["ids"]}
+        ids = {r.get("id_pdc") for r in data}
+        if (not 1800 <= len(data) <= 8000 or not all(ids) or len(ids) != len(data)
+                or not playable or len(ids & playable) < .9 * len(playable)):
+            raise ValueError("Invalid Bélib’ export size, connector IDs or coverage")
+        known = {"Disponible", "Occupé (en charge)", "En maintenance", "Mise en service planifiée"}
+        times, now = [], time.time()
+        for row in data:
+            if row["id_pdc"] in playable and row.get("statut_pdc") in known and row.get("last_updated"):
+                try:
+                    observed = stamp(row["last_updated"])
+                except ValueError:
+                    continue
+                if observed <= now + 60:
+                    times.append(observed)
+        recent = sum(now - t <= 1200 for t in times)
+        result = sample(len(times), times, 1200, "Connector update", at=now,
+                        detail=f"{recent}/{len(playable)} playable ports updated within 20 min, {len(data)} exported")
+        if times:
+            result.update(source_utc=iso(max(times)), age_s=round(now - max(times), 1),
+                          status="stale" if not recent else "partial" if recent < len(playable) else "success")
+        return result
     if name == "power":
         times = [
             stamp(q["date_heure"])
@@ -387,6 +413,7 @@ def adapters(i):
         yield "stadiums", pulse.paris_events.stadiums
         yield "civic", pulse.paris_events.civic
         yield "vigilance", pulse.paris_river_bulletin
+        yield "flu", pulse.paris_flu
         yield "localweather", pulse.paris_quarter_hour
     if i in (6, 7, 9, 10, 11):
         yield "swell", pulse.swell
@@ -431,6 +458,8 @@ def adapter(i, name, func, folder):
         return result
     if name == "vigilance":
         return sample(len(rows), times, 86400, "IF5 publication", doc["source"])
+    if name == "flu":
+        return sample(len(rows), times, 21 * 86400, "completed week start", doc["source"])
     if name == "localweather":
         return sample(len(rows), times, 900, "model valid quarter hour", doc["source"])
     measured = name in ("beaches", "roadstate") or (name == "level" and i <= 8)
@@ -506,6 +535,8 @@ def classify(i, name, kind, result, calls, diagnostic, checked):
     action = ACTION[result["status"]]
     if any(c.get("http") == 429 for c in calls):
         action = "Rate limited. Honor Retry-After or wait at least 900s if absent."
+    elif name == "charging" and result["status"] in ("partial", "stale"):
+        action = "Use recent connector states only. Model all remaining bays, including ports with old state changes."
     elif name == "road_counts" and result["status"] == "empty":
         action = "Check the same local hour two to four weeks earlier, then the reference archive."
     elif name == "batobus" and result["status"] == "empty":

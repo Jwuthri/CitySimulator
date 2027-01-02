@@ -152,6 +152,11 @@ namespace Haven
             float width=right-left;
             var entry=t.wings.Entrance(parcel.fit.Width,parcel.fit.Depth);
             doorX=Clamp(entry.center.x,left+1.3f,right-1.3f);
+            if(parcel.streetLot&&width<=10.1f&&width>=7.9f&&t.kind==Kind.Homes&&t.shellSetback==2&&
+               t.rules.parking==0&&!t.district.Active){
+                int side=(parcel.FrontSeed/23)%3-1;
+                doorX=(left+right)*.5f+side*(width*.5f-1.85f);
+            }
             doorZ=float.MaxValue;
             garageLeft=float.MaxValue;garageRight=float.MinValue;
             var parking=new SitePatches(t.wings.site,parcel.fit.Width,parcel.fit.Depth);
@@ -162,7 +167,7 @@ namespace Haven
             float setback=Min(rear-5.65f,(house?Min(3,rear*.14f):.84f)+t.district.setback);
             if(!t.district.Active&&t.blockForm==0&&!t.mapped&&rear>13&&Bay.World==0&&
                (t.shellSetback==2||t.shellSetback==0&&!t.retainShell&&(house||t.kind==Kind.Shops)))
-                setback+=.24f*((parcel.FrontSeed/11)%5);
+                setback+=(parcel.streetLot&&width<=10.1f&&t.kind==Kind.Homes&&t.rules.parking==0?.55f:.24f)*((parcel.FrontSeed/11)%5);
             float ratio=Clamp(t.rules.building*.01f,.15f,.8f);
             bool mill=t.kind==Kind.Industry;
             court=!mill&&!house&&width>=23&&rear>=23&&(t.blockForm==3||t.blockForm==0&&ratio>=.42f);
@@ -172,6 +177,9 @@ namespace Haven
             float u0=left+band,u1=right-band;
             if(ell){if((parcel.address&1)==0)u1=500;else u0=-500;}
             if(house){u0=left+width*.11f;u1=right-width*.11f;}
+            // Leave room for projecting trim on both party walls.
+            bool terrace=parcel.streetLot&&width<12&&t.kind==Kind.Homes&&!house;
+            if(terrace){u0=left+.10f;u1=right-.10f;}
             float finish=Min(rear-.65f,setback+Max(5,ratio*rear/(house?.78f:1)));
             float v0=finish,v1=finish;
             if(court||ell){
@@ -241,7 +249,7 @@ namespace Haven
                 if(Catalog.Mixed(t)||t.kind==Kind.Shops||t.kind==Kind.Offices)
                     Piece(i,j,k,-500,500,0,setback);
                 if(!court&&!ell){
-                    Piece(i,j,k,house?u0:-500,house?u1:500,setback,finish);return;
+                    Piece(i,j,k,house||terrace?u0:-500,house||terrace?u1:500,setback,finish);return;
                 }
                 for(int col=0;col<3;col++){
                     float x0=col==0?-500:col==1?u0:u1,x1=col==0?u0:col==1?u1:500;

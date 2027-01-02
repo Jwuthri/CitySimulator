@@ -6,6 +6,31 @@ namespace Haven
 {
     public sealed partial class Mayor
     {
+        // The contracted crew takes away existing refuse only. New waste
+        // still needs regular collection. Requote before charging the city.
+        int BlockPickup(int home,Edit order=null){
+            if(midnightPending||wallet.Insolvent||!CanEdit(home)||tiles[home].kind!=Kind.Homes)return 0;
+            int cost=0;
+            for(int dz=-3;dz<=3;dz++)for(int dx=-3;dx<=3;dx++){
+                if(!Inside(home%N+dx,home/N+dz))continue;
+                int id=home+dx+dz*N;
+                ref var n=ref tiles[id];
+                if(n.refuse<=0||!NetworkJob.SameBlock(tiles[home],n,dx,dz)||!CanEdit(id)||!sim.ServiceRoute(home,id))continue;
+                cost+=35+Min(5000,n.refuse);
+                if(order!=null){order.ids.Add(id);order.before.Add(n);}
+            }
+            return cost>0?cost+80:0;
+        }
+        bool OrderPickup(int home,int quote){
+            var order=new Edit{price=quote,rescueDay=wallet.Day};
+            if(quote<=0||quote!=BlockPickup(home,order))return false;
+            if(wallet.Money<quote){Notify("Not enough money for a cleanup");return false;}
+            foreach(int id in order.ids)tiles[id].refuse=0;
+            wallet.Money-=quote;Record(order);ApplyEdit(order);
+            Notify($"Cleared {order.ids.Count} homes   ·   Regular collection still needed");
+            return true;
+        }
+
         // A quote is disposable. Check the live site again when the player orders work.
         enum Intervention:byte { Wait,Repair,Reopen,Convert,Homes }
         struct RescueQuote

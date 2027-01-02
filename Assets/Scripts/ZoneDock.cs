@@ -18,7 +18,7 @@ namespace Haven
         Vector2Int priorSize,priorFixed;
         LotRules priorRules;
         static readonly string[] dockModes={"Multi","Single","Fill","Draw"};
-        static readonly string[] dockHints={"Drag from a curb dot along the street to divide a row","Click beside a street for one lot","Click inside or drag to fill it","Click two curb dots, then each corner. Click the first dot to close. Alt releases snapping"};
+        static readonly string[] dockHints={"Drag from a curb dot along the street to divide a row","Click beside a street for one lot","Click inside or drag to fill it","Draw along a street. Enter or click the first dot to close. Alt releases snapping"};
         static readonly int[] modeGlyph={55,56,58,57};
         static readonly int[] brushGlyph={35,62,42,24,5,63};
         static readonly string[] brushName={"Building","Paving","Parking","Erase","Trees","Shrubs"};
@@ -77,22 +77,30 @@ namespace Haven
             if(!reviewingRow)return;
             if(pinnedLots.Contains(RowId(rowIndex))){Notify("Unpin this lot first");return;}
             beforeBrush=(rowLots,followRoad,paintLots,freeShape,tool);
-            queuedBrush=-1;PaintAddress();ChooseBrush(brush);
+            queuedBrush=-1;PaintAddress();finePaint=true;ChooseBrush(brush);
         }
         void ChooseBrush(int brush){
             dockBrush=brush;paintDiagram=default;
             siteTool=brush==0?SiteUse.Building:brush==1?SiteUse.Paving:brush==2?SiteUse.Parking:SiteUse.Grass;
             plantTool=brush==4?PlantChoice.Tree:brush==5?PlantChoice.Shrub:PlantChoice.Auto;
             plantVariety=0;hintUntil=0;
-            if(brush==0&&keepShell){keepShell=false;DisplayDesign();}
+            if(brush==0)keepShell=false;
+            DisplayDesign();
         }
         void ZonePaintDock(){
             var t=Proposal(draft,out int cost,out string error);
             float x=DockX,y=H-157;
+            WholeBuildingBar(x+100,y-48,true);
             JadePanel(R(x,y,DockWidth,64),30);
             LandWheel(new Vector2(x+51,y+32));
             Txt(R(x+101,y+4,188,27),brushName[dockBrush]+"   ·   "+Money(rowBill-Catalog.Price(reviewTiles[rowIndex])+cost),15,White,true);
-            Txt(R(x+101,y+31,195,24),error??(Time.unscaledTime<hintUntil?wingHint:"Drag on the lot"),13,error==null?JadeLight:Rose);
+            if(DetailBrush&&error==null&&Time.unscaledTime>=hintUntil){
+                var size=DesignSize;
+                var toggle=R(x+100,y+30,193,27);
+                Fill(toggle,finePaint?SeaGlass:JadeDark,10);Outline(toggle,Rim,10);
+                Txt(toggle,$"{PaintSize}×{PaintSize}   ·   {(size.x-2)/PaintSize:0.##} × {(size.y-2)/PaintSize:0.##} m",12,Mint,true,1);
+                if(Action(toggle,"Switch between fine and full building tiles"))ToggleDetail();
+            }else Txt(R(x+101,y+31,195,24),error??(Time.unscaledTime<hintUntil?wingHint:"Drag on the lot"),13,error==null?JadeLight:Rose);
             if(DockButton(R(x+303,y+14,36,36),56,"Rectangle brush",rectanglePaint))rectanglePaint=!rectanglePaint;
             if(DockButton(R(x+344,y+14,36,36),54,"Undo stroke",false,designUndo.Count>0))RecallDesign();
             if(DockButton(R(x+385,y+14,36,36),24,"Discard paint")){FinishPlan(false);return;}
@@ -125,7 +133,7 @@ namespace Haven
             var thumb=id==1?R(Clamp(pos-36,track.x,track.xMax-72),track.y,72,26):R(pos-21,track.y,42,26);
             Fill(thumb,zoneSlider==id||hot?Brass:Solid(0x416e63),13);
             Outline(thumb,zoneSlider==id||hot?White:Brass,13);
-            Txt(thumb,id==1?(rule.minFloors==value?$"Exact {value}":$"{rule.minFloors} – {value}"):value+unit,13,zoneSlider==id||hot?JadeDark:White,true,1);
+            Txt(thumb,id==3&&CompactHomeFrontage&&SmallPlots&&!reviewingRow&&rule.AutoTerrace?"Auto":id==1?(rule.minFloors==value?$"Exact {value}":$"{rule.minFloors} – {value}"):value+unit,13,zoneSlider==id||hot?JadeDark:White,true,1);
             if(!editable)return;
             if(hot&&e.type==EventType.MouseDown&&e.button==0){
                 sliderOrigin=value;zoneSlider=id;preSliderUndo=undoStreet;
@@ -148,7 +156,7 @@ namespace Haven
                 }else{
                     if(id==1){rule.maxFloors=(byte)next;rule.minFloors=(byte)Min(next,rule.minFloors);}
                     if(id==2){rule.building=(byte)next;rule.parking=(byte)Min(rule.parking,90-next);}
-                    if(id==3){rule.parking=(byte)next;rule.building=(byte)Min(rule.building,90-next);}
+                    if(id==3){rule.parkingSpecified=true;rule.parking=(byte)next;rule.building=(byte)Min(rule.building,90-next);}
                     BatchRules(rule);
                 }
             }
@@ -176,7 +184,11 @@ namespace Haven
             if(DockButton(R(x+14,top,36,36),22,"Add another run of lots",addingLots,held&&CanExtend)){
                 if(addingLots)ResumeBatch();else NextStroke();return;
             }
-            if(DockButton(R(x+55,top-3,42,42),53,"Buy all lots · Enter",held&&rowError==null,held&&rowError==null)){BuyBatch();return;}
+            bool drawing=DrawingZone&&corners.Count>0;
+            bool confirm=drawing?corners.Count>=4:held&&rowError==null;
+            if(DockButton(R(x+55,top-3,42,42),53,drawing?"Close outline · Enter":"Buy all lots · Enter",confirm,confirm)){
+                if(drawing)FinishOutline();else BuyBatch();return;
+            }
             if(held){
                 var badge=R(x+84,top-9,22,20);
                 Fill(badge,Brass,10);Outline(badge,JadeDark,10);
@@ -211,11 +223,15 @@ namespace Haven
                 Fill(R(at.x-51,at.y-36,102,24),Ink,8);
                 Txt(R(at.x-51,at.y-36,102,24),"Open curb",13,White,true,1);
             }
+            if(drawing)note=corners.Count<4?null:problem;
             int mode=FreeLot?3:Painting?2:SingleLot?1:0;
             string guide=reviewingRow?p!=null?$"Lot {rowIndex+1}    {size.x} × {size.y} m    {p.fit.area} m²":$"Lot {rowIndex+1}    {size.x} × {size.y} m":
-                FreeLot&&corners.Count>0?corners.Count<2?"Pick second curb dot":corners.Count<4?"Add a corner":"Click first dot to close":mode==0?"Drag along curb dots":mode==1?"Drag from a curb dot":mode==2?"Click inside or drag":"Pick first curb dot";
+                FreeLot&&corners.Count>0?corners.Count<2?"Pick second curb dot":corners.Count<4?"Add a corner":"Enter to review":mode==0?"Drag along curb dots":mode==1?"Drag from a curb dot":mode==2?"Click inside or drag":"Pick first curb dot";
             if(queuedBrush>=0&&!reviewingRow)guide=brushName[queuedBrush]+" · draw a lot";
-            if(reviewingRow)guide=$"Lot {rowIndex+1}  ·  "+(QuotePermit(rowIndex)==Permit.Review?"Under review":Short(QuotePermit(rowIndex)));
+            if(reviewingRow){
+                var permit=QuotePermit(rowIndex);
+                guide=permit==Permit.Both?"Needs power and water":$"Lot {rowIndex+1}  ·  "+(permit==Permit.Review?"Under review":Short(permit));
+            }
             Txt(R(x+282,y-34,180,24),note??guide,12,note!=null?Rose:JadeLight,true);
             if(DockButton(R(x+470,top,36,36),48,"More zoning tools")){
                 if(addingLots)ResumeBatch();

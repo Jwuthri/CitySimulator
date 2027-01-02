@@ -9,16 +9,16 @@ namespace Haven {
     [Serializable] public struct CashBasis {
         public bool known;
         public int day,cash,debt,reserve;
-        public long edits,sales,operations,taxes,interest,housing,yieldPaid,other;
+        public long edits,sales,operations,taxes,interest,housing,yieldPaid,other,rescue,districts;
         public HousingFlows sources;
         public static CashBasis At(CityState s)=>new CashBasis{
             known=true,day=s.Day,cash=s.Money,debt=s.Debt,reserve=s.Reserve,edits=s.editSpend,
             sales=s.landProceeds,operations=s.paidOperations,taxes=s.accruedTax,interest=s.paidInterest,
-            housing=s.HousingRevenue-s.HousingSpending,sources=s.housingFlows,yieldPaid=s.fundIncome,other=s.civicReceipts
+            housing=s.HousingRevenue-s.HousingSpending,sources=s.housingFlows,yieldPaid=s.fundIncome,other=s.civicReceipts,rescue=s.rescueLedger.Spent,districts=s.districtSpending
         };
         public long Unexplained(CityState s)=>s.Money-(long)cash+s.editSpend-edits-(s.landProceeds-sales)-
             (s.paidOperations-operations)-(s.Debt-debt)+(s.paidInterest-interest)+(s.Reserve-reserve)-
-            (s.HousingRevenue-s.HousingSpending-housing)-(s.fundIncome-yieldPaid)-(s.civicReceipts-other);
+            (s.HousingRevenue-s.HousingSpending-housing)-(s.fundIncome-yieldPaid)-(s.civicReceipts-other)+(s.rescueLedger.Spent-rescue)+(s.districtSpending-districts);
     }
     public sealed partial class CityState {
         public HousingFlows housingFlows,pendingHousing;
@@ -49,9 +49,11 @@ namespace Haven {
             long ops=now.operations-from.operations,finance=now.debt-from.debt-(now.interest-from.interest);
             long edits=from.edits-now.edits,sales=now.sales-from.sales,fund=now.yieldPaid-from.yieldPaid;
             long reserve=from.reserve-now.reserve,other=now.other-from.other;
-            long rest=now.cash-(long)from.cash-edits-sales-ops-finance-reserve-housing-fund-other;
+            long rescue=from.rescue-now.rescue;
+            long districts=from.districts-now.districts;
+            long rest=now.cash-rescue-districts-(long)from.cash-edits-sales-ops-finance-reserve-housing-fund-other;
             void LineAt(int i,string label,long value,bool strong=false){
-                float top=y+80+25*i;
+                float top=y+80+(25-(rescue==0?0:1)-(districts==0?0:2))*i;
                 if(strong)Fill(R(x-5,top,461,24),Recess,4);
                 Txt(R(x+4,top,292,24),label,14,strong?White:Pearl,strong);
                 Txt(R(x+294,top,152,24),Dollars(value),15,value<0?Rose:strong?Mint:White,true,2);
@@ -71,8 +73,11 @@ namespace Haven {
             LineAt(12,"    Property taxes",levy);
             LineAt(13,"    Housing aid",-aid);
             LineAt(14,"    Timing and prior balances",housing-fees-transfer-levy+aid);
-            LineAt(15,"Unclassified cash",rest);
-            LineAt(16,"Closing cash   ·   Day "+now.day,now.cash,true);
+            int row=15;
+            if(rescue!=0)LineAt(row++,"Paris rescue and extra coverage",rescue);
+            if(districts!=0)LineAt(row++,"Paris district policies",districts);
+            LineAt(row++,"Unclassified cash",rest);
+            LineAt(row,"Closing cash   ·   Day "+now.day,now.cash,true);
         }
     }
 }

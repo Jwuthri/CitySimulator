@@ -7,10 +7,6 @@ using static UnityEngine.Mathf;
 // at the end of the index buffer so they blend over seats in the same draw.
 internal static class CarParts
 {
-    static readonly Vector2[] axles={
-        new(-1.30f,1.13f),new(-1.39f,1.20f),new(-1.26f,1.36f),new(-1.38f,1.32f),
-        new(-1.23f,1.27f),new(-1.30f,1.43f),new(-1.25f,1.75f),new(-1.66f,1.80f)
-    };
     // Window sill, roof rail, front and rear lamp heights
     static readonly Vector4[] sections={
         new(.985f,1.36f,.737f,.924f),new(.885f,1.18f,.635f,.873f),
@@ -57,7 +53,7 @@ internal static class CarParts
         for(int j=0;j<tri.Length;j+=3){
             int a=tri[j],b=tri[j+1],c=tri[j+2];
             var center=(p[a]+p[b]+p[c])/3;
-            float z=center.z<0?axles[id].x:axles[id].y;
+            float z=center.z<0?Haven.CarMotion.Axles[id].x:Haven.CarMotion.Axles[id].y;
             float dy=center.y-cylinder,dz=center.z-z;
             if(close && Abs(center.x)>halfWidth*.61f && dy*dy+dz*dz<cylinder*cylinder*1.009f){
                 for(int k=0;k<3;k++){

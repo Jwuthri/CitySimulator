@@ -81,6 +81,8 @@ namespace Haven
                 rows.Clear();
                 if(group==0)Observations(s,rain);
                 else if(group==1)Conditions(s);
+                else if(group==3&&city.Paris)Emergency(s);
+                else if(group==4&&city.Paris)Districts(s);
                 else Editions(s);
                 selected=Math.Min(selected,Math.Max(0,rows.Count-1));
             }
@@ -161,6 +163,59 @@ namespace Haven
                         off,receiptOnly:true,state:b.CanUseBoard?"Received":"Schedule");
                 }
             }
+            void Emergency(LiveParisSession s){
+                var e=s.emergency;
+                if(e==null){
+                    Add("Rescue","Unavailable","—","With app","Could not load the emergency directories.","See player log.",true);
+                    return;
+                }
+                var h=e.health;
+                var flu=s.pulse.Source("flu");
+                bool fresh=h.HasProfile&&ParisHealth.Eligible(flu,now,out _);
+                long week=flu?.observed??0;
+                Add("Flu · Paris",fresh?"Weekly":flu==null?"No data":"Expired",week>0?Duration(now-week):"—","Daily",
+                    "Santé publique France · Share of emergency visits for flu, completed week.",
+                    "Week of   "+Clock(week)+"     ·     Retrieved   "+Clock(flu?.received??0),!fresh);
+                Add("ED attendance",h.HasProfile?"Historical":"Fallback","2017–2023","With app",
+                    "DREES · Paris seasonality and 2023 daily mean. Simulated care demand.",
+                    h.HasProfile?"2,556 days and 156 weekly flu reference values.":"Using the 2023 mean.",!h.HasProfile);
+                Add("Pompiers","Historical",e.fire.edition,"With app","BSPP activity across the brigade area. Crews and calls simulated.",
+                    "2016 directory · "+e.stations.Count+" stations on playable roads.");
+                Add("Emergency care","Historical","2025","With app","DREES SAE / FINESS · Annual visits guide simulated treatment capacity.",
+                    e.hospitals.Count+" emergency sites on playable roads. No live occupancy.");
+                Add("Transport AEDs","Installed","2026–27","With app","RATP / SNCF Gares & Connexions · Station defibrillator locations.",
+                    e.aeds.Count+" on map. Availability unknown.");
+            }
+            static readonly string[] districtSources={
+                "Injury crashes","Sales and rents","Street reports","Parks and fountains","Charging sites"
+            };
+            static readonly string[] districtUses={
+                "Historical injury collisions guide simulated calls by hour and area.",
+                "Sale prices and reference rents adjust home appraisals.",
+                "Historical complaints guide cleaning, collection and repairs.",
+                "Published access and capacity estimates shape heat relief.",
+                "The installed directory connects reported states to simulated queues."
+            };
+            void Districts(LiveParisSession s){
+                for(int i=0;i<districtSources.Length;i++){
+                    var l=s.districts?.layers[i];
+                    if(l==null){
+                        Add(districtSources[i],"Missing","—","With app","Using ordinary game rules.","See the player log.",true);
+                        continue;
+                    }
+                    bool fallback=l is ParisRoadRisk&&l.points.Count==1;
+                    Add(districtSources[i],fallback?"Fallback":"Installed",l.edition,"With app",districtUses[i],
+                        $"{l.source}   ·   {l.points.Count:N0} mapped locations   ·   {districtTabs[i]}",fallback);
+                }
+                var ev=s.districts?.Charging;
+                if(ev==null)return;
+                var c=ev.Coverage(now);
+                string state=c.issue!=null?"Error":c.recent==0?"Modeled":c.recent<c.total?"Partial":"Recent";
+                Add("Bélib’ reports",state,c.newest>0?Duration(now-c.newest):"—","5 min in play",
+                    $"{c.recent:N0} of {c.total:N0} ports updated in 20 min. Other bays use modeled availability.",
+                    $"Newest   {Clock(c.newest)}     ·     Downloaded   {Clock(c.received)}   {c.issue}",
+                    c.recent<c.total||c.issue!=null);
+            }
             void Editions(LiveParisSession s){
                 var u=s.updates;
                 if(!city.Paris){
@@ -225,7 +280,10 @@ namespace Haven
         }
 
         const float HealthWidth=676;
-        static Rect HealthTab(float x,int i)=>R(x+18+i*164,150,160,36);
+        Rect HealthTab(float x,int i){
+            int width=liveParis?.Paris==true?128:164;
+            return R(x+18+i*width,150,width-4,36);
+        }
         void DataHealthBoard(LiveParisSession s){
             var view=s.health;
             float x=W-HealthWidth-16;
@@ -237,9 +295,9 @@ namespace Haven
             Txt(R(x+22,101,167,38),"Data health",23,White,true);
             Txt(R(x+194,105,309,30),s.place.name+"   /   "+s.data.local.ToString("HH:mm:ss")+" local",14,LiveMuted);
             if(Button(R(card.xMax-98,103,79,32),"Close   ×"))view.open=false;
-            string[] labels={"Observations","Models & events","Stored data"};
-            for(int i=0;i<3;i++)if(Button(HealthTab(x,i),labels[i],view.group==i))view.Select(i);
-            bool stored=view.group==2;
+            string[] labels={"Observations","Models & events","Stored data","Emergency","Districts"};
+            for(int i=0;i<(s.Paris?5:3);i++)if(HudTab(HealthTab(x,i),labels[i],view.group==i,null,s.Paris?13:14))view.Select(i);
+            bool stored=view.group>=2;
             Txt(R(x+24,191,226,28),stored?"Dataset":"Source",13,LiveMuted,true);
             Txt(R(x+270,191,118,28),"Status",13,LiveMuted,true);
             Txt(R(x+397,191,124,28),stored?"Date":"Age",13,LiveMuted,true);

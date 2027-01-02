@@ -129,21 +129,7 @@ def train():
         for k in (kernel + 0.5 * same, kernel + 0.2 * near, kernel + 0.45 * same + 0.15 * near)
     )
     score = train & ~ring
-    predictions = []
-    scores = []
-    for i, (x, kernel) in enumerate(variants):
-        model = ExtraTreesRegressor(
-            n_estimators=180, random_state=SEED, n_jobs=2, min_samples_leaf=3, max_features=0.72
-        )
-        oof = np.zeros((3, *y.shape))
-        for a, b in GroupKFold(5).split(fit, groups=groups[fit]):
-            model.fit(x[fit[a]], np.sqrt(y[fit[a]]))
-            oof[:, fit[b]] = movements.smooth(model, x, y, fit[a], fit[b], kernel)
-        error = abs(oof[:, score] - y[score]).sum((1, 2)) / y[score].sum()
-        scores.append(error)
-        model.fit(x[train], np.sqrt(y[train]))
-        predictions.append(movements.smooth(model, x, y, fit, np.arange(len(x)), kernel))
-        print("Physical features", i, x.shape, error, flush=True)
+    predictions, scores = fit_variants(variants, y, fit, groups, score)
     best = np.unravel_index(np.argmin(scores), np.shape(scores))
     result = np.array(predictions)[best]
     prior = read(od.FOLDER / "spatial.npz").prior.copy()
@@ -164,13 +150,30 @@ def train():
     )
 
 
-def circulation(r, c, edges):
-    """Estimate corridor continuity without counts, including approaches
-    bypassed by the single fastest path. A turn draws a share proportional
-    to downstream supply, with penalties for deflection and changing streets."""
-    from ..routing import headings, offsets, turns
+def fit_variants(variants, y, fit, groups, score):
+    """Compare feature sets on the same grouped folds before refitting."""
+    predictions = []
+    scores = []
+    for i, (x, kernel) in enumerate(variants):
+        model = ExtraTreesRegressor(
+            n_estimators=180, random_state=SEED, n_jobs=2, min_samples_leaf=3, max_features=0.72
+        )
+        oof = np.zeros((3, *y.shape))
+        for a, b in GroupKFold(5).split(fit, groups=groups[fit]):
+            model.fit(x[fit[a]], np.sqrt(y[fit[a]]))
+            oof[:, fit[b]] = movements.smooth(model, x, y, fit[a], fit[b], kernel)
+        error = abs(oof[:, score] - y[score]).sum((1, 2)) / y[score].sum()
+        scores.append(error)
+        model.fit(x[fit], np.sqrt(y[fit]))
+        predictions.append(movements.smooth(model, x, y, fit, np.arange(len(x)), kernel))
+        print("Physical features", i, x.shape, error, flush=True)
+    return predictions, scores
 
-    usable = np.setdiff1d(c.edges, c.blocked)
+
+def transitions(r, usable):
+    """Directed continuations excluding reversals and banned turns."""
+    from ..routing import offsets, turns
+
     order = usable[np.argsort(r.src[usable])]
     ptr = offsets(r.src[order], len(r.node))
     n = np.diff(ptr)[r.dst[usable]]
@@ -180,7 +183,18 @@ def circulation(r, c, edges):
     m = len(r.src)
     pairs = np.repeat(np.arange(m), np.diff(forbid)) * m + banned
     ok = (r.src[a] != r.dst[b]) & ~np.isin(a * m + b, pairs)
-    a, b = a[ok], b[ok]
+    return a[ok], b[ok]
+
+
+def circulation(r, c, edges):
+    """Estimate corridor continuity without counts, including approaches
+    bypassed by the single fastest path. A turn draws a share proportional
+    to downstream supply, with penalties for deflection and changing streets."""
+    from ..routing import headings
+
+    usable = np.setdiff1d(c.edges, c.blocked)
+    a, b = transitions(r, usable)
+    m = len(r.src)
     angle = abs(movements.angles(headings(r), a, b))
     supply = np.maximum(1.0, (r.lanes - r.bus) * 1.0)
     supply[c.edges] *= c.factors

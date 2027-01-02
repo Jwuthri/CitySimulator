@@ -15,6 +15,14 @@ The SNCF effect begins ten game minutes before departure and lasts until the del
 
 The bike model uses the same onward stop proxy as the existing transfer calculation. Each ten-minute rider window is evaluated against one stock snapshot. It never edits measured inventory or generates purported live trips. The line detail's road total includes cyclists. The Events count is the bicycle subset. Daily pickup planning totals describe demand before stock allocation.
 
+## District policies
+
+[Districts](PARIS-DISTRICTS.md) connects historical collisions to dispatch, property benchmarks to housing, street maintenance to traffic, cooling access to excess medical demand, and EV queues to traffic and electricity. Each tab shows the source edition and cost of a citywide intervention. Connector observations have their own freshness checks. City policy spending and decisions travel with the saved branch.
+
+## Paris rescue
+
+[Rescue](PARIS-EMERGENCY-MAP.md) generates calls from aggregate inputs. Fires, crashes and floods temporarily close mapped streets to city traffic. The [dispatch engine](PARIS-DISPATCH.md) tracks crews, treatment capacity, transfers and diversions. The [Impact tab](PARIS-EMERGENCY-MAP.md#city-consequences) shows how local response times affect simulated health, mortality, repairs and insurance. The city pays for calls and optional extra crews or treatment capacity. These outcomes persist in the saved city.
+
 ## Annual crime statistics
 
 The installed ParisCrime.json contains SSMSI annual counts and simplified Paris district boundaries. The existing deterministic schedule spreads the eligible 2025 offences over 365 game days. For each hourly patrol from 08:00 through 19:00, the game ranks districts by simulated reports during the previous completed hour, breaking ties by recency. It chooses a drivable road inside the highest-ranked eligible district within 1.2 km of its centre. If no such road exists, it tries the next district, then the ordinary rotating patrol.

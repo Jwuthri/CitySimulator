@@ -50,8 +50,9 @@ namespace Haven
                 if(Zoned(t.kind)&&t.curveA!=t.curveB&&!t.parcel.Active)return false;
                 if(t.parcel.Active&&(i!=t.parcel.address||t.Area!=1||t.turns!=0||!Zoned(t.kind)&&!Catalog.ServiceSite(t.kind)&&!Catalog.Depot(t)||!t.rules.Planned))return false;
                 if(t.rules.bands>7 || !t.rules.Allows(t.wings))return false;
-                if(t.wings.Count==0 && !t.wings.site.Same(default))return false;
-                if(t.wings.Count!=0 && (t.kind<Kind.Homes || Architecture.Outdoor(t) || t.lotParent!=0 ||
+                if(t.wings.HandDrawn&&!Zoned(t.kind))return false;
+                if(!t.wings.Custom && (t.wings.Count!=0||!t.wings.site.Same(default)))return false;
+                if(t.wings.Custom && (t.kind<Kind.Homes || Architecture.Outdoor(t) || t.lotParent!=0 ||
                     t.mapped || !t.wings.Valid()))return false;
                 if(t.ringSize>2||t.ringSize!=0&&!t.roundabout||t.protectedLeft>15||((t.adaptiveSignal||t.protectedLeft!=0)&&(t.kind!=Kind.Road||t.mapped)))return false;
                 if(t.corridor!=0&&(t.lanes==0||t.corridor!=t.RoadWidth||LaneLayout.WidthError(t.lanes,t.corridor)!=null))return false;

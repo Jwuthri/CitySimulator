@@ -31,8 +31,11 @@ namespace Haven
     {
         public const int Limit=6;
         public int a,b,c,d,e,f;
+        // A hand-painted building has no rectangular wings. Reserve a tag
+        // outside the packed wing range, including during an empty draft.
+        internal bool HandDrawn=>a==-1;
         public bool Custom=>a!=0;
-        public int Count=>f!=0?6:e!=0?5:d!=0?4:c!=0?3:b!=0?2:a!=0?1:0;
+        public int Count=>HandDrawn?0:f!=0?6:e!=0?5:d!=0?4:c!=0?3:b!=0?2:a!=0?1:0;
         public int Key=>unchecked(a*486187739^b*1031^c*65537^d*16777619^e*257^f^site.Key);
         public bool Same(WingPlan other)=>a==other.a && b==other.b && c==other.c && d==other.d && e==other.e && f==other.f && site.Same(other.site);
         public BuildingWing this[int i]{
@@ -49,6 +52,7 @@ namespace Haven
             return true;
         }
         public bool Valid(){
+            if(HandDrawn&&(b!=0||c!=0||d!=0||e!=0||f!=0||site.QuarterUnits==0))return false;
             if(site.parkingAngle>2 || site.floors>BuildingWing.MaxFloors || !site.Active && !site.Same(default))return false;
             for(int i=0;i<Count;i++){
                 var w=this[i];
@@ -58,7 +62,38 @@ namespace Haven
             }
             return true;
         }
+        internal WingPlan PaintBuilding(bool blank,int floors){
+            var grid=blank?default:site;
+            grid.floors=(byte)floors;
+            if(!blank)for(int i=0;i<Count;i++){
+                var wing=this[i];
+                for(int z=wing.z;z<wing.Back;z++)for(int x=wing.x;x<wing.Right;x++)
+                    grid[x,z]=SiteUse.Building;
+            }
+            return new WingPlan{a=-1,site=grid};
+        }
+
+        // Find an exposed street-facing wall. A narrow projection should
+        // not steal the entrance from a wider wall just behind it.
+        Rect PaintedEntry(float width,float depth){
+            float dx=(width-2)/32,dz=(depth-2)/32;
+            uint covered=0;
+            Rect best=default;
+            for(int z=0;z<32;z++){
+                int run=0;
+                for(int x=0;x<32;x++){
+                    uint bit=1u<<x;
+                    if((covered&bit)!=0||!site.BuiltAt(x,z)){run=0;continue;}
+                    covered|=bit;
+                    run++;
+                    if(run*dx>best.width)best=new Rect((x+1-run-16)*dx,(z-16)*dz,run*dx,dz);
+                }
+                if(best.width>=1.8f)break;
+            }
+            return best;
+        }
         public Rect Entrance(float width,float depth){
+            if(HandDrawn)return PaintedEntry(width,depth);
             int main=0;
             for(int i=1;i<Count;i++)
                 if(this[i].z<this[main].z || this[i].z==this[main].z && this[i].w>this[main].w)main=i;
@@ -67,9 +102,10 @@ namespace Haven
         public int Tallest{
             get{int n=site.Units>0?site.floors:0;for(int i=0;i<Count;i++)n=Max(n,this[i].floors);return n;}
         }
-        public int Units{
-            get{int n=site.Units;for(int i=0;i<Count;i++){var r=this[i];n+=r.w*r.d*r.floors;}return n;}
+        internal int QuarterUnits{
+            get{int n=site.QuarterUnits;for(int i=0;i<Count;i++){var r=this[i];n+=4*r.w*r.d*r.floors;}return n;}
         }
+        public int Units=>(QuarterUnits+3)/4;
         public int Area(Tile t){
             if(t.shellPlate>0&&t.parcel.Active&&Custom){
                 // Weight unequal wings by their footprints. Mixed uses share this plate.
@@ -77,7 +113,7 @@ namespace Haven
                 for(int i=0;i<Count;i++)cells+=this[i].w*this[i].d;
                 if(cells>0)return Max(1,(int)(((long)t.shellPlate*Units+cells/2)/cells)-t.garageArea);
             }
-            return RoundToInt(Units*((t.SiteWidth(0)-2)*(t.SiteDepth(0)-2)/256f));
+            return RoundToInt((QuarterUnits*.25f)*((t.SiteWidth(0)-2)*(t.SiteDepth(0)-2)/256f));
         }
         public static float Pitch(Kind k)=>k==Kind.Industry?4.5f:3.22f;
 
@@ -96,7 +132,7 @@ namespace Haven
         }
         public bool Add(int current){
             int count=Count;
-            if(count>=Limit)return false;
+            if(HandDrawn||count>=Limit)return false;
             var source=this[current];
             // Prefer a free site along the active wing, then the closest open space.
             int best=int.MaxValue;

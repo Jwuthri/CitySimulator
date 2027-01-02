@@ -13,7 +13,12 @@ namespace Haven {
             foreach(var m in fronts){
                 var a=f.points[(m.edge+1)%end];var b=f.points[m.edge];
                 var wall=new Wall(g,m,a,b,g.streetFocus==null||g.streetFocus.Fine(a,b),f.seed);
+                int start=g.ReviewTriangles;
                 wall.Build();
+                if(TrialFaces!=null&&TrialSlots.ContainsKey(m.key)){
+                    int faces=g.ReviewTriangles-start;
+                    TrialFaces.AddOrUpdate(m.key,faces,(_,old)=>System.Math.Max(old,faces));
+                }
                 RecordWall?.Invoke(m.key);
             }
         }
@@ -55,7 +60,7 @@ namespace Haven {
             // UVs follow the wall plane even where a sill or a pier splits a course.
             // Keep the texture ID and the glass/stone tag constant across each quad.
             void Surface(float a,float b,float y,float t,float d,bool pane){
-                byte index=(byte)(2*(s.surface-1)+(pane?1:0));
+                byte index=FlatTrial?(byte)(s.surface-1):(byte)(2*(s.surface-1)+(pane?1:0));
                 Color32 UV(float u,float v)=>new((byte)RoundToInt(255*Clamp01(u/length)),
                     (byte)RoundToInt(255*Clamp01(v/s.eave)),index,(byte)(pane?3:2));
                 g.Quad(P(a,y,d),P(a,t,d),P(b,t,d),P(b,y,d),UV(a,y),UV(a,t),UV(b,t),UV(b,y));
@@ -82,13 +87,13 @@ namespace Haven {
                         return 1.018f+weather-plinth;
                     }
                     byte kind=s.masonry=="brick"?(byte)107:
-                        s.joints=="smooth"||s.joints=="base"&&y>=s.ground?(byte)109:(byte)106;
+                        s.joints=="smooth"||s.joints=="base"&&y>=FittedGround?(byte)109:(byte)106;
                     Color32 Finish(float u,float z,float f)=>SurveyPaint(Shade(ashlar,Exposure(u,z)*f),kind);
                     g.Quad(P(a,y,Skin),P(a,top,Skin),P(b,top,Skin),P(b,y,Skin),
                         Finish(a,y,1),Finish(a,top,.905f),Finish(b,top,.905f),Finish(b,y,1));
                     return; // joints now follow the entire building in the shader
                 }else Wash(x,y,w,top-y,Skin,ashlar,Shade(ashlar,.93f));
-                if(!fine||s.joints=="smooth"||s.joints=="base"&&y>=s.ground)return;
+                if(!fine||s.joints=="smooth"||s.joints=="base"&&y>=FittedGround)return;
                 float unit=s.masonry=="brick"?.19f:.435f;
                 for(float z=Ceil((y+.01f)/unit)*unit;z<top-.01f;z+=unit){
                     Panel(x,z,w,.012f,Skin+.004f,mortar);
@@ -249,48 +254,57 @@ namespace Haven {
                     if(j%3==0)Panel(u,z+.133f+.11f*phase,.058f,.052f,.381f,C(0xbb464c));
                 }
             }
-            void Sash(Floor row,int i,int level,float x,float w,float space,bool shared){
+            void Sash(Floor row,int i,int level,float x,float w,float space,bool shared,BayFit measured=null){
                 float pitch=row.top-row.bottom;
                 float sill=pitch*(row.shape=="short"?.24f:row.shape=="tall"?.105f:.16f);
                 float y=row.bottom+sill;
                 float h=pitch-sill-(level==s.rows.Length-1?.59f:.44f);
                 float rise=row.shape=="arched"?Min(w*.35f,h*.28f):0;
+                string crown=row.crown,shutters=row.shutters,guard=row.rail;
+                float offset=0;
+                if(measured!=null){
+                    y=measured.sill;h=measured.head-y;rise=measured.arch;
+                    crown=measured.crown;shutters=measured.shutters;guard=measured.guard;
+                    if(measured.recess>0)offset=Skin-measured.recess-.034f;
+                }
                 h-=rise;
                 int code=(seed&65535)+i*23+level*7;
                 Reveal(x,y,w,h,row.bottom,row.top);
-                Pane(x,y,w,h,code,false);
+                if(measured!=null&&measured.recess>0)
+                    Surface(x-w/2,x+w/2,y,y+h,Skin-measured.recess,true);
+                else Pane(x,y,w,h,code,false);
                 var paint=Color32.Lerp(frame,cream,.19f);
-                Surround(x,y,w,h,.055f,.089f,paint);
-                Panel(x,y,.062f,h,.098f,paint);
-                for(int k=1;k<=3;k++)Panel(x,y+h*k/4,w,k==3?.049f:.027f,.096f,paint);
+                Surround(x,y,w,h,.055f,.089f+offset,paint);
+                Panel(x,y,.062f,h,.098f+offset,paint);
+                for(int k=1;k<=3;k++)Panel(x,y+h*k/4,w,k==3?.049f:.027f,.096f+offset,paint);
                 if(rise>0)Arch(x,y+h,w/2,rise,.199f,highlight);
                 if((s.surface>0||s.city)&&fine&&row.blinds?.Length>i&&row.pots?.Length>i&&row.cloth?.Length>i)
                     Dress(row,i,code,x,y,w,h);
-                if(row.shutters!="none"){
+                if(shutters!="none"){
                     float sw=Min(w*.43f,space-.125f);
-                    for(int j=-1;j<=1;j+=2)Louvre(x+j*(w*.5f+.103f+sw/2),y,sw,h,row.shutters,j);
+                    for(int j=-1;j<=1;j+=2)Louvre(x+j*(w*.5f+.103f+sw/2),y,sw,h,shutters,j);
                 }
                 if(fine){
                     Box(x,y-.095f,w+.31f,.105f,.237f,.24f,highlight);
                     for(int j=-1;j<=1;j+=2)Box(x+j*(w*.5f+.045f),y,.089f,h,.183f,.058f,highlight);
                     float t=y+h+rise;
-                    if(row.crown!="plain"){
+                    if(crown!="plain"){
                         Box(x,t+.012f,w+.28f,.11f,.195f,.136f,ashlar);
                         Box(x,t+.111f,w+.4f,.06f,.237f,.194f,highlight);
                     }
-                    if(row.crown=="pediment"){
+                    if(crown=="pediment"){
                         float r=w/2+.18f;
                         g.Tri(P(x-r,t+.17f,.245f),P(x,t+.37f,.245f),P(x+r,t+.17f,.245f),ashlar);
                         for(int j=-1;j<=1;j+=2)g.Beam(P(x,t+.38f,.29f),P(x+j*r,t+.18f,.29f),.073f,highlight);
                     }
-                    if(row.crown=="keystone"){
+                    if(crown=="keystone"){
                         Box(x,t-.08f,.21f,.252f,.242f,.178f,highlight);
                         Box(x,t,.13f,.115f,.343f,.058f,ashlar);
                     }
                 }
                 if(shared)return;
-                bool big=row.rail=="projecting";
-                if(big||row.rail=="guards")Guard(x,y,w+(big?Min(.7f,space):.17f),big?.88f:.324f,big);
+                bool big=guard=="projecting";
+                if(big||guard=="guards")Guard(x,y,w+(big?Min(.7f,space):.17f),measured!=null?measured.depth:(big?.88f:.324f),big);
             }
             void Entry(float x,float w,float y,float h,Color32 color,bool gate){
                 int leaves=w>1.41f||gate?2:1;
@@ -356,15 +370,32 @@ namespace Haven {
                     Box(cx-step*.5f,y,.064f,h,.098f,.14f,color);
                 }
             }
+            void PhotoSign(int id,float x,float y,float w){
+                // Two atlas columns and sixteen rows with bleed margins.
+                byte slice=(byte)(32+id/32);
+                Color32 UV(int a,int b)=>new((byte)(128*(id%2)+2+123*a),
+                    (byte)(16*((id/2)%16)+1+13*b),slice,2);
+                float l=x-w/2,r=x+w/2;
+                g.Quad(P(l,y,.341f),P(l,y+.411f,.341f),P(r,y+.411f,.341f),P(r,y,.341f),
+                       UV(0,0),UV(0,1),UV(1,1),UV(1,0));
+            }
             void Shop(Opening op,float x,float w,int sign){
                 bool door=op.kind is "door" or "gate" or "archway";
                 bool shop=op.kind is "display" or "shutter";
                 var paint=Pigment(op.trim);
                 if((s.surface>0||s.city)&&op.enamel>0)paint=Color32.Lerp(paint,C(op.enamel),.65f);
+                int photoSign=-1;
+                if(shop&&s.surface>0&&TrialTiles!=null){
+                    var tile=TrialTiles[s.surface-1];
+                    if(sign<tile.signs.Length){
+                        photoSign=tile.signs[sign];
+                        if(tile.paints[sign]>0)paint=C(tile.paints[sign]);
+                    }
+                }
                 float y=door?.128f:shop?.087f:.64f;
-                float top=s.ground-(shop?.59f:.32f);
+                float top=FittedGround-(shop?.59f:.32f);
                 float rise=op.arch?Min(w*.47f,.84f):0,h=top-y-rise;
-                Reveal(x,y,w,h,0,s.ground);
+                Reveal(x,y,w,h,0,FittedGround);
                 if(shop)Display(x,w,y,h,paint,sign,op.kind=="shutter",op.glaze);
                 else if(door)Entry(x,w,y,h,paint,op.kind!="door");
                 else{
@@ -407,7 +438,8 @@ namespace Haven {
                 string word=s.city?op.inscription:sign<s.places.Length?s.places[sign]:null;
                 string label=BuildingNames.Sign(word,s.city?48:32,s.city);
                 Color32 lettering=op.ink>0?C(op.ink):foil;
-                if(!string.IsNullOrEmpty(label)&&w>.95f){
+                if(photoSign>=0)PhotoSign(photoSign,x,top,w+.10f);
+                else if(!string.IsNullOrEmpty(label)&&w>.95f){
                     if(Abs((lettering.r-paint.r)*.3f+(lettering.g-paint.g)*.59f+(lettering.b-paint.b)*.11f)<76)
                         lettering=paint.r+paint.g+paint.b>400?Color32.Lerp(lettering,iron,.68f):
                             op.ink>0?Shade(lettering,1.44f):cream;
@@ -442,7 +474,7 @@ namespace Haven {
             void StreetHardware(){
                 // A service line follows the band above the shops. Endpoints and
                 // sag depend on the building, independent of the model choice.
-                float top=s.ground+.062f;
+                float top=FittedGround+.062f;
                 int clips=Max(3,CeilToInt(length/2.35f));
                 for(int k=0;k<clips;k++){
                     float a=length*k/clips,b=length*(k+1)/clips;
@@ -450,15 +482,16 @@ namespace Haven {
                     g.Beam(P(a,top,.354f),mid,.019f,iron);
                     g.Beam(mid,P(b,top,.354f),.019f,iron);
                 }
-                foreach(var op in s.openings){
+                for(int oi=0;oi<s.openings.Length;oi++){
+                    var op=s.openings[oi];
                     if(op.kind!="gate"&&op.kind!="door"&&op.kind!="archway")continue;
-                    float u=op.left*length;
+                    float u=(fit==null?op.left:fit.left[oi])*length;
                     Box(u-.055f,1.17f,.128f,.234f,.267f,.064f,C(0x655e51));
                     for(int j=0;j<4;j++)Panel(u-.055f,1.21f+j*.043f,.074f,.011f,.302f,gold);
                     if(string.IsNullOrEmpty(s.address))break;
                     var number=s.address.Split(' ')[0];
                     if(number.Length<1||number.Length>4||!char.IsDigit(number[0]))break;
-                    float x=(op.left+op.right)*length/2,z=s.ground-.29f;
+                    float x=(fit==null?op.left+op.right:fit.left[oi]+fit.right[oi])*length/2,z=FittedGround-.29f;
                     float d=s.city?.388f:.336f;
                     Box(x,z,.328f,.202f,d,.021f,C(0x183965));
                     Surround(x,z,.322f,.194f,.011f,d+.014f,C(0x668579));
@@ -479,7 +512,7 @@ namespace Haven {
             void CurtainWall(bool ribbon){
                 int columns=Clamp(s.panels,1,64),rows=Clamp(s.bands,1,64);
                 bool shops=System.Array.Exists(s.openings,o=>o.kind=="display"||o.kind=="shutter");
-                float start=shops?s.ground:0f;
+                float start=shops?FittedGround:0f;
                 var metal=C(0x677477);var gasket=C(0x344346);var satin=C(0xa8b0a9);
                 if(shops){
                     float end=0;
@@ -523,7 +556,7 @@ namespace Haven {
                         if(op.kind!="door"||op.right-op.left>.5f)continue;
                         float x=(op.left+op.right)*length*.5f;
                         float w=Min((op.right-op.left)*length,2.38f);
-                        float h=Min(s.ground-.18f,2.61f);
+                        float h=Min(FittedGround-.18f,2.61f);
                         Surround(x,.025f,w,h,.059f,.179f,metal);
                         Box(x+w*.31f,.86f,.033f,.54f,.208f,.056f,satin);
                     }
@@ -532,6 +565,14 @@ namespace Haven {
                 if(!shops)Band(0,.099f,.169f,gasket);
             }
             void BuildRelief(){
+                if(s.city&&TrialSlots!=null&&TrialSlots.TryGetValue(s.key,out var slot)){
+                    s.surface=slot;
+                    fit=TrialFits?[slot-1];
+                    if(FlatTrial){
+                        Surface(0,length,0,s.eave,.025f,false);
+                        return;
+                    }
+                }
                 var rgb=s.tint;
                 var sample=new Color32((byte)rgb[0],(byte)rgb[1],(byte)rgb[2],0);
                 ashlar=Color32.Lerp(stone,sample,.58f);
@@ -544,30 +585,38 @@ namespace Haven {
                 }
                 float end=0;
                 int sign=0;
-                foreach(var op in s.openings){
-                    float l=op.left*length,r=op.right*length;
-                    Pier(end,l,0,s.ground);
+                for(int oi=0;oi<s.openings.Length;oi++){
+                    var op=s.openings[oi];
+                    float l=(fit==null?op.left:fit.left[oi])*length,r=(fit==null?op.right:fit.right[oi])*length;
+                    Pier(end,l,0,FittedGround);
                     Shop(op,(l+r)*.5f,r-l,sign);
                     if(op.kind is "display" or "shutter")sign++;
                     end=r;
                 }
-                Pier(end,length,0,s.ground);
+                Pier(end,length,0,FittedGround);
+                if(fit!=null&&!fit.stereo){MeasuredFloors();return;}
                 bool blind=s.city&&s.skin=="blank";
-                if(blind)Pier(0,length,s.ground,s.eave);
+                if(blind)Pier(0,length,FittedGround,s.eave);
                 for(int level=0;!blind&&level<s.rows.Length;level++){
                     var row=s.rows[level];end=0;
-                    for(int i=0;i<row.x.Length;i++){
-                        float x=row.x[i]*length,w=row.w[i];
-                        float next=i+1<row.x.Length?row.x[i+1]*length-row.w[i+1]*.5f:length;
+                    var trial=fit?.rows[level];
+                    int count=trial==null?row.x.Length:trial.bays.Length;
+                    float Axis(int i)=>(trial==null?row.x[i]:trial.bays[i].x)*length;
+                    float Span(int i)=>trial==null?row.w[i]:trial.bays[i].w*length;
+                    for(int i=0;i<count;i++){
+                        var bay=trial?.bays[i];
+                        float x=Axis(i),w=Span(i);
+                        float next=i+1<count?Axis(i+1)-Span(i+1)*.5f:length;
                         float space=Min(x-w*.5f-end,next-x-w*.5f)*.49f;
                         Pier(end,x-w/2,row.bottom,row.top);
-                        bool shared=row.rail=="continuous"&&row.x[i]>=row.left&&row.x[i]<=row.right;
-                        Sash(row,i,level,x,w,space,shared);
+                        bool shared=row.rail=="continuous"&&x>=row.left*length&&x<=row.right*length;
+                        Sash(row,bay==null?i:bay.original,level,x,w,space,shared,bay);
                         end=x+w*.5f;
                     }
                     Pier(end,length,row.bottom,row.top);
                     if(row.rail=="continuous")
-                        Guard((row.left+row.right)*.5f*length,row.bottom+.265f,(row.right-row.left)*length,1.016f,true);
+                        Guard((row.left+row.right)*.5f*length,row.bottom+.265f,(row.right-row.left)*length,
+                              trial==null?1.016f:trial.depth,true);
                     if(level==0||row.crown!="plain"){
                         Band(row.bottom-.055f,.10f,.302f,highlight);
                         if(fine)Band(row.bottom-.123f,.069f,.229f,mortar);

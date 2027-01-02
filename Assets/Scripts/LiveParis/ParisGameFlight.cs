@@ -8,6 +8,12 @@ namespace Haven
     {
         // -liveParisQA -parisGameQA goes through the real map picker and HUD.
         IEnumerator ParisGameFlight(){
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-parisLocalQA")>=0){
+                yield return ParisLocalFlight();yield break;
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-parisEmergencyQA")>=0){
+                yield return ParisEmergencyFlight();yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-dataHealthQA")>=0){
                 yield return DataHealthFlight(liveParis);yield break;
             }

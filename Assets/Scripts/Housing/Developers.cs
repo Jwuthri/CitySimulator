@@ -614,7 +614,8 @@ namespace Haven
             var q=new PropertyQuote{MarketPressure=propertyQuotes[lot].MarketPressure};
             new HousingJob{FixedRate=Book.FixedRate,Demand=operating.ResidentialDemand,Premium=State.economy.activePremium,
                 Vacancy=100*Math.Max(0,operating.Homes-operating.Population)/Math.Max(1,operating.Homes)}
-                .Appraise(lot,plan,plan.design*8+plan.income,ref q,s.WorkDistance,s.Coast,bus,railAccess[lot]);
+                .Appraise(lot,plan,plan.design*8+plan.income,ref q,s.WorkDistance,s.Coast,bus,railAccess[lot],
+                    ParisPricing==null?default:ParisPricing.benchmarks[lot]);
             return q.Price;
         }
         internal void Notice(int lot,byte notice){var t=map[lot];t.condition.notice=notice;ChangeHome(lot,t);}

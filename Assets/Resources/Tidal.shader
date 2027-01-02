@@ -21,6 +21,9 @@ SubShader {
         v2f vert(appdata_base v){
             v2f o;
             v.vertex.y+=_LiveConditions.z;
+            #if defined(MAPPED_WATER)
+                v.vertex.xyz-=mul((float3x3)unity_WorldToObject,float3(0,_TerrainDatum,0));
+            #endif
             o.pos=UnityObjectToClipPos(v.vertex);
             o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
             float4 q=mul(_MirrorVP,float4(o.wp,1));
@@ -158,6 +161,7 @@ SubShader {
         Tags { "LightMode"="ShadowCaster" }
         CGPROGRAM
         #pragma target 3.5
+        float _TerrainDatum;
         #pragma vertex vertDepth
         #pragma fragment fragDepth
         #pragma multi_compile_shadowcaster
@@ -166,6 +170,7 @@ SubShader {
         struct depthOut { V2F_SHADOW_CASTER; };
         depthOut vertDepth(appdata_base v){
             depthOut o;
+            v.vertex.xyz-=mul((float3x3)unity_WorldToObject,float3(0,_TerrainDatum,0));
             TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
             return o;
         }

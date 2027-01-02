@@ -72,6 +72,7 @@ namespace Haven
             if(Architecture.RegionalHome(t,Bay.World))return city+"   ·   Regional housing";
             if(Catalog.Mixed(t))return "Shophouse   ·   Two uses";
             if(t.parcel.Active)return "Parcel   ·   "+t.LandSize;
+            if(t.wings.HandDrawn)return "Hand-drawn building";
             if(t.wings.Custom)return "Site plan   ·   "+t.wings.Count+" wings";
             if(Architecture.CanFinish(t)&&Architecture.Civic(t))return t.kind==Kind.School?"School campus":"Medical centre";
             if(t.kind==Kind.Homes&&Architecture.CanFinish(t)&&!Architecture.CustomModel(t)&&Architecture.InteriorModelLevel(t)<=2)return "Garden house";

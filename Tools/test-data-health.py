@@ -31,6 +31,27 @@ class HealthTests(unittest.TestCase):
         self.assertEqual(health.sample(1, [10000], 90, at=101)["status"], "invalid")
         self.assertEqual(health.sample(0, [], 90, at=101)["status"], "empty")
 
+    def test_charging_coverage(self):
+        ev = health.paris_charging
+        sites = json.loads(ev.OUTPUT.read_text())["sites"]
+        rows = [dict(id_pdc=port, statut_pdc="Disponible", last_updated=health.iso(100))
+                for site in sorted(sites, key=ev.inside, reverse=True) for port in site["ids"]]
+        def probe():
+            with patch.object(requests, "get", return_value=response(rows)), patch.object(health.time, "time", return_value=1301):
+                return health.direct(5, "charging", ev.LIVE)
+        self.assertEqual(probe()["status"], "stale")
+        rows[0]["last_updated"] = health.iso(101)
+        rows[1]["last_updated"] = health.iso(1362)
+        rows[2].update(last_updated=health.iso(1300), statut_pdc="Inconnu")
+        result = probe()
+        self.assertEqual(result["status"], "partial")
+        self.assertIn("1/1620", result["detail"])
+        rows[0]["last_updated"] = health.iso(1361)
+        self.assertEqual(probe()["age_s"], -60)
+        rows.append(rows[0])
+        with self.assertRaises(ValueError):
+            probe()
+
     def test_station_age(self):
         data = {"last_updated": 995, "data": {"stations": [{"last_reported": 300}]}}
         with (
@@ -107,8 +128,8 @@ class HealthTests(unittest.TestCase):
             patch.object(requests, "get", return_value=response({}, 503)),
         ):
             rows = [r for i in range(5, 13) for r in health.check(i, None)]
-        self.assertEqual(len(rows), 103)
-        self.assertEqual(len({(r["id"], r["feed"]) for r in rows}), 103)
+        self.assertEqual(len(rows), 105)
+        self.assertEqual(len({(r["id"], r["feed"]) for r in rows}), 105)
         for row in rows:
             if row["requests"]:
                 self.assertEqual(row["status"], "http_failure", row)

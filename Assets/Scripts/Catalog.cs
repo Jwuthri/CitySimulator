@@ -143,11 +143,11 @@ namespace Haven
             if(!t.wings.Custom)return capacity;
             if(t.rules.Planned&&capacity>0){
                 // One standard floor plate (160 cells) gives catalogue capacity.
-                int units=t.wings.Units;
-                if(t.shellPlate>0&&t.parcel.Active)units=(int)((long)t.wings.Area(t)*256/Unity.Mathematics.math.max(1,t.parcel.Plate));
-                int scaled=capacity*Unity.Mathematics.math.min(1024,96+units)/256;
+                int quarters=t.wings.QuarterUnits;
+                if(t.shellPlate>0&&t.parcel.Active)quarters=4*(int)((long)t.wings.Area(t)*256/Unity.Mathematics.math.max(1,t.parcel.Plate));
+                int scaled=capacity*Unity.Mathematics.math.min(4096,384+quarters)/1024;
                 // A tower design on a short lot must also fit its occupied floors.
-                if(Grid.Zoned(t.kind))scaled=Unity.Mathematics.math.min(scaled,(t.parcel.Active?units*t.parcel.Plate/256:units*t.Area)/(t.kind==Kind.Homes?16:12));
+                if(Grid.Zoned(t.kind))scaled=Unity.Mathematics.math.min(scaled,(t.parcel.Active?quarters*t.parcel.Plate/1024:quarters*t.Area/4)/(t.kind==Kind.Homes?16:12));
                 return Unity.Mathematics.math.max(1,scaled);
             }
             int extra=Unity.Mathematics.math.clamp(t.wings.Units-256,0,2048);

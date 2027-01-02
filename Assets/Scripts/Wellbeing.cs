@@ -16,7 +16,7 @@ namespace Haven
         void NeighborhoodScore(float x,float y,int home,Citizen? resident=null){
             var t=tiles[home];
             var a=sim.MoodAt(home,out int score);
-            LotCard(R(x,y,306,a.protest<0?486:462));x+=16;y+=13;
+            LotCard(R(x,y,306,(a.protest<0?486:462)+(a.block!=0?24:0)));x+=16;y+=13;
             Txt(R(x,y,274,28),"Home environment",18,White,true);y+=34;
             void Row(string text,int amount){
                 Txt(R(x,y,222,23),text,14,Pearl);
@@ -26,6 +26,7 @@ namespace Haven
             Row("Health care",a.care);Row("Local taxes",a.taxes);Row("Job access",a.jobs);
             Row("Street traffic",a.traffic);Row("Pollution",a.pollution);Row("Road, water and power",a.utilities);
             Row("Building and site",a.design);
+            if(a.block!=0)Row("Neighborhood trend",a.block);
             if(a.protest<0)Row("Rent protest",a.protest);
             if(a.Total!=score)Row("Limits and daily adjustment",score-a.Total);
             Txt(R(x,y,275,23),$"Location   {score} / 100",15,White,true);y+=25;

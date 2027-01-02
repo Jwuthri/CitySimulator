@@ -4,6 +4,42 @@ using UnityEngine;
 using static Haven.Grid;
 namespace Haven
 {
+    // One drag is one ordered road. Fill the grid boundaries crossed between
+    // input frames and let the player retrace a section to erase it.
+    internal sealed class StreetDrag
+    {
+        readonly List<int> cells=new();
+        readonly Dictionary<int,int> order=new();
+        internal void Clear(){cells.Clear();order.Clear();}
+        internal void Begin(int id){Clear();Append(id);}
+        internal bool Matches(int start,int end)=>cells.Count>0&&cells[0]==start&&cells[^1]==end;
+        internal void CopyTo(List<int> path){path.Clear();path.AddRange(cells);}
+
+        void Append(int id){
+            if(order.TryGetValue(id,out int at)){
+                while(cells.Count>at+1){
+                    order.Remove(cells[^1]);cells.RemoveAt(cells.Count-1);
+                }
+                return;
+            }
+            order.Add(id,cells.Count);cells.Add(id);
+        }
+        internal void Move(int id){
+            if((uint)id>=Count||cells.Count==0||cells[^1]==id)return;
+            int from=cells[^1],x=from%N,z=from/N;
+            int dx=id%N-x,dz=id/N-z;
+            int w=Math.Abs(dx),h=Math.Abs(dz);
+            // Compare distances to the next vertical and horizontal grid lines.
+            // At an exact corner reverse the tie break on the return journey.
+            for(int i=0,j=0;i<w||j<h;){
+                int delta=(2*i+1)*h-(2*j+1)*w;
+                if(delta<0||delta==0&&dx>0){x+=Math.Sign(dx);i++;}
+                else{z+=Math.Sign(dz);j++;}
+                Append(Index(x,z));
+            }
+        }
+    }
+
     public sealed partial class Mayor
     {
         int personId=-1,personLot=-1,personSlot;
@@ -14,6 +50,28 @@ namespace Haven
         }
         string CurveHint=>firstPoint<0?"1 / 3    Choose the start":bend<0?"2 / 3    Place the bend handle":"3 / 3    Choose the end";
         readonly List<int> roadStroke=new List<int>();
+        readonly StreetDrag streetDrag=new();
+        bool straightOnly;
+        bool DrawingRoad=>tool==1&&!resurface&&!SamplingRoad&&!PlacingItem;
+        bool FollowingStreetDrag=>DrawingRoad&&!straightOnly&&!Input.GetKey(KeyCode.LeftShift)&&!Input.GetKey(KeyCode.RightShift);
+        int blockedRoadCell=-1;
+        string RoadObstacle(int id){
+            ref var t=ref tiles[id];
+            if(t.kind==Kind.Road)return null;
+            if(Bay.Protected(id))return "Route around the protected landmark";
+            if(t.publicPath)return "Public path in the way";
+            if(RealRegion.Active){
+                int owner=RealRegion.Current.owners[id];
+                if(owner>=0&&tiles[owner].mapped)return "Mapped building in the way";
+            }
+            if(ParcelBook.For(tiles).Occupied(id))return "Route around the property boundary";
+            if(t.kind!=Kind.Empty){
+                if(Zoned(t.kind)&&tiles[Footprint.Owner(tiles,id)].level==0)return "Zoned land · Clear the lot or go around";
+                return t.kind==Kind.Park?"Park in the way":"Building in the way";
+            }
+            if(t.land==Land.Ridge)return "Slope too steep · Level or go around";
+            return null;
+        }
         readonly Dictionary<int,Tile> upgrades=new Dictionary<int,Tile>();
         bool reverseRoad;
         byte edgeChoice;

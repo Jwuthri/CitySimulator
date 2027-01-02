@@ -145,7 +145,7 @@
       background: #f6f9fa;
     }
     dialog {
-      width: min(700px, 96vw);
+      width: min(880px, 96vw);
     }
     dialog::backdrop {
       background: #132f4290;
@@ -162,6 +162,27 @@
     }
     #controls input {
       max-width: 100%;
+    }
+    #residuals {
+      display: flex;
+      border-radius: 5px;
+      overflow: hidden;
+      height: 12px;
+      margin: 14px 0 8px;
+    }
+    #parts span::before {
+      display: inline-block;
+      content: "";
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      margin-right: 6px;
+      background: var(--key);
+    }
+    #stages tr.current,
+    #comparisons tr.current {
+      background: #e6f8f5;
+      font-weight: 600;
     }
     @media (max-width: 820px) {
       .cards {
@@ -251,6 +272,50 @@
         <p id="reference"></p>
       </section>
     </div>
+    <section id="validation" hidden>
+      <h2>Driver routes and parking · Paris excluding the Périphérique</h2>
+      <p id="experiment"></p>
+      <div class="scroll"><table id="comparisons"></table></div>
+      <p id="coverage"></p>
+      <details>
+        <summary>Travel times, junctions and queues</summary>
+        <p>
+          November carpool trips are passive test vehicles. Their reported durations never enter the fit.
+          Times below are minutes from pickup to drop-off. The combined sample gives extra weight to trips
+          touching Paris.
+        </p>
+        <div class="scroll"><table id="minutes"></table></div>
+        <p id="junctions"></p>
+        <p>
+          Queue length is simulated. The real counters report congestion states. A rank correlation near zero
+          means predicted delays do little to identify observed congestion.
+        </p>
+      </details>
+    </section>
+    <section id="diagnosis" hidden>
+      <h2>Where the error starts · Paris excluding the Périphérique</h2>
+      <p id="net"></p>
+      <div id="residuals" aria-hidden="true"></div>
+      <div class="row" id="parts"></div>
+      <p id="persistent"></p>
+      <details>
+        <summary>Compare replay stages and experiments</summary>
+        <p id="shared"></p>
+        <div class="scroll"><table id="stages"></table></div>
+        <p>
+          Each cell shows weighted absolute error on the same readings within a column. The earlier trip model
+          already uses regional calibration. Estimated demand guides the selection of whole trips. Assigned
+          trips use crossing times from the first pass. The final replay shifts departures and runs queues
+          again. Differences between stages can cancel.
+        </p>
+        <p>
+          Both experiments use the same withheld links. Route probes estimate how often sampled paths use a
+          street. The timing adjustment compensates for simulated changes in crossing times. Neither
+          experiment changes the default replay. The Wednesday check uses new dates on the same network. All
+          three columns reuse one simulated morning.
+        </p>
+      </details>
+    </section>
     <section>
       <div class="row">
         <h2>Counter explorer</h2>
@@ -268,6 +333,8 @@
           <option value="city">Paris</option>
           <option value="ring">Périphérique</option>
           <option value="other">Other Paris streets</option>
+          <option value="over">Overestimated · Non-ring</option>
+          <option value="under">Underestimated · Non-ring</option>
           <option value="outer">Suburbs</option>
           <option value="silent">Zero in baseline · Paris</option>
           <option value="remain">Zero in replay · Paris</option>
@@ -333,6 +400,7 @@
     const spatialPools = [
       ["movements", "Turns + trip data"],
       ["operations", "Street operations"],
+      ["drivers", "Driver routes + parking"],
     ];
     for (const [value, label] of spatialPools) {
       if (!report[value]) continue;
@@ -399,13 +467,15 @@
             (d.mode === "history"
               ? "Earlier readings on these Paris streets inform demand."
               : "No counts from the reserved streets were used to fit demand.") +
-            (d.operation
-              ? " Baseline uses Turns + trip data. This replay adds junction capacity estimates, access rules, deliveries and roadworks."
-              : d.movement
-                ? " Baseline uses expanded routes. This experiment adds turn costs, new trip data and a bus-lane assumption."
-                : d.reconstructed
-                  ? " Baseline uses the original route pool and fitting method."
-                  : " Baseline is the previous simulation.") +
+            (d.drivers
+              ? " Baseline uses Street operations. The new replay changes routes and parking destinations for existing commuters."
+              : d.operation
+                ? " Baseline uses Turns + trip data. This replay adds junction capacity estimates, access rules, deliveries and roadworks."
+                : d.movement
+                  ? " Baseline uses expanded routes. This experiment adds turn costs, new trip data and a bus-lane assumption."
+                  : d.reconstructed
+                    ? " Baseline uses the original route pool and fitting method."
+                    : " Baseline is the previous simulation.") +
             " Suburban observations stay fixed." +
             (d.omitted ? " " + d.omitted + " unmatched readings omitted." : "")
           : ". The same reserved sites were reviewed previously. This is a retrospective comparison.");
@@ -550,6 +620,124 @@
           pct(audit.separate.local.wape) +
           ".";
       }
+      $("validation").hidden = !d.drivers;
+      if (d.drivers) {
+        const m = report.mobility,
+          stages = m.scores,
+          selected = m.selected;
+        const key = "spatial-" + d.period,
+          current = stages[selected][key];
+        const precise = (x) => (100 * x).toFixed(2) + "%";
+        $("experiment").textContent =
+          num(m.changes) +
+          " commuter groups changed routes, including " +
+          num(m.parked) +
+          " ending at garages. Each group represents five vehicles. The table compares one simulated morning with four pairs of dates. The last pair was set aside to check the selected model.";
+        const labels = {
+          control: "Street operations",
+          drivers: "Driver routes + parking",
+          feedback: "Queue feedback",
+          corridors: "Corridor model",
+          wide: "Wider rerouting",
+        };
+        table(
+          "comparisons",
+          ["Weighted absolute error", "Nov 24 + Dec 1", "Dec 8 + 15", "Nov 25 + Dec 9", "Nov 26 + Dec 10"],
+          Object.entries(stages).map(([name, v]) => [
+            labels[name],
+            ...["spatial-original", "spatial-later", "wednesday", "thursday"].map((k) => precise(v[k].wape)),
+          ]),
+        );
+        $("comparisons").tBodies[0].rows[Object.keys(stages).indexOf(selected)].className = "current";
+        $("coverage").textContent =
+          "The highlighted model supplies the optional game forecast. Scores measure regional simulation crossings. The game counts local vehicles separately." +
+          (current.unique_check
+            ? " Excluding IDs whose readings match a non-reserved ID exactly, error is " +
+              precise(current.unique_check) +
+              " on the selected dates."
+            : "");
+        table(
+          "minutes",
+          ["Trip area", "Trips", "Reported", "Baseline", "Driver routes", "Mean abs. error"],
+          ["combined", "paris", "other"].map((k, i) => {
+            const v = m.journeys[selected][k];
+            return [
+              ["All sampled trips", "Start or end in Paris", "Other regional trips"][i],
+              num(v.n),
+              ...[v.minutes, m.journeys.control[k].simulated, v.simulated, v.mae].map((x) => x.toFixed(1)),
+            ];
+          }),
+        );
+        $("junctions").textContent =
+          "Across " +
+          num(current.approaches) +
+          " junction hours with at least two monitored incoming roads, combined volume error is " +
+          pct(current.approach_error) +
+          ". Unmeasured turning movements are excluded. At the individual counters, simulated delay and observed congestion have a rank correlation of " +
+          (current.jam_delay_rank?.toFixed(2) ?? "—") +
+          ".";
+      }
+      $("diagnosis").hidden = !d.diagnosis;
+      if (d.diagnosis) {
+        const a = d.diagnosis,
+          { same, common } = report.audit.stability;
+        const precise = (x) => (100 * x).toFixed(2) + "%";
+        $("net").textContent =
+          "Total crossings are " +
+          precise(Math.abs(a.bias)) +
+          (a.bias < 0 ? " below" : " above") +
+          " observations. Absolute errors across all readings add up to " +
+          precise(a.wape) +
+          " of total volume. This offline replay is separate from traffic in the game.";
+        const parts = [
+          [a.over, "Overestimated streets", "#ae4c23"],
+          [a.under, "Underestimated streets", "#126781"],
+          [a.timing, "Within-counter variation", "#8798a7"],
+        ];
+        $("residuals").innerHTML = parts
+          .map(([v, _, color]) => '<span style="flex:' + 100 * v + ";background:" + color + '"></span>')
+          .join("");
+        $("parts").innerHTML = parts
+          .map(
+            ([v, label, color]) =>
+              '<span style="--key:' +
+              color +
+              '">' +
+              label +
+              " · <b>" +
+              (100 * v).toFixed(2) +
+              " points</b></span>",
+          )
+          .join("");
+        $("persistent").textContent =
+          pct(a.wape ? (a.over + a.under) / a.wape : 0) +
+          " of the error remains after adding up each counter’s readings across hours and dates. " +
+          same +
+          " of " +
+          common +
+          " counters miss in the same direction in both Tuesday samples. Some IDs may share a detector.";
+        $("shared").textContent =
+          pct(a.shared) +
+          " of the final absolute error was already present in the demand estimate. For each reading we count the smaller of the two misses when both are high or both are low.";
+        const series = report.audit.periods;
+        const row = (label, value) => [
+          label,
+          ...["spatial-original", "spatial-later", "wednesday"].map((k) => precise(value(series[k]))),
+        ];
+        table(
+          "stages",
+          ["Stage or experiment", "Nov 24 + Dec 1", "Dec 8 + 15", "Nov 25 + Dec 9 · Wed"],
+          [
+            row("Earlier trip model", (v) => v.initial),
+            row("Estimated demand", (v) => v.estimate),
+            row("Assigned trips", (v) => v.assignment),
+            row("Final replay", (v) => v.wape),
+            row("Experiment · Route probes", (v) => v.scores.probes),
+            row("Experiment · Timing adjustment", (v) => v.scores.feedback),
+          ],
+        );
+        $("stages").tBodies[0].rows[3].className = "current";
+      }
       const far = (s) => s.obs > 2 * s.now || s.now > 2 * s.obs;
       $("tail").textContent =
         focus.filter((s) => Math.abs(s.now - s.obs) <= 0.2 * s.obs).length +
@@ -571,6 +759,8 @@
               city: s.city,
               ring: s.ring,
               other: s.city && !s.ring,
+              over: s.city && !s.ring && s.now > s.obs,
+              under: s.city && !s.ring && s.now < s.obs,
               outer: !s.city,
               silent: s.city && !s.base && s.obs,
               remain: s.city && !s.now && s.obs,
@@ -619,6 +809,19 @@
           $("match").textContent += s.updated_connection
             ? " Connected in the busway scenario."
             : " Outside the main network in the busway scenario.";
+        if (d.drivers && s.audit) {
+          const a = s.audit;
+          $("match").textContent +=
+            " " +
+            num(a.car_lanes) +
+            " mapped car lanes. " +
+            (a.matched
+              ? "IGN lists " + num(a.ign_lanes) + " lanes across the carriageway. "
+              : "No independent lane match. ") +
+            (a.direction_conflict ? "Direction disagrees with IGN. " : "") +
+            (a.restricted ? "Check vehicle access. " : "") +
+            (s.outside?.length ? "Identical evaluation readings at " + s.outside.join(", ") + "." : "");
+        }
         if (d.operation) {
           $("match").textContent +=
             (s.updated_connection ? " In the replay network." : " Outside the main replay network.") +
@@ -648,6 +851,9 @@
             " observed · " +
             num(sum(s.rows, (x) => x.prior) / s.rows.length) +
             " estimated before routing · " +
+            ("assigned" in s.rows[0]
+              ? num(sum(s.rows, (x) => x.assigned) / s.rows.length) + " assigned · "
+              : "") +
             num(s.now) +
             " after queues"
           : "";
@@ -659,8 +865,11 @@
             "Time",
             "Observed",
             "Baseline",
+            ...("assigned" in s.rows[0] ? ["Earlier"] : []),
             ...(d.mode ? ["Estimate"] : []),
+            ...("assigned" in s.rows[0] ? ["Assigned"] : []),
             "Replay",
+            ...(d.drivers && s.city ? ["Queue delay (s)"] : []),
             "Bias",
           ],
           s.rows
@@ -671,8 +880,11 @@
               x.start + "–" + x.end,
               num(x.observed),
               num(x.baseline),
+              ...("assigned" in x ? [num(x.initial)] : []),
               ...(d.mode ? [num(x.prior)] : []),
+              ...("assigned" in x ? [num(x.assigned)] : []),
               num(x.local),
+              ...(d.drivers && s.city ? [x.delay.toFixed(1)] : []),
               signed(x.local - x.observed),
             ]),
         );
@@ -691,6 +903,8 @@
             "baseline",
             "replay",
             ...(d.mode ? ["pre_route_estimate"] : []),
+            ...(d.drivers ? ["queue_delay_seconds"] : []),
+            ...(d.diagnosis ? ["earlier_replay", "assigned_first_trace"] : []),
           ],
           ...filtered.flatMap((s) =>
             s.rows.map((x) => [
@@ -703,6 +917,8 @@
               x.baseline,
               x.local,
               ...(d.mode ? [x.prior] : []),
+              ...(d.drivers ? [x.delay ?? ""] : []),
+              ...(d.diagnosis ? [x.initial ?? "", x.assigned ?? ""] : []),
             ]),
           ),
         ]
@@ -711,7 +927,15 @@
         const a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
         a.download = d.mode
-          ? (d.operation ? "operations-" : d.movement ? "movements-" : d.reconstructed ? "routes-" : "") +
+          ? (d.drivers
+              ? "drivers-"
+              : d.operation
+                ? "operations-"
+                : d.movement
+                  ? "movements-"
+                  : d.reconstructed
+                    ? "routes-"
+                    : "") +
             d.mode +
             "-" +
             d.period +
@@ -722,6 +946,11 @@
       };
       $("old-method").hidden = !!d.mode;
       $("trials").hidden = !!d.mode;
+      if (d.drivers) {
+        $("method").textContent =
+          "The demand model uses other roads’ training counts and excludes reserved links. Garage locations and parking capacities come from Paris Open Data. Navigation follows simulated delays. Other drivers favor major streets. The first three date pairs were used to compare variants. The final pair checks new dates at familiar locations. The uncertainty ranges resample 2 km blocks. The November trip check uses the French carpool registry. The matched routes use approximate endpoints and a common morning. Individual journeys can differ.";
+        return;
+      }
       if (d.operation) {
         const c = report.controls;
         $("method").textContent =

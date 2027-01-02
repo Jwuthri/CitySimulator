@@ -7,6 +7,7 @@ namespace Haven
     // One reusable near mesh per vehicle. Units are metres, +Z is the front axle.
     internal static class StreetVehicles
     {
+        static readonly string[] Registrations={"TH 281","TH 604","TH 953","TH 137","TC 429","EV 572","TR 386","VN 715"};
         static readonly string[] Labels = {
             "Compact", "Sport coupe", "Station wagon", "SUV", "City taxi", "Luxury EV", "Box truck", "Cargo van"
         };
@@ -581,10 +582,19 @@ namespace Haven
                 float plateY=front?ride+.191f:Min(lightY-.168f,ride+.253f);
                 g.Box(0,plateY,z+sign*.073f,.392f,.129f,.039f,Black);
                 g.Box(0,plateY,z+sign*.097f,.366f,.107f,.018f,front?Chrome:C(0xffdb83));
-                for(int k=-2;k<=2;k++){
-                    var p=new Vector3(.046f*k,plateY-.027f,z+sign*.11f);
-                    var dx=Vector3.right*(.021f*sign);
-                    g.Quad(p,p+dx,p+dx+Vector3.up*.054f,p+Vector3.up*.054f,Steel);
+                // Both ends of a shared mesh carry the same fleet code.
+                string registration=Registrations[k];
+                for(int i=0;i<registration.Length;i++){
+                    int glyph=Lot.SignGlyph(registration[i]);
+                    for(int row=0;row<5;row++)for(int col=0;col<3;col++){
+                        if((glyph&(1<<(14-row*3-col)))==0)continue;
+                        int start=col;
+                        while(col<2&&(glyph&(1<<(13-row*3-col)))!=0)col++;
+                        var p=new Vector3(sign*(i*4+start-11.5f)*.014f,plateY+(.035f-row*.014f),z+sign*.111f);
+                        var dx=Vector3.right*(sign*.014f*(col-start+1));
+                        var dy=Vector3.down*.014f;
+                        g.Quad(p,p+dy,p+dy+dx,p+dx,Black);
+                    }
                 }
             }
 

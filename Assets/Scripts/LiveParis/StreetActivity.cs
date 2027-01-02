@@ -67,14 +67,14 @@ namespace Haven
                 if(list!=null)foreach(var s in list)yield return s;
             }
         }
-        void ReadActivity(BinaryReader r){
+        internal static Entry[] ActivityRows(BinaryReader r){
             int n=r.ReadInt32();
             if(n<0||n>1000000)throw new InvalidDataException("Activity count");
             var rows=new Entry[n];
             for(int i=0;i<n;i++){
                 var row=rows[i]=new Entry{kind=r.ReadByte(),p=Point(r),q=Point(r),a=r.ReadInt32(),b=r.ReadInt32()};
                 int size=r.ReadUInt16();
-                if(row.kind>=category.Length||size>512)throw new InvalidDataException("Street feature");
+                if(row.kind>=57||size>512)throw new InvalidDataException("Street feature");
                 row.name=System.Text.Encoding.UTF8.GetString(r.ReadBytes(size));
                 int m=r.ReadUInt16();
                 if(row.kind==52?(row.a<3||2*row.a>m||(m-2*row.a)%3!=0):m>336||row.kind==33&&m!=168)throw new InvalidDataException("Activity profile");
@@ -82,7 +82,10 @@ namespace Haven
                 row.values=new ushort[m];
                 for(int j=0;j<m;j++)row.values[j]=r.ReadUInt16();
             }
-            foreach(var s in rows){
+            return rows;
+        }
+        void ReadActivity(BinaryReader r){
+            foreach(var s in ActivityRows(r)){
                 (category[s.kind]??=new()).Add(s);
                 if(s.kind>=31&&s.kind<=40)localRows++;
                 if(s.kind==11){roadTags[s.a]=s;if((s.b&7)!=0)materials++;}

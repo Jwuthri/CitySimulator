@@ -269,7 +269,11 @@ namespace Haven
             // close to cruise speed without weakening emergency braking.
             bool heavy=pose.Heavy||pose.Model>=6;
             float accel=(pose.Urgent?1.95f:heavy?1.05f:1.55f)*Lerp(1,.65f,InverseLerp(.60f,1,speed/Max(1,cruise)));
-            float brake=Braking(rain);
+            float slope=CityGrade.Slope(pose.Position,pose.Forward);
+            // Limit downhill speed before computing the safe stopping horizon.
+            cruise*=1-Min(.35f,Max(0,slope)*(heavy?1.8f:1.05f)+Max(0,-slope)*.55f);
+            accel=Max(.42f,accel-Clamp(slope*4,-.45f,.85f));
+            float brake=Max(1.2f,Braking(rain)+Clamp(slope*6,-1.1f,.75f));
             float horizon=Clamp(speed*speed/(2*brake)+12,22,46);
             float gap=float.PositiveInfinity,leader=0;
             TrafficHold reason=TrafficHold.None;
@@ -407,8 +411,11 @@ namespace Haven
             bool launching=wait>0&&next<stops.Count&&stops[next].distance-Nose(pose)-progress<.3f;
             wait=launching||speed<.15f&&reason!=TrafficHold.None?wait+dt:0;
             // Reuse the raw centerline, preserving the separate steering and lane offsets.
+            var beforeMove=pose.Position;
             if(accepted)ApplyPosition(center,heading,path,meters);
             else Position(path,meters);
+            if(accepted&&ParisPassages.active!=null&&pose.Kind==StreetKind.Driver)
+                ParisPassages.active.Observe(beforeMove,pose.Position);
             // Suspension settles on simulation time, including after a stop.
             // Preserve path and clearance in the reservation solver.
             if(pose.Kind==StreetKind.Driver&&dt>0){

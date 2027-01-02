@@ -17,7 +17,7 @@ namespace Haven
             KeyCode.G,KeyCode.C,KeyCode.J,KeyCode.L,KeyCode.K,KeyCode.M,KeyCode.N
         };
         static readonly string[] commands={
-            "Inspect","Straight street","Curved street","Homes","Shops   /   Shift for offices",
+            "Inspect","Draw street","Curved street","Homes","Shops   /   Shift for offices",
             "Industry","Parks & plazas","Electricity","Water","Education","Health care",
             "Demolish","Downtown","Pause or resume",
             "Map layers","Bus lines","Metro","Regional rail","Budget   /   Shift for traffic",
@@ -164,6 +164,7 @@ namespace Haven
         void DrawLesson(){
             int id=CurrentLesson;
             if(id<0||(lessonMask&(1<<id))!=0)return;
+            if(id==StreetLesson&&anchor>=0)return;
             string text,detail;
             int step=0;
             if(id==BendLesson){
@@ -175,8 +176,8 @@ namespace Haven
                 text=tracingPark?"Drag around open land, or click corners.":"Drag across empty lots to size the park.";
                 detail=tracingPark?"Press Enter to close and design the park.":designGarden?"Release to design paths, gates and planting.":"Release to buy. Try Trace for a custom edge.";
             }else{
-                text=id==StreetLesson?"Drag from one open lot to another.":"Drag out a site along an existing street.";
-                detail=id==StreetLesson?"Release to build. Hold Shift to flip a corner.":"Release to zone. Water and power help it grow.";
+                text=id==StreetLesson?(straightOnly?"Drag a straight line from start to end.":"Hold and drag to draw roads around corners."):"Drag out a site along an existing street.";
+                detail=id==StreetLesson?(straightOnly?"Hold Shift for a right angle. Release to build.":"Trace back to shorten. Release to build."):"Release to zone. Water and power help it grow.";
                 step=anchor>=0?1:0;
             }
             float x=W*.5f-220,y=compactHud?98:147;

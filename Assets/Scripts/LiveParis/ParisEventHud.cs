@@ -20,6 +20,7 @@ namespace Haven
                 view.Changed(false,sim);RefreshMap(false);
             }
             plan.ReadTravel(ParisPlaying?liveParis.data:null,liveParis?.transit?.mainline,liveParis?.velib);
+            if(sim.localParis!=null)TickDistricts();
             plan.Update(localTime*60,traffic.Conditions,ParisPlaying?liveParis.data:null);
         }
 
@@ -28,13 +29,21 @@ namespace Haven
         void ParisEventHud(ParisMobility p){
             float x=W-378,y=(CityBarVisible?16:88)+(ParisPlaying?50:0);
             if(!RidingParis&&inspectArea<0){
+                if(sim.localParis!=null)DistrictButton(p,x-110,y);
+                if(ParisPlaying||emergency!=null){
+                    Card(R(x,y,98,32),10);
+                    if(HudTab(R(x,y,98,32),"Rescue",EmergencyVisible,"Emergency services and simulated dispatch"))
+                        ToggleEmergency(p);
+                }
                 Card(R(x+103,y,94,32),10);
-                if(Button(R(x+103,y,94,32),"Crime",p.crimeOpen))CrimeToggle(p);
+                if(Button(R(x+103,y,94,32),"Crime",p.crimeOpen)){CloseEmergency();CrimeToggle(p);}
             }
             Card(R(x+202,y,153,32),10);
             if(Button(R(x+207,y,148,32),p.scenario!=null?"Scenario active":p.off?"Events off":$"Events   ·   {p.active} active",p.open)){
-                p.open=!p.open;p.crimeOpen=false;
+                CloseEmergency();p.open=!p.open;p.crimeOpen=false;
             }
+            if(LocalVisible){DistrictCard(x,y+37);return;}
+            if(EmergencyVisible){EmergencyCard(x,y+37);return;}
             if(CrimeVisible){CrimeCard(x,y+37);return;}
             if(!p.open)return;
             // Trace only the current city event, never a speculative route

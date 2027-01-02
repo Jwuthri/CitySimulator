@@ -173,26 +173,26 @@ namespace Haven
             }
             var yard=t.wings.site;
             // Convert painted extensions into nonoverlapping full rectangles.
-            if(yard.Units>0)for(int z=0;z<16;z++)for(int x=0;x<16;x++){
-                if(!yard.Is(x,z,SiteUse.Building))continue;
-                int right=x+1,end=z+1;
-                while(yard.Is(right,z,SiteUse.Building))right++;
-                while(end<16){
-                    int k=x;while(k<right&&yard.Is(k,end,SiteUse.Building))k++;
-                    if(k!=right)break;
-                    end++;
-                }
-                for(int v=z;v<end;v++)for(int u=x;u<right;u++)yard[u,v]=SiteUse.Grass;
-                var painted=new BuildingWing(x,z,right-x,end-z,yard.floors).Rect(width,depth);
+            var patches=new SitePatches(yard,width,depth);
+            Rect largest=default;
+            while(yard.Active&&patches.Next(SiteUse.Building,out var painted)){
+                if(painted.width*painted.height>largest.width*largest.height)largest=painted;
                 if(Min(painted.width,painted.height)<4.5f||painted.width*painted.height<34)continue;
                 wings.Add(painted);
                 levels.Add(yard.floors);
+            }
+            if(wings.Count==0){
+                if(largest.width<=0)return;
+                wings.Add(largest);levels.Add(yard.floors);
             }
             // The outdoor model exposes only this front wing's entrance.
             // Side wings and rear painted extensions have interior access.
             int main=0;
             Rect entry=t.wings.Entrance(width,depth);
-            for(int i=1;i<t.wings.Count;i++)if(wings[i]==entry){main=i;break;}
+            for(int i=0;i<wings.Count;i++){
+                var r=wings[i];
+                if(r==entry||t.wings.HandDrawn&&Mathf.Abs(r.yMin-entry.yMin)<.01f&&entry.center.x>=r.xMin&&entry.center.x<=r.xMax){main=i;break;}
+            }
             SetWings(wings,levels,main);
         }
 

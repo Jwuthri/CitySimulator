@@ -473,6 +473,7 @@ namespace Haven
             bool settle = advance && day % 30 == 0;
             var result = stats[0];
             var job=new HousingJob {
+                ParisPrices=PriceBenchmarks(), ParisRentRelief=ParisPricing?.policy==true,
                 Map=map, Sites=sites, People=residents, Active=buildings, RailAccess=railAccess, Stops=stops, Previous=old,
                 Next=households, Properties=propertyQuotes,
                 Count=counts[4], PreviousCount=ledgerCount, Rates=State.Rates, HousingAid=State.HousingAid,
@@ -541,6 +542,7 @@ namespace Haven
             Book?.Dispose();
             if (unrest.IsCreated) unrest.Dispose();
             if (propertyQuotes.IsCreated) propertyQuotes.Dispose();
+            if (priceBenchmarks.IsCreated) priceBenchmarks.Dispose();
             if (marketTotals.IsCreated) marketTotals.Dispose();
             if (priorHouseholds.IsCreated) priorHouseholds.Dispose();
             if (households.IsCreated) households.Dispose();

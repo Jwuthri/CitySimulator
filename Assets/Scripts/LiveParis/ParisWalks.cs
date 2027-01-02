@@ -246,7 +246,7 @@ namespace Haven
                 // speed. Delay only the distance that has not yet been walked.
                 double elapsed=clock-w.lastClock;
                 if(elapsed<0||elapsed>10)w.delay=0;
-                else if(flood!=null)w.delay+=elapsed*w.speed*(1-w.rate);
+                else w.delay+=elapsed*w.speed*(1-w.rate);
                 w.lastClock=clock;w.rate=1;
                 double steps=clock*w.speed+w.phase*w.length*2-w.delay;
                 float leg=w.length+w.hold,travel=(float)(steps%(2*leg));
@@ -279,6 +279,8 @@ namespace Haven
                 int count=submitted[slot]++;
                 int person=RoundToInt(w.phase*100000);
                 var facing=reverse?-dir:dir;
+                float grade=CityGrade.Slope(pos,facing);
+                w.rate*=Clamp(1-Max(0,grade)*2.2f-Max(0,-grade-.07f)*1.4f,.44f,1);
                 bool open=umbrellasOut&&w.phase<.78f&&(pos-center).sqrMagnitude<110*110&&cover?.Under(pos)!=true;
                 coveredByUmbrella[w.style][count]=open;
                 var pose=StreetModels.Stride((int)(steps/1.48%1*48));

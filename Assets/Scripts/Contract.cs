@@ -16,6 +16,20 @@ namespace Haven
         public int age, distress; // days at this level and accumulated days of serious service failure
         public byte declineCause,studioTrade;
         public int declineSince;
+        // Weekly readings survive a save. 0 is neutral, three good or bad
+        // reviews in succession give the largest local effects.
+        public int blockWeeks;
+        public byte blockCause;
+        internal readonly int BlockValue=>4*blockWeeks;
+        internal readonly int BlockMood=>blockWeeks*2;
+        internal readonly string BlockStage=>blockCause>=1&&blockCause<=3&&blockWeeks>=0?"Slipping":blockWeeks<0?(blockCause>=4?"Recovering":blockWeeks<=-3?"Run down":"In decline"):
+            blockWeeks==3?"Thriving":blockWeeks>0?(blockCause==4?"Slipping":"Improving"):blockCause>=4?"Stable":"At risk";
+        internal readonly string BlockAdvice=>blockCause switch{
+            1=>"Restore road access, water and power",
+            2=>"Clear the local waste backlog",
+            3=>"Repair damaged buildings and fill vacancies",
+            4=>"Add a park and sustain local services",
+            _=>"Keep homes occupied and services running"};
         public Viability condition;
         [System.NonSerialized] internal bool protectedSite;
         [System.NonSerialized] internal SiteScore siteScore;

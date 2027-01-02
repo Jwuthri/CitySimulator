@@ -147,7 +147,8 @@ namespace Haven
         }
         internal DateTimeOffset end,bulletin,comparableEnd;
         internal int revision,measured,available,comparable,comparableWeeks;
-        internal string CounterLabel=>comparable>0?
+        internal readonly ParisForecast forecast;
+        internal string CounterLabel=>forecast!=null?forecast.Label:comparable>0?
             $"{comparable:N0} {comparableWeeks} weeks ago   ·   {available-comparable:N0} archived":
             $"{measured:N0} last week   ·   {available-measured:N0} archived";
         internal double now,airStamp;
@@ -165,6 +166,7 @@ namespace Haven
             place=cityMap??LiveLocation.Cities[0];
             city=new ParisFeed(place.Provider);
             this.arcs=arcs;this.monday=monday;
+            if(place.Paris)forecast=ParisForecast.Load();
             // Publish the archive on its own before the first network tick.
             var utc=DateTimeOffset.UtcNow;
             now=Epoch(utc);local=place.Local(utc);
@@ -191,7 +193,7 @@ namespace Haven
                 requestHour=hour;tryEarlier=false;dirty=true;
                 if(counts.issue!="Quota limit")counts.next=Replay?now+.5:0;
             }
-            if(place.Paris&&hour!=sampleHour&&counts.Due(now))RequestCounts(utc,hour,wanted);
+            if(forecast==null&&place.Paris&&hour!=sampleHour&&counts.Due(now))RequestCounts(utc,hour,wanted);
             if(city.Due(now)&&(place.Paris||place.EventsUrl!=null))city.Begin(place.Paris?ParisData.CityURL:place.EventsUrl,now,place.Interval,raw=>{
                 var sample=place.Paris?ParisData.City(raw):place.Events(raw,DateTimeOffset.UtcNow);
                 var record=ParisHistory.Pack(sample);
@@ -291,6 +293,14 @@ namespace Haven
             var utc=ViewUtc;
             Publish(utc,ParisGeo.LastWeekEnd(utc));
         }
+        internal void PublishForecast(){
+            revision++;available=measured=comparable=comparableWeeks=0;
+            foreach(var arc in arcs){
+                arc.current=forecast.Read(arc.id);
+                arc.fromLastWeek=arc.fromComparable=false;arc.impact=null;
+                if(arc.current.Valid)available++;
+            }
+        }
         void Publish(DateTimeOffset utc,DateTimeOffset? wanted){
             dirty=false;revision++;
             reports.Clear();
@@ -306,6 +316,7 @@ namespace Haven
             if(Replay){Include(oldCity.rows);Include(oldRoad.rows);Include(oldCycle.rows);}
             else{Include(cityRows);Include(nationalRows);Include(cycleRows);}
             reports.Sort((a,b)=>a.Rank!=b.Rank?a.Rank.CompareTo(b.Rank):b.from.CompareTo(a.from));
+            if(forecast!=null){PublishForecast();return;}
             int h=ParisGeo.Hour(local);
             measured=available=comparable=comparableWeeks=0;comparableEnd=default;
             bool sameHour=sampleHour==utc.ToUnixTimeSeconds()/3600;

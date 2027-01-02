@@ -21,6 +21,25 @@ On the first 2,173 non-ring readings, mean absolute error fell from 163.8 to 155
 
 **Independence check.** No earlier counts on reserved links enter the spatial fit. Other links on the same road can supply earlier counts. Some IDs may share a measurement feed. After scoring, compare each complete sequence of at least four (date, hour, count) triples with all Paris IDs outside the holdout for that evaluation period. There are 29 exact matches among reserved IDs in the first period and 30 in the second. The explorer identifies the matching IDs. Keeping only unmatched non-ring IDs as a sensitivity check gives **41.10% → 39.19%** and **40.92% → 39.26%**. This check changes neither training nor the headline score. A definitive test needs separate physical detectors with known coverage.
 
+### Where the error starts
+
+The [diagnostic report](../../Build/Research/idfm/accuracy/diagnosis/summary.json) covers withheld Paris links excluding the Périphérique. In the first sample the sum of simulated crossings was 0.28% low. That total counts a journey at every measured link it crosses. Adding observations by counter before taking absolute differences still leaves 33.62% error. Overestimates contribute 16.67 percentage points, underestimates 16.95 and differences that cancel within a counter 2.14. The biggest 20 IDs account for 27.79% of absolute error. Of 224 IDs in both Tuesday samples, 212 have the same direction of mean error.
+
+| Weighted absolute error | Nov 24 + Dec 1 | Dec 8 + 15 | Nov 25 + Dec 9 |
+|---|---:|---:|---:|
+| Earlier calibrated trip replay | 69.25% | 66.98% | 71.03% |
+| Street demand estimate | 35.20% | 34.98% | 37.11% |
+| Selected trips at first-pass crossing times | 35.10% | 35.04% | 36.73% |
+| Final street operations replay | 35.76% | 35.37% | 37.26% |
+| Experiment with route probes | 36.59% | 36.23% | 37.62% |
+| Experiment with timing adjustment | 35.42% | 35.40% | 37.01% |
+
+For each reading, take the smaller absolute error of the street estimate and final replay if both miss in the same direction, zero otherwise. The sum is 88.11%, 88.39% and 88.89% of final absolute error respectively. This measures overlap. It cannot isolate the effect of a single model change. The earlier trip model uses an earlier route pool and regional calibration. The final replay recomputes queue discharges after selecting whole trips and shifting duplicate departures.
+
+[Route probes](citysim/streets/calibration/accessibility.py) sample 384 origins on the directed network under three travel costs. In the same training blocks used for street operations, route features improved demand error from 34.41% to 33.99%. The gain reversed on withheld links. The [timing adjustment](citysim/streets/calibration/diagnosis.py) adds the simulated difference between first-pass and final crossings to the assignment target, capped at 25% of that target, then assigns trips again. Gains were small and inconsistent. Neither experiment replaces the default model.
+
+The last column compares the same simulated morning with 2,207 readings from 228 IDs on two additional Wednesdays in 2026 from [Paris Open Data](https://opendata.paris.fr/explore/dataset/comptages-routiers-permanents/). Those dates entered only after the variants were defined. They test new dates at familiar locations. A stronger geographical test would group road sections sharing measurements before withholding them, then verify matches against detector direction and lane coverage. See the [Paris measurement guide](https://opendata.paris.fr/api/v2/catalog/datasets/comptages-routiers-permanents-historique/attachments/notice_donnes_trafic_capteurs_permanents_version_20190607_pdf#page=1).
+
 ### What changed
 
 - [Intersection capacity](citysim/streets/calibration/street_data.py) uses [Paris signals](https://opendata.paris.fr/explore/dataset/signalisation-tricolore/) and [IGN BD TOPO](https://geoservices.ign.fr/sites/default/files/2025-08/DC_BDTOPO_3-5.pdf#page=344). On corroborated signal approaches, competing incoming lanes approximate green shares by changing discharge rates. The queue clock retains its half-cycle phase. IGN direction, lanes and width, mapped carriageway cross sections and junction geometry also inform demand. Capacity changes on 45,764 directed links. Signal timing and individual lane access have not been verified.
@@ -144,6 +163,8 @@ python -m citysim.streets movements
 # Requires IGN BD TOPO D075 2026-09-15 at Build/inputs/StreetVisionParis/attributes/B-75.gpkg.
 # Omit --offline on the first run to fetch the nine Paris datasets.
 python -m citysim.streets operations --offline
+# Add the diagnostic breakdown and two experiments. Use --offline after caching the Wednesdays.
+python -m citysim.streets diagnose
 open "$base/accuracy/report.html"
 ```
 
@@ -153,7 +174,7 @@ The first run needs the cached EMP travel survey, facilities archive, INSEE popu
 
 ```sh
 python -m citysim.streets compare --profile "$base/accuracy/operations-spatial.json" --days 0 --output "$base/accuracy/paired"
-(cd Tools/Experiments && python -m unittest test_operations test_movements test_reconstruct test_network_fit test_accuracy test_streets test_calibration test_full_day)
+(cd Tools/Experiments && python -m unittest test_diagnosis test_operations test_movements test_reconstruct test_network_fit test_accuracy test_streets test_calibration test_full_day)
 ```
 
 ## Assumptions

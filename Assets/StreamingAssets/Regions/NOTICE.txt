@@ -445,3 +445,26 @@ https://www.ambmobilitat.cat/OpenData/google_transit.zip
 Transports Metropolitans de Barcelona via Mobility Database, GTFS 2359
 https://mobilitydatabase.org/feeds/gtfs/mdb-2359
 The game converts and clips these timetables and estimates vehicle locations.
+
+Paris Rescue (game simulation only)
+ParisFire.json — Ministère de l'Intérieur, casernes 2016, Licence Ouverte. BSPP, Rapport annuel d'activité 2024, Licence Ouverte 2.0.
+ParisHealth.json — DREES, passages aux urgences 2017–23 and Santé publique France, Odissé SurSaUD / OSCOUR, Licence Ouverte 2.0.
+ParisHospitals.json — DREES SAE 2025, FINESS, RATP defibrillators (2026), Île-de-France Mobilités stations, Licence Ouverte.
+SNCF Gares & Connexions defibrillators (2027), filtered records with sncf- prefix, available under the Open Database License (ODbL) 1.0 https://opendatacommons.org/licenses/odbl/1-0/
+https://data.iledefrance.fr/explore/dataset/defibrillateurs-dans-les-gares-sncf-ile-de-france/
+
+Grades5–11 · Modified and resampled elevation data for the seven mapped cities.
+Paris · IGN France RGE ALTI 1 m D075 2020-07-30, Licence Ouverte 2.0, https://www.data.gouv.fr/datasets/rge-alti-r
+San Francisco and New York · US Geological Survey, 3D Elevation Program, https://www.usgs.gov/3d-elevation-program
+Tokyo · Geospatial Information Authority of Japan, processed GSI elevation tiles (DEM5A), https://maps.gsi.go.jp/help/use.html
+Barcelona · CC BY 4.0, ign.es, MDT05, Instituto Geográfico Nacional de España, https://servicios.idee.es/wcs-inspire/mdt
+London, Dubai and Paris gaps · Mapzen Terrain Tiles, https://registry.opendata.aws/terrain-tiles/ and https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+
+Paris districts · aggregate observations and site inventories
+ParisRoadRisk.json — ONISR, BAAC 2024–2025, Licence Ouverte 2.0. https://www.data.gouv.fr/datasets/bases-de-donnees-annuelles-des-accidents-corporels-de-la-circulation-routiere-annees-de-2005-a-2025
+ParisPrices.json — DGFiP / Etalab, geo-DVF 2025, Licence Ouverte 2.0. https://www.data.gouv.fr/datasets/demandes-de-valeurs-foncieres-geolocalisees
+Paris Data derivative databases below are distributed under ODbL 1.0 https://opendatacommons.org/licenses/odbl/1-0/
+ParisPrices.json — Ville de Paris, 2025 reference rents and quartier geography. https://opendata.paris.fr/explore/dataset/logement-encadrement-des-loyers/
+ParisUpkeep.json — Ville de Paris, Dans Ma Rue, Jul–Sep 2026, aggregated by Tidehaven. https://opendata.paris.fr/explore/dataset/dans-ma-rue/
+ParisCooling.json — Ville de Paris, Direction de la Transition Écologique et du Climat, and Eau de Paris, 2 Jan 2027. https://opendata.paris.fr/explore/dataset/ilots-de-fraicheur-espaces-verts-frais/ and https://opendata.paris.fr/explore/dataset/fontaines-a-boire/
+ParisCharging.json — Ville de Paris, Direction de la Voirie et des Déplacements, Bélib’ coordinates and connector IDs, 2 Jan 2027. https://opendata.paris.fr/explore/dataset/belib-points-de-recharge-pour-vehicules-electriques-disponibilite-temps-reel/

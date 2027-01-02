@@ -36,18 +36,33 @@ namespace Haven
             }
             bool local=automatic&&!preview&&StreetCharacter.Local(t);
             if(local)StreetCharacter.Finish(t,t.parcel.Center,ref wall,ref trim);
+            bool rowHouse=title?.streetLot==true&&title.FrontMetres<=12&&t.kind==Kind.Homes&&
+                floors<=3&&!t.mapped&&!t.retainShell&&!t.district.historic&&t.style.Automatic&&
+                !t.style.plain&&!Catalog.Mixed(t)&&t.blockForm==0&&!t.district.continuous;
+            int profile=0;
+            if(rowHouse){
+                var curb=title.Portal;
+                int rhythm=Abs(FloorToInt((curb.x+curb.z)/8))%3;
+                profile=rhythm+3*((title.FrontSeed/97)%2);
+            }
+            if(rowHouse){
+                wall=C((title.FrontSeed/7%8) switch{
+                    0=>0xd9b28b,1=>0xc48365,2=>0x88a9a6,3=>0xebddbc,
+                    4=>0xb9b18b,5=>0xa35944,6=>0xb4c4cc,_=>0xd39a82});
+                trim=Pick(23451,3)==0?C(0x364952):Ivory;
+            }
             t.style.Colours(ref wall,ref trim);
-            float wear=Min(5,t.distress/15)*.078f;
+            float wear=Min(.68f,Min(5,t.distress/15)*.078f+Max(0,-t.blockWeeks)*.12f);
             if(t.style.wall==0)wall=Color32.Lerp(wall,C(0x837867),wear);
             if(t.style.trim==0)trim=Color32.Lerp(trim,C(0x665040),wear);
             // Reserve the actual wall finish for the masonry. Trim, lintels
             // and painted custom styles keep their own material channels.
             if(automatic&&g.urbanSurfaces&&!preview&&Bay.World!=1&&!t.mapped&&
                t.style.wall==0&&(t.finish==0||t.keepFront)&&!t.district.historic){
-                if(family==0||family==3){
+                if(rowHouse?(title.FrontSeed/31)%4==0:family==0||family==3){
                     wall=Color32.Lerp(wall,C(family==0?0x9d5641:0x69443a),.83f);
                     wall.a=25;
-                }else wall.a=22;
+                }else if(!rowHouse)wall.a=22;
             }
             var cap=preview?PlanRoof(t.kind):t.style.roof==RoofStyle.Garden?Hedge:
                 t.style.roof==RoofStyle.Gravel?C(0xb8ada0):t.style.roof==RoofStyle.Solar?C(0x485563):industrial?C(0x98a3a8):shape.detached||Bay.World==0&&floors<5&&Pick(681,3)==1?C(0xb86348):C(0x676e70);
@@ -88,15 +103,48 @@ namespace Haven
                         int rhythm=terrace?(Pick(742,5)+j*2)%5:varied?(family+j)%5:0;
                         var tile=C(rhythm==1?0x645956:rhythm==2?0x8c4938:rhythm==3?0x66514a:0xab5c43);
                         float rise=Min(3.4f,Min(w,span.y)*roofScale*(.21f+.035f*rhythm));
-                        Hip(low.x+(j+.5f)*w,height+.18f,(low.y+high.y)*.5f,w-.72f,span.y-.72f,rise,tile);
+                        if(rowHouse&&homes==1&&t.style.roof==RoofStyle.Auto)
+                            TerraceRoof(low.x+w*.5f,(low.y+high.y)*.5f,height+.18f,w,span.y,profile,wall,trim);
+                        else Hip(low.x+(j+.5f)*w,height+.18f,(low.y+high.y)*.5f,w-.72f,span.y-.72f,rise,tile);
                     }
                     if(terrace&&Fine&&!t.style.plain){
                         float stop=high.y+.5f;
                         for(int j=0;j<homes;j++){
                             float door=j==0?shape.doorX:shape.secondDoor;
                             var accent=Pick(847+j,3)==0?C(0x2e665c):j==0?C(0x404b58):C(0x803e31);
-                            B(door,2.63f,shape.doorZ-.34f,2.23f,.18f,.82f,accent);
+                            if(rowHouse){
+                                accent=C(profile switch{0=>0x254957,1=>0x953c35,2=>0xbd853c,3=>0x35695e,4=>0x343b47,_=>0x657849});
+                                float z=shape.doorZ;
+                                float porch=Min(1.76f,z+t.parcel.Depth*.5f-.12f);
+                                if(shape.garageRight<=shape.garageLeft&&porch>1.12f){
+                                    B(door,2.68f,z-porch*.5f,2.5f,.19f,porch,accent);
+                                    B(door,.108f,z-porch*.5f,2.44f,.1f,porch,Stone);
+                                    for(int side=-1;side<=1;side+=2){
+                                        B(door+side*1.04f,1.38f,z-porch+.13f,.15f,2.53f,.15f,trim);
+                                        B(door+side*1.04f,.45f,z-porch+.13f,.28f,.62f,.28f,Stone);
+                                    }
+                                }else B(door,2.64f,z-.37f,2.12f,.14f,.79f,accent);
+                                for(int k=-1;k<=1;k+=2){
+                                    B(door+k*.89f,1.33f,z-.105f,.125f,2.56f,.16f,trim);
+                                    g.Beam(V(door+k*.89f,2.14f,z-.14f),V(door+k*.89f,2.58f,z-.66f),.08f,accent);
+                                }
+                                Top(door,.077f,z-.41f,1.07f,.58f,C(0x854f31));
+                                B(door,2.76f,z-.11f,1.24f,.16f,.16f,trim);
+                                float potX=door+(shape.garageLeft>door?-1:1)*1.29f;
+                                if(Abs(potX)<span.x*.5f-.32f){
+                                    g.Cylinder(V(potX,.065f,z-.4f),.196f,.46f,C(0xb0674c),9,.29f);
+                                    g.Blob(V(potX,.75f,z-.4f),V(.3f,.36f,.3f),C(0x61773d),(uint)seed);
+                                    for(int k=-1;k<=1;k++)g.Cylinder(V(potX+k*.13f,1.009f,z-.4f+.07f*k),.078f,.099f,Gold,6);
+                                }
+                                if(shape.garageLeft<shape.garageRight){
+                                    float l=shape.garageLeft,r=shape.garageRight;
+                                    B((l+r)*.5f,pitch-.19f,z-.055f,r-l,.32f,.16f,accent);
+                                    if(profile%2==0)for(int k=0;k<5;k++)
+                                        B((l+r)*.5f,pitch-.08f,z+.58f+k*1.23f,r-l,.14f,.14f,trim);
+                                }
+                            }else B(door,2.63f,shape.doorZ-.34f,2.23f,.18f,.82f,accent);
                             B(door+.97f,1.85f,shape.doorZ-.13f,.18f,.26f,.21f,Gold);
+                            if(rowHouse)continue;
                             float edge=j==0?-t.parcel.Width*.5f+.38f:0;
                             for(float z=stop+.42f;z<t.parcel.Depth*.5f-.52f;z+=.85f){
                                 int x=Clamp(FloorToInt(8+16*edge/(t.parcel.Width-2)),0,15);
@@ -469,6 +517,39 @@ namespace Haven
                             }
                         }
                         if(!street)continue;
+                        if(rowHouse&&f==0&&!door&&r-l>.68f){
+                            var wood=C(profile%2==0?0x315859:0x813c30);
+                            if(t.blockWeeks<=-2){
+                                if(t.people==0){
+                                    for(int j=0;j<4;j++){
+                                        float h=Lerp(bottom,top,(j+.5f)/4);
+                                        Strip(l,r,h-.16f,h+.16f,.21f,C(j%2==0?0x845f44:0x674e38));
+                                    }
+                                }
+                                if(t.refuse>0&&i==0){
+                                    var sack=a+direction*x+normal*.38f;
+                                    for(int k=0;k<3;k++){
+                                        var q=sack+direction*((k-1)*.34f);
+                                        mesh.Blob(AtHeight(q,.29f),V(.25f,.25f+.07f*k,.24f),C(0x404745),(uint)Hash(seed,k+730));
+                                        mesh.Box(AtHeight(q,.54f+.066f*k),V(.11f,.13f,.11f),Lead,0);
+                                    }
+                                }
+                                Strip(l,r,bottom-.39f,bottom-.12f,.2f,C(0x645444));
+                            }else{
+                                if(profile==2||profile==4){
+                                    Strip(l-.26f,l-.07f,bottom,top,.16f,wood);
+                                    Strip(r+.07f,r+.26f,bottom,top,.16f,wood);
+                                }else if(profile==0||profile==5){
+                                    Strip(l-.08f,r+.08f,top-.21f,top+.05f,.4f,wood);
+                                    mesh.Quad(AtHeight(a+direction*l+normal*.4f,top+.05f),AtHeight(a+direction*l,top+.2f),
+                                        AtHeight(a+direction*r,top+.2f),AtHeight(a+direction*r+normal*.4f,top+.05f),wood);
+                                }
+                                if(t.blockWeeks>=2||profile%2==1){
+                                    mesh.Box(AtHeight(a+direction*x+normal*.27f,bottom-.2f),V(r-l,.23f,.33f),wood,Atan2(-direction.y,direction.x)*Rad2Deg);
+                                    for(int k=-1;k<=1;k++)MappedArt.Tuft(mesh,AtHeight(a+direction*(x+k*half*.65f)+normal*.27f,bottom-.08f),.34f,(uint)Hash(seed,511+i*3+k),true);
+                                }
+                            }
+                        }
                         if(f<4&&l>.1f&&r<length-.1f&&r-l>.4f){
                             var q0=a+direction*(l-.058f);
                             var q1=a+direction*(r+.058f);
@@ -602,7 +683,7 @@ namespace Haven
                 }
                 return;
             }
-            if(!t.style.plain)ArcadeDetails(shape,t,style,pitch,height,retail||office,trim,boutique,flatBlock);
+            if(!t.style.plain)ArcadeDetails(shape,t,rowHouse&&pitched?0:style,pitch,height,retail||office,trim,boutique,flatBlock);
             if(Fine)SharedSpaces(shape,t);
             bool loft=measured&&!pitched&&!flatBlock&&t.style.roof==RoofStyle.Auto&&
                 (t.kind==Kind.Homes||retail||office)&&BendCrown(shape,height,wall,trim,office||retail);
@@ -622,9 +703,17 @@ namespace Haven
                 if(shape.Inside(roofPoint)&&shape.Clearance(roofPoint)>1.25f)
                     Plant(roofPoint.x,height+.02f,roofPoint.y);
             }
-            SurveyGarden(shape,industrial);
-            if(!industrial&&!t.retainShell&&!t.style.plain&&g.plants!=null)
-                PlantRearSetback(shape,t);
+            // Small rear gardens have no courtyard walk or planted beds.
+            int scene=Pick(1601,4);
+            bool furnished=TerraceGarden(shape,t,title);
+            if(!furnished){
+                if(t.kind==Kind.Homes&&!shape.court&&!t.retainShell&&!t.style.plain&&
+                   shape.gardenRadius>=2.1f&&shape.gardenRadius<=2.7f&&scene<2)
+                    Backyard(shape.garden.x,shape.garden.y,scene);
+                else SurveyGarden(shape,industrial);
+                if(!industrial&&!t.retainShell&&!t.style.plain&&g.plants!=null)
+                    PlantRearSetback(shape,t);
+            }
             float dx=(t.parcel.Width-2)/16,dz=(t.parcel.Depth-2)/16;
             for(int z=0;z<16;z++)for(int x=0;x<16;x++){
                 if(t.retainShell&&t.wings.site[x,z]==SiteUse.Paving)

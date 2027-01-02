@@ -106,6 +106,7 @@ namespace Haven
                 if(paintingRow&&keepShell&&pendingParcel.Envelope(next)==null)error="Reset surface or choose Redesign";
                 error??=YardIssue(next,pendingParcel,false);
                 if(cost>wallet.Money)error="Insufficient funds";
+                if(next.wings.HandDrawn&&next.wings.site.Units==0)error="Draw a building to keep";
                 return next;
             }
             var old=tiles[selected];
@@ -143,6 +144,7 @@ namespace Haven
             if(t.rules.Planned && !t.wings.Custom)
                 t.wings=t.rules.Layout(Zoned(t.kind)?t.rules.Floors(t.level):old.wings.Tallest,t.layout);
             if(old.parcel.Active&&!ParcelBook.For(tiles).sites[selected].FitsPlan(t.wings))error="Keep the plan inside and the front door clear";
+            if(t.wings.HandDrawn&&t.wings.site.Units==0)error="Draw a building to keep";
             if(!t.rules.Allows(t.wings))error="Keep all wings within "+t.rules.minFloors+"–"+t.rules.maxFloors+" floors";
             int basis=Catalog.Price(t);
             cost=Max(0,basis-Catalog.Price(old));
@@ -155,7 +157,9 @@ namespace Haven
                     var plant=t.wings.site.At(x,z);
                     if(plant!=original.site.At(x,z)||original.site.Variety(x,z)!=t.wings.site.Variety(x,z))cost+=plant==PlantChoice.Tree?GardenPlan.Cost(GardenPlan.Tree):plant==PlantChoice.Shrub?2:1;
                 }
-                original.site.planting=t.wings.site.planting;original.site.species=t.wings.site.species;
+                for(int z=0;z<16;z++)for(int x=0;x<16;x++)
+                    if(original.site[x,z]==SiteUse.Grass&&t.wings.site[x,z]==SiteUse.Grass)
+                        original.site.PlantAt(x,z,t.wings.site.At(x,z),t.wings.site.Variety(x,z));
             }
             bool redesigned=!t.wings.Same(original);
             if(t.layout!=old.layout || t.turns!=old.turns || redesigned)cost+=Max(40,basis/10);

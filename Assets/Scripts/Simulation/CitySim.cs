@@ -134,7 +134,7 @@ namespace Haven
 
         // The player can attach transit before the first census of a complete
         // save. Standalone simulations and older saves still open immediately.
-        internal CitySim(Tile[] tiles,int size,CityState state,bool attachFirst)
+        internal CitySim(Tile[] tiles,int size,CityState state,bool attachFirst,bool parisDistricts=false)
         {
             if (tiles == null || size < 1 || (long)size * size != tiles.Length)
                 throw new ArgumentException("Expected a square array of city tiles.", nameof(tiles));
@@ -166,6 +166,7 @@ namespace Haven
                     parcels.CopyFromComponentDataArray(ids);
                 }
                 finally { ids.Dispose(); }
+                RestoreParisDamage(tiles,State);
                 map = new NativeArray<Tile>(tiles.Length, Allocator.Persistent);
                 sites = new NativeArray<Site>(tiles.Length, Allocator.Persistent);
                 networks = new NativeArray<Network>(tiles.Length + 2, Allocator.Persistent);
@@ -189,6 +190,8 @@ namespace Haven
                     }
                 }
                 OpenPast();MidnightProbe.Mark("pastInit");
+                // Bind the Paris price grid before the very first housing appraisal.
+                if(parisDistricts)localParis=new ParisLocalCity(this);
                 if(!attachFirst)OpenCensus();
                 if (state == null) State.MonthStartPopulation = Stats.Population;
             }
@@ -231,6 +234,7 @@ namespace Haven
             if(dayQueued) FinishDay();
             dayQueued=false;
             if(venueHandle.IsAllocated)venueHandle.Free();
+            localParis?.Dispose();
             DisposeFinances();
             DisposeRail();
             if(promotionStaff.IsCreated)promotionStaff.Dispose();
@@ -694,6 +698,7 @@ namespace Haven
             MidnightProbe.Mark("lodging");
             if(!advance&&State.civic.fireDay>0)CountLosses(ref State.civic);
             PublishCleaning(day,advance);MidnightProbe.Mark("close");
+            if(advance)ParisRepairDay();
             RecordMap(advance);MidnightProbe.Mark("history");
             Revision++;
         }

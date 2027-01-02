@@ -95,6 +95,8 @@ namespace Haven
             // instead uses zero for close detail. Keep distant foliage culled.
             int lod=level==1?Close:level==2?Mid:level;
             map.atlas?.life?.DrawProps(g,chunk,lod);
+            if(lod==Close&&map.atlas?.life==null&&map.stairs.TryGetValue(chunk,out var flights))
+                foreach(var flight in flights)g.Steps(flight,map.grade);
             if(lod==Close)map.drainage?.Street(g,chunk);
             if(lod==Close)map.surveyedStreets?.DrawBoundaries(g,chunk);
             var crowns=map.atlas?.crowns[chunk];

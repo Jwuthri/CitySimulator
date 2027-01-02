@@ -104,6 +104,8 @@ namespace Haven
         [ReadOnly] public NativeHashMap<int,Operations> Reports;
         internal const byte Late=1,Applicant=2,Clinician=4,Pupil=8,Fees=16,Browser=32;
         [ReadOnly] public NativeArray<Citizen> Old;
+        [ReadOnly] public NativeArray<int> ParisDeaths;
+        public ulong ParisMask;
         [ReadOnly] public NativeArray<Tile> Map;
         [ReadOnly] public NativeArray<Site> Sites;
         [ReadOnly] public NativeArray<int> Buildings,HiringLimits,Raises,Offers;
@@ -148,6 +150,8 @@ namespace Haven
         }
 
         bool Settle(ref Citizen c,int home,int group){
+            // Only pending rescue outcomes must join the serial estate path.
+            if((ParisMask&(1UL<<(c.Id&63)))!=0&&ParisDeaths.Contains(c.Id))return false;
             int days=Day-c.BirthDay;
             if(c.ClinicAddress>0 || Advance && (days==65*360 || c.PlansResignation(Day)))return false;
             if(Advance)c.Career.SettleDay(c,Reports);
@@ -705,9 +709,12 @@ namespace Haven
             hiring.Workplaces=workplaces;hiring.Crews=crews;hiring.Duties=duties;
             hiring.ZoneOf=zoneOf;hiring.Zones=zones.AsDeferredJobArray();hiring.Skim=skim.AsDeferredJobArray();
             hiring.Markets=markets.AsArray();
+            ulong mask=0;
+            foreach(var id in hiring.ParisDeaths)mask|=1UL<<(id&63);
             hiring.Opening=true;
             var open=MidnightProbe.Lap(hiring.Schedule(after),"openings");
             var retained=new RetainJob{
+                ParisDeaths=hiring.ParisDeaths,ParisMask=mask,
                 Reports=reports,Old=residents,Plans=plans,Map=map,Sites=sites,Buildings=buildings,HiringLimits=queue,Raises=employers,
                 Offers=regionalOffers,Workplaces=workplaces,Crews=crews,Duties=duties,OldCount=living,Day=hiring.Day,
                 Stable=hiring.Stable,Advance=hiring.Advance,Keep=hiring.Keep

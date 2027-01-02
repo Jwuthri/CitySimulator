@@ -73,8 +73,11 @@ namespace Haven
     {
         internal readonly int count,level;
         internal readonly float occupancy;
-        internal bool Valid=>level>=0&&level<=3&&(count>0||occupancy>0);
-        internal ParisReading(int count,float occupancy,int level){
+        internal readonly bool simulated;
+        internal readonly float delay;
+        internal bool Valid=>level>=0&&level<=3&&(count>0||occupancy>0||simulated);
+        internal ParisReading(int count,float occupancy,int level,float delay=-1){
+            simulated=delay>=0;this.delay=delay;
             this.count=count;this.occupancy=occupancy;this.level=level;
         }
     }

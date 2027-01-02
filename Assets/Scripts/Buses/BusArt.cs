@@ -75,7 +75,20 @@ namespace Haven
             }
         }
 
-        public static void Coach(Geo g,int index,int side=1,string display=null,Color32? lineColour=null)
+        // Record wheel ranges before the mesh is uploaded. TEXCOORD3 marks the
+        // coach and its four wheel groups for both colour and depth passes.
+        internal static Mesh CoachMesh(Geo g,int index,int side=1,string display=null,Color32? lineColour=null){
+            var ranges=new int[8];
+            Coach(g,index,side,display,lineColour,ranges);
+            var mesh=g.Bake();
+            var tags=new Vector2[mesh.vertexCount];
+            for(int i=0;i<tags.Length;i++)tags[i].x=-42;
+            for(int j=0;j<4;j++)
+                for(int i=ranges[2*j];i<ranges[2*j+1];i++)tags[i].y=(j&1)==0?-1:1;
+            mesh.SetUVs(3,tags);
+            return mesh;
+        }
+        public static void Coach(Geo g,int index,int side=1,string display=null,Color32? lineColour=null,int[] ranges=null)
         {
             var route=lineColour??BusNetwork.Color(index);
             bool doubleDeck=Bay.World==8 || Bay.World==4;
@@ -134,7 +147,12 @@ namespace Haven
                 g.Beam(new Vector3(j*.5f-.387f,1.254f,4.209f),
                        new Vector3(j*.5f+.36f,1.373f,4.203f),.036f,Dark);
                 g.Box(j*.85f,.73f,4.209f,.581f,.295f,.059f,Dark);
-                for(int k=-1;k<=1;k+=2) Wheel(g,.99f*j,2.62f*k,j);
+                for(int k=-1;k<=1;k+=2){
+                    int slot=(j+1)*2+k+1;
+                    if(ranges!=null)ranges[slot]=g.Count;
+                    Wheel(g,.99f*j,2.62f*k,j);
+                    if(ranges!=null)ranges[slot+1]=g.Count;
+                }
                 g.Box(j*.85f,.727f,4.245f,.43f,.112f,.028f,Light);
                 g.Box(j*.85f,.727f,4.261f,.032f,.116f,.012f,Steel);
                 g.Box(j*.75f,.578f,4.223f,.296f,.046f,.032f,Dark);
